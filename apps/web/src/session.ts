@@ -95,7 +95,13 @@ export class Session {
   /** Deletes the account's keys and messages from this browser, for good. */
   async deleteLocalAccount(client: ChatClient): Promise<void> {
     await client.close();
-    await KeyStore.delete(client.username);
+    try {
+      await KeyStore.delete(client.username);
+    } catch (error) {
+      console.error(error);
+      this.#setState({ name: 'failed' });
+      return;
+    }
     localStorage.removeItem(USERNAME_KEY);
     this.#releaseLock();
     this.#setState({ name: 'signed-out', lostUsername: null });

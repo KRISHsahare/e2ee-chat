@@ -2,6 +2,14 @@ import { type RefObject, useEffect, useState, useSyncExternalStore } from 'react
 import type { ChatClient, ContactInfo } from '../client/chat-client.ts';
 import type { ChatMessage, ConversationSummary } from '../client/key-store.ts';
 
+/**
+ * Passes an error from a background task to the nearest ErrorBoundary, which only sees those thrown
+ * while rendering. Without it, the page would keep saying that it is loading.
+ */
+const failRendering = (error: unknown) => (): never => {
+  throw error as Error;
+};
+
 /** Goes up when something about one user changed, so other conversations load nothing. */
 function useRevisionOf(client: ChatClient, peer: string): number {
   return useSyncExternalStore(client.subscribe, () => client.revisionOf(peer));
@@ -17,9 +25,14 @@ export function useConversations(client: ChatClient): ConversationSummary[] | un
   const [conversations, setConversations] = useState<ConversationSummary[]>();
   useEffect(() => {
     let isCurrent = true;
-    void client.conversations().then((loaded) => {
-      if (isCurrent) setConversations(loaded);
-    });
+    void client
+      .conversations()
+      .then((loaded) => {
+        if (isCurrent) setConversations(loaded);
+      })
+      .catch((error: unknown) => {
+        if (isCurrent) setConversations(failRendering(error));
+      });
     return () => {
       isCurrent = false;
     };
@@ -37,9 +50,14 @@ export function useMessages(
   const [messages, setMessages] = useState<ChatMessage[]>();
   useEffect(() => {
     let isCurrent = true;
-    void client.messages(peer, limit).then((loaded) => {
-      if (isCurrent) setMessages(loaded);
-    });
+    void client
+      .messages(peer, limit)
+      .then((loaded) => {
+        if (isCurrent) setMessages(loaded);
+      })
+      .catch((error: unknown) => {
+        if (isCurrent) setMessages(failRendering(error));
+      });
     return () => {
       isCurrent = false;
     };
@@ -53,9 +71,14 @@ export function useContact(client: ChatClient, peer: string): ContactInfo | unde
   const [contact, setContact] = useState<ContactInfo>();
   useEffect(() => {
     let isCurrent = true;
-    void client.contact(peer).then((loaded) => {
-      if (isCurrent) setContact(loaded);
-    });
+    void client
+      .contact(peer)
+      .then((loaded) => {
+        if (isCurrent) setContact(loaded);
+      })
+      .catch((error: unknown) => {
+        if (isCurrent) setContact(failRendering(error));
+      });
     return () => {
       isCurrent = false;
     };

@@ -276,3 +276,112 @@ test('the time in a message neither covers the text nor gets a line of its own',
   const box = await input.boundingBox();
   expect((box?.y ?? 0) - (newest?.y ?? 0) - (newest?.height ?? 0)).toBeLessThan(60);
 });
+
+test('usernames of 32 letters cover nothing and never widen the page', async ({ browser }) => {
+  const [us, peer] = ['w'.repeat(32), 'm'.repeat(32)];
+  const [page] = await Promise.all([signUp(browser, us), signUp(browser, peer)]);
+  // This click fails if anything lies over the button.
+  await openChat(page, peer);
+  await send(page, 'Hello');
+  await expect(message(page, 'Hello')).toContainText('Delivered');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await check(page, 'conversation');
+  const title = await page.getByRole('heading', { name: peer, level: 2 }).boundingBox();
+  expect(title?.height).toBeLessThan(40);
+  await page.getByRole('button', { name: 'Check safety number' }).click();
+  await check(page, 'safety number');
+  const overflow = await page
+    .getByRole('dialog')
+    .evaluate((dialog) => dialog.scrollWidth - dialog.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test('changes that cannot be stored are reported, and nothing is lost', async ({ browser }) => {
+  const [hugo] = await Promise.all([signUp(browser, 'hugo'), signUp(browser, 'iris')]);
+  await openChat(hugo, 'iris');
+  await send(hugo, 'Stay');
+  await expect(message(hugo, 'Stay')).toContainText('Delivered');
+  hugo.removeAllListeners('console');
+  // What a full disk does. Reloading the page repairs it.
+  const fillDisk = () =>
+    hugo.evaluate(() => {
+      const fail = () => {
+        throw new DOMException('Disk full', 'QuotaExceededError');
+      };
+      Object.assign(IDBObjectStore.prototype, { put: fail, delete: fail });
+    });
+  const failure = hugo.getByText('That could not be saved in this browser');
+
+  await fillDisk();
+  await hugo.getByRole('button', { name: 'Check safety number' }).click();
+  await hugo.getByRole('button', { name: 'Mark as verified' }).click();
+  await expect(failure).toBeVisible();
+  await expect(hugo.getByRole('button', { name: 'Check safety number' })).toBeVisible();
+  await hugo.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(failure).toHaveCount(0);
+
+  await hugo.getByRole('main').getByRole('link', { name: 'Details' }).click();
+  const remove = async () => {
+    await hugo.getByRole('button', { name: 'Delete chat' }).click();
+    await hugo.getByRole('dialog').getByRole('button', { name: 'Delete chat' }).click();
+  };
+  await remove();
+  await expect(failure).toBeVisible();
+  await expect(message(hugo, 'Stay')).toBeVisible();
+
+  await hugo.reload();
+  await remove();
+  await expect(failure).toHaveCount(0);
+  await expect(hugo.getByRole('link', { name: /iris/ })).toHaveCount(0);
+  await expect(hugo.getByRole('navigation', { name: 'Conversations' })).toBeFocused();
+
+  // The account stays usable if it cannot be deleted.
+  await hugo.getByRole('link', { name: 'Settings' }).click();
+  await hugo.evaluate(() => {
+    IDBFactory.prototype.deleteDatabase = () => {
+      throw new DOMException('Disk error', 'UnknownError');
+    };
+  });
+  await hugo.getByRole('button', { name: 'Delete account' }).click();
+  await hugo.getByRole('button', { name: 'Delete keys and messages' }).click();
+  await expect(hugo.getByRole('heading', { name: 'The app could not continue' })).toBeVisible();
+  await hugo.getByRole('button', { name: 'Reload' }).click();
+  await expect(hugo.getByRole('status')).toHaveText('Connected');
+});
+
+test('chats that cannot be read are reported instead of loading forever', async ({ browser }) => {
+  const page = await signUp(browser, 'jule');
+  page.removeAllListeners('console');
+  page.removeAllListeners('pageerror');
+  await page.addInitScript(() => {
+    IDBObjectStore.prototype.getAll = () => {
+      throw new DOMException('Broken', 'UnknownError');
+    };
+  });
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'The app could not continue' })).toBeVisible();
+});
+
+test('phones: a message behind the details is announced', async ({ browser }) => {
+  const [lars, mona] = await Promise.all([signUp(browser, 'lars', PHONE), signUp(browser, 'mona')]);
+  await openChat(lars, 'mona');
+  await lars.getByRole('link', { name: 'Details' }).click();
+  await openChat(mona, 'lars');
+  await send(mona, 'Hello behind there');
+  await expect(lars.getByText('New message from mona')).toBeAttached();
+});
+
+test('a browser that blocks all storage gets an explanation, not a blank page', async ({
+  browser,
+}) => {
+  const page = await (await browser.newContext()).newPage();
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get: () => {
+        throw new DOMException('Denied', 'SecurityError');
+      },
+    });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'The app could not continue' })).toBeVisible();
+});

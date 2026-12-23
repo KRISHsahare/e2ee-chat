@@ -1,6 +1,7 @@
 import { type RefObject, useMemo } from 'react';
 import { encode } from 'uqr';
 import type { ChatClient, ContactInfo } from '../client/chat-client.ts';
+import { useAttempt } from './attempt.ts';
 
 interface SafetyNumberProps {
   client: ChatClient;
@@ -12,6 +13,7 @@ interface SafetyNumberProps {
 /** Shows the number that proves both users have each other's real keys. */
 export function SafetyNumber({ client, peer, contact, dialog }: SafetyNumberProps) {
   const { safetyNumber, isVerified, hasNewKeys } = contact;
+  const attempt = useAttempt();
   const close = () => dialog.current?.close();
 
   return (
@@ -41,7 +43,7 @@ export function SafetyNumber({ client, peer, contact, dialog }: SafetyNumberProp
             type="button"
             className="button"
             onClick={() => {
-              void client.markVerified(peer);
+              attempt(client.markVerified(peer));
               close();
             }}
           >

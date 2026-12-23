@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
+import { useAttempt } from './attempt.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { Icon } from './Icon.tsx';
 
@@ -11,6 +12,7 @@ interface KeyChangeWarningProps {
 
 /** Takes the place of the message box until the user accepts the new keys. */
 export function KeyChangeWarning({ client, peer, onCompare }: KeyChangeWarningProps) {
+  const attempt = useAttempt();
   const dialog = useRef<HTMLDialogElement>(null);
 
   return (
@@ -44,7 +46,9 @@ export function KeyChangeWarning({ client, peer, onCompare }: KeyChangeWarningPr
         title={`Did you compare the new number with ${peer}?`}
         cancel="Do not accept"
         confirm="Accept the keys"
-        onConfirm={() => void client.acceptNewKeys(peer)}
+        onConfirm={() => {
+          attempt(client.acceptNewKeys(peer));
+        }}
       >
         <p>
           If the keys belong to someone else, that person can read everything you send from now on.

@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import type { ChatClient, ContactInfo } from '../client/chat-client.ts';
+import { useAttempt } from './attempt.ts';
 import { Avatar } from './Avatar.tsx';
 import { Icon, type IconName } from './Icon.tsx';
 import { peerLink, useFocusIfLost } from './hooks.ts';
@@ -16,6 +17,7 @@ interface DetailsProps {
 }
 
 export function Details({ client, peer, contact, isShown, onCompare, onDelete }: DetailsProps) {
+  const attempt = useAttempt();
   const heading = useRef<HTMLHeadingElement>(null);
   useFocusIfLost(heading, isShown);
   const check = describeCheck(peer, contact);
@@ -54,7 +56,9 @@ export function Details({ client, peer, contact, isShown, onCompare, onDelete }:
           <button
             type="button"
             className="text-button"
-            onClick={() => void client.markVerified(peer, false)}
+            onClick={() => {
+              attempt(client.markVerified(peer, false));
+            }}
           >
             Undo verification
           </button>

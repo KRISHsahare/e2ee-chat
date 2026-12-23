@@ -25,6 +25,7 @@
   overflow: hidden;
   font-size: var(--text-lg);
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .conversation-title p {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatClient, ContactInfo } from '../client/chat-client.ts';
 import { type ChatMessage, isIncoming } from '../client/key-store.ts';
+import { useAttempt } from './attempt.ts';
 import { Avatar } from './Avatar.tsx';
 import { Composer } from './Composer.tsx';
 import { STATUS_TEXT } from './ConnectionStatus.tsx';
@@ -59,13 +60,14 @@ export function Conversation({
     };
   }, [client, peer, messages, isShown]);
 
+  const attempt = useAttempt();
   const scrollToNewest = () => scroller.current?.scrollTo({ top: 0 });
   const sendAgain = useCallback(
     (seq: number) => {
       scroller.current?.focus(); // The button is about to disappear.
-      void client.sendAgain(peer, seq).then(() => scroller.current?.scrollTo({ top: 0 }));
+      attempt(client.sendAgain(peer, seq).then(() => scroller.current?.scrollTo({ top: 0 })));
     },
-    [client, peer],
+    [attempt, client, peer],
   );
 
   return (

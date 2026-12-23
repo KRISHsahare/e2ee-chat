@@ -1,5 +1,6 @@
 .sidebar {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* Long names must not widen it. */
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   gap: var(--space-4);
   padding-block-start: var(--space-4);
@@ -64,6 +65,7 @@
   overflow: hidden;
   font-weight: 600;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .conversation time {
@@ -115,6 +117,7 @@
   overflow: hidden;
   font-weight: 600;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .connection {

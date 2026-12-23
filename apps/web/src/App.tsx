@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type { Session } from './session.ts';
 import { ChatScreen } from './ui/ChatScreen.tsx';
 import { forgetDrafts } from './ui/Composer.tsx';
-import { Notice, ReloadNotice } from './ui/Notice.tsx';
+import { ErrorBoundary, Notice, ReloadNotice } from './ui/Notice.tsx';
 import { SignUpScreen } from './ui/SignUpScreen.tsx';
 
 export function App({ session }: { session: Session }) {
@@ -41,15 +41,18 @@ export function App({ session }: { session: Session }) {
         </Notice>
       );
     case 'ready':
+      // Its own boundary, so that another tab can still take over after an error.
       return (
-        <ChatScreen
-          client={state.client}
-          onDeleteAccount={() => {
-            forgetDrafts();
-            location.hash = '';
-            void session.deleteLocalAccount(state.client);
-          }}
-        />
+        <ErrorBoundary>
+          <ChatScreen
+            client={state.client}
+            onDeleteAccount={() => {
+              forgetDrafts();
+              location.hash = '';
+              void session.deleteLocalAccount(state.client);
+            }}
+          />
+        </ErrorBoundary>
       );
   }
 }

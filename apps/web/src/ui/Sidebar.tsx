@@ -22,7 +22,7 @@ export function Sidebar({ client, conversations, openPeer, route }: SidebarProps
     <section className="sidebar" aria-label="Chats">
       <Brand />
       <FindUser client={client} />
-      <nav aria-label="Conversations" className="conversations">
+      <nav id="conversations" aria-label="Conversations" className="conversations" tabIndex={-1}>
         {status === 'refused' && (
           <p className="warning">
             The server does not know this account, so you can only read what is stored here. To use

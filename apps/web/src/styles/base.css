@@ -1,6 +1,7 @@
 :root {
   font-family: var(--font);
   line-height: 1.5;
+  overflow-wrap: break-word; /* A username can be 32 letters without a break. */
   background: var(--page);
   color: var(--ink);
   -webkit-text-size-adjust: 100%;
