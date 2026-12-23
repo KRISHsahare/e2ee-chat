@@ -1,8 +1,10 @@
 /** The security page, the lock and backups, as a user meets them. */
+import { readFile } from 'node:fs/promises';
 import { type Page, expect, test } from '@playwright/test';
 import {
   ARRIVED,
   PASSPHRASE,
+  check,
   message,
   openChat,
   send,
@@ -227,4 +229,101 @@ test('an account is only deleted here if the server deleted it, or the user insi
   await expect(page.getByRole('alert')).toContainText('your data is still in this browser');
   await page.getByRole('button', { name: 'Delete from this browser only' }).click();
   await expect(page.getByLabel('Choose a username')).toBeVisible();
+});
+
+test('events can be filtered, and lead to the contact', async ({ browser }) => {
+  const [xena, yuri] = await Promise.all([
+    signUp(browser, 'sec_xena'),
+    signUp(browser, 'sec_yuri'),
+  ]);
+  await openChat(xena, 'sec_yuri');
+  await send(xena, 'A very private text');
+  await expect(message(xena, 'private text')).toContainText(ARRIVED);
+  await yuri.goto('/#security');
+  await yuri.getByRole('button', { name: 'Set a passphrase' }).click();
+  await setPassphrase(yuri);
+  const main = yuri.getByRole('main');
+  // The other page starts at its top, wherever the last one was.
+  await main.evaluate((element) => {
+    element.scrollTo(0, 500);
+  });
+  await main.getByRole('link', { name: 'Events', exact: true }).click();
+  await expect(yuri.getByRole('heading', { name: 'Security', exact: true })).toBeFocused();
+  expect(await main.evaluate(({ scrollTop }) => scrollTop)).toBe(0);
+  const started = main.getByText('A new encrypted session with sec_xena');
+  const passphrase = main.getByText('You set a passphrase');
+  await expect(started).toBeVisible();
+  await expect(passphrase).toBeVisible();
+  await expect(main).not.toContainText('private text');
+
+  await main.getByLabel('Contact').selectOption('sec_xena');
+  await expect(passphrase).toHaveCount(0);
+  await main.getByLabel('Severity').selectOption('Serious');
+  await expect(main.getByRole('status')).toHaveText('0 events');
+  await main.getByRole('button', { name: 'Show all events' }).click();
+  await expect(passphrase).toBeVisible();
+  const days = main.getByRole('group', { name: /last 14 days/ }).getByRole('button');
+  await expect(days).toHaveCount(14);
+  await days.first().click();
+  await expect(main.getByRole('status')).toContainText('0 events on');
+  await days.last().click();
+  await expect(started).toBeVisible();
+  await main.getByRole('link', { name: 'Open sec_xena' }).click();
+  await expect(yuri.getByRole('heading', { name: 'sec_xena' }).first()).toBeVisible();
+});
+
+test('the overview says what to do, and the report holds no message and no name', async ({
+  browser,
+}) => {
+  const [zoe, abel] = await Promise.all([signUp(browser, 'sec_zoe'), signUp(browser, 'sec_abel')]);
+  await openChat(zoe, 'sec_abel');
+  await send(zoe, 'A very private text');
+  await expect(message(zoe, 'private text')).toContainText(ARRIVED);
+  await abel.close();
+  await zoe.getByRole('link', { name: 'Security' }).click();
+  const advice = zoe.getByRole('region', { name: 'No unresolved warnings' });
+  await expect(advice).toContainText('Compare safety numbers with 1 contact');
+  await advice.getByRole('button', { name: 'Go to passphrase' }).click();
+  await expect(zoe.getByRole('heading', { name: 'Passphrase' })).toBeFocused();
+  await zoe.getByRole('button', { name: 'Set a passphrase' }).click();
+  await setPassphrase(zoe);
+  await expect(advice).not.toContainText('Set a passphrase');
+
+  await zoe.getByRole('link', { name: 'Report', exact: true }).click();
+  const report = zoe.getByRole('region', { name: 'Security report' });
+  const [download] = await Promise.all([
+    zoe.waitForEvent('download'),
+    report.getByRole('link', { name: 'Download the report' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^aegis-security-report-\d{4}-\d\d-\d\d\.txt$/);
+  const text = await readFile(await download.path(), 'utf8');
+  expect(text).toContain('Not compared: contact 1.');
+  expect(text).not.toMatch(/sec_abel|private text/);
+  await report.getByLabel(/Include the names/).check();
+  await expect(report).toContainText('Not compared: sec_abel.');
+
+  // With a passphrase, a backup asks for it again.
+  await zoe.getByRole('link', { name: 'Overview' }).click();
+  await zoe.getByRole('button', { name: 'Make a backup' }).click();
+  await zoe.getByLabel('Your passphrase').fill('not this one at all');
+  await zoe.getByRole('button', { name: 'Encrypt the backup' }).click();
+  await expect(zoe.getByRole('alert').filter({ hasText: 'not your passphrase' })).toBeVisible();
+  await zoe.getByLabel('Your passphrase').fill(PASSPHRASE);
+  await zoe.getByRole('button', { name: 'Encrypt the backup' }).click();
+  await expect(zoe.getByRole('heading', { name: 'Your recovery code' })).toBeFocused();
+});
+
+test('all security pages are accessible, also on a phone', async ({ browser }) => {
+  const page = await signUp(browser, 'sec_bea');
+  for (const size of [
+    { width: 320, height: 640 },
+    { width: 1280, height: 900 },
+  ]) {
+    await page.setViewportSize(size);
+    for (const hash of ['security', 'security-events', 'security-report']) {
+      await page.goto(`/#${hash}`);
+      await expect(page.getByText('Loading', { exact: true })).toHaveCount(0);
+      await check(page, `${hash}, ${String(size.width)} wide`);
+    }
+  }
 });

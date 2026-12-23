@@ -160,10 +160,6 @@
   color: var(--ink-soft);
 }
 
-.security-events .is-important .icon {
-  color: var(--danger);
-}
-
 .security-events p {
   overflow-wrap: anywhere;
 }

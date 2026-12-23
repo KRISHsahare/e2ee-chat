@@ -49,7 +49,6 @@ import {
   type ConversationSummary,
   DEFAULT_SETTINGS,
   type GroupInfo,
-  IMPORTANT_EVENTS,
   type NewPrekey,
   type OneTimePrekey,
   type OutboxEntry,
@@ -72,6 +71,7 @@ import {
   type WriteTransaction,
   groupChat,
   groupIdOf,
+  isImportant,
   isIncoming,
 } from './schema.ts';
 import { NO_LIMIT } from './sealed.ts';
@@ -132,7 +132,10 @@ export class KeyStore {
   }
 
   /** The passphrase, and the encryption that depends on it. */
-  get vault(): Pick<Vault, 'exists' | 'isLocked' | 'enable' | 'disable' | 'unlock' | 'change'> {
+  get vault(): Pick<
+    Vault,
+    'exists' | 'isLocked' | 'enable' | 'disable' | 'unlock' | 'change' | 'confirm'
+  > {
     return this.#vault;
   }
 
@@ -268,10 +271,14 @@ export class KeyStore {
       kind,
       ...(user === undefined ? {} : { user }),
       ...(count === undefined ? {} : { count }),
-      isSeen: !IMPORTANT_EVENTS.includes(kind),
+      isSeen: !isImportant({ kind }),
     };
     const seq = await events.add(event as SecurityEvent);
-    for (const old of all.slice(0, Math.max(0, all.length + 1 - MAX_EVENTS))) {
+    // Everyday events go first, so that nobody can push out a warning by causing many of them.
+    const lastBackup = all.findLast((old) => old.kind === 'backup-made');
+    const everyday = all.filter((old) => !isImportant(old) && old !== lastBackup);
+    const extra = Math.max(0, all.length + 1 - MAX_EVENTS);
+    for (const old of [...everyday, ...all.filter(isImportant)].slice(0, extra)) {
       await events.delete(old.seq);
     }
     await tx.done;

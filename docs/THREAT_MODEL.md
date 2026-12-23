@@ -193,8 +193,8 @@ the contents of messages.
 
 **Security events, verification and backups**
 
-- **The list of events can be changed** by a harmful script in the page, or by someone with the unlocked browser. It exists only in this browser, and keeps
-  the newest 500.
+- **The list of events can be changed** by a harmful script in the page, or by someone with the unlocked browser. It is not signed, exists only in this browser, and keeps 500. Everyday events are deleted before warnings.
+- **A downloaded security report is not encrypted.** It has no messages or keys, and names of contacts only if the user adds them.
 - **A login can be reported although it was yours,** for example if the connection broke before the server's answer arrived. The app cannot tell the difference.
 - **Comparing numbers only helps over another channel.** The app cannot check where a pasted number came from.
 - **Whoever has the backup file and its recovery code can read everything in it,** for as long as both exist. The app cannot take a backup back.
@@ -258,7 +258,7 @@ the contents of messages.
 - Use well-reviewed cryptographic primitives. Never invent new ones.
 - Production traffic must use TLS, as a second layer that also hides some metadata from the network.
 
-The Security Lab at `/lab.html` demonstrates several of these claims. ESLint and a browser test keep it
+The Security Lab at `/lab.html` demonstrates several of these claims, also attacks that succeed. ESLint and a browser test keep it
 away from real accounts, conversations and the server's API.
 
 Update this document whenever a change affects any of these claims.

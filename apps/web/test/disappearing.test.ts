@@ -172,7 +172,7 @@ describe('disappearing messages', () => {
     await setTimer(null, bob, alice);
     await alice.client.send('bob', 'to be kept');
     await messageWith(bob, 'alice', 'to be kept');
-    const { file, code } = await bob.client.makeBackup();
+    const { file, code } = await bob.client.makeBackup(process.env['TEST_PASSPHRASE']);
     await bob.client.deleteConversation('alice');
     await bob.client.restoreBackup(file, code);
     expect(await textsOf(bob, 'alice')).toEqual(['to be kept']);

@@ -162,6 +162,31 @@ export function describeSecurityEvent({ kind, user = '', count = 1 }: SecurityEv
       return { title: 'You changed the passphrase', text: 'The old one no longer works.' };
     case 'backup-made':
       return { title: 'You made a backup', text: 'Only its recovery code opens it.' };
+    case 'session-started':
+      return {
+        title: `A new encrypted session with ${user}`,
+        text: 'Both sides agreed on fresh keys. This is normal, and can happen more than once.',
+      };
+    case 'decryption-failed':
+      return {
+        title:
+          user === ''
+            ? 'A message from someone unknown could not be decrypted'
+            : `A message from ${user} could not be decrypted`,
+        text: 'It was damaged, changed or made up on the way, or its key is gone. None of it is shown.',
+      };
+    case 'prekey-renewed':
+      return {
+        title: 'Your key for new chats was replaced',
+        text: 'This happens every week. The old one is deleted after 30 days.',
+      };
+    case 'login-ended':
+      return { title: 'You ended another login', text: 'The server confirmed it.' };
+    case 'login-refused':
+      return {
+        title: 'The server does not know your account',
+        text: 'It may have lost its data. You can still read what is stored here, but nothing is sent.',
+      };
     case 'backup-restored':
       return { title: 'You restored a backup', text: `It added ${countOf(count, 'message')}.` };
   }

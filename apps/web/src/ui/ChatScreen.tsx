@@ -164,7 +164,7 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
         {route.name === 'settings' ? (
           <Settings client={client} onDeleteAccount={onDeleteAccount} />
         ) : route.name === 'security' ? (
-          <Security client={client} onLock={onLock} />
+          <Security client={client} view={route.view} onLock={onLock} />
         ) : route.name === 'contacts' ? (
           <Contacts client={client} />
         ) : route.name === 'new-group' ? (

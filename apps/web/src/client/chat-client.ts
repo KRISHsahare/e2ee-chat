@@ -50,7 +50,9 @@ import {
   IdentityChangedError,
   MemberKeysError,
   OldPrekeyError,
+  LockedError,
   RefusedError,
+  ReplayError,
   SendError,
   TakenOverError,
   UnknownSessionError,
@@ -79,12 +81,12 @@ import {
   type Problem,
   type SecurityEvent,
   type SecurityEventKind,
-  IMPORTANT_EVENTS,
   type Session,
   type Settings,
   type ShownMessage,
   groupChat,
   groupIdOf,
+  isImportant,
 } from './key-store.ts';
 import type { Effects } from './incoming.ts';
 import { MAX_PREKEY_AGE_MS, RENEW_PREKEY_MS } from './lifecycle.ts';
@@ -116,6 +118,7 @@ const PERMANENT_ERRORS = [
   InvalidMessageError,
   InvalidPublicKeyError,
   InvalidSignatureError,
+  ReplayError,
   UnknownSessionError,
 ];
 
@@ -150,6 +153,8 @@ export interface VerificationState {
   username: string;
   state: 'verified' | 'not-verified' | 'changed';
   verifiedAt: number | null;
+  /** Messages that were sent, because later ones arrived, but that never did. */
+  missingMessages: number;
 }
 
 /** About our own keys. Only numbers and dates, never a key. */
@@ -319,6 +324,7 @@ export class ChatClient {
     if (age >= RENEW_PREKEY_MS) {
       prekey = await createSignedPrekey(signingPrivateKey, keyId + 1);
       await this.#store.replaceSignedPrekey(prekey);
+      await this.#record('prekey-renewed');
     } else if (!login || login.signedPrekeyId === keyId) {
       return;
     }
@@ -368,7 +374,7 @@ export class ChatClient {
     const event = await this.#store.addSecurityEvent(kind, details);
     if (!event) return;
     this.#changed();
-    if (!IMPORTANT_EVENTS.includes(kind)) return;
+    if (!isImportant(event)) return;
     const { user = '' } = details;
     this.#tell({ kind: 'security', chat: user, from: user, text: '', event });
   }
@@ -431,11 +437,14 @@ export class ChatClient {
 
   /** Everyone whose keys we know, by name. */
   async verificationStates(): Promise<VerificationState[]> {
-    return (await this.#store.contacts()).map((contact) => ({
-      username: contact.username,
-      state: contact.newIdentity ? 'changed' : contact.isVerified ? 'verified' : 'not-verified',
-      verifiedAt: contact.verifiedAt ?? null,
-    }));
+    return Promise.all(
+      (await this.#store.contacts()).map(async (contact) => ({
+        username: contact.username,
+        state: contact.newIdentity ? 'changed' : contact.isVerified ? 'verified' : 'not-verified',
+        verifiedAt: contact.verifiedAt ?? null,
+        missingMessages: await this.#store.missingMessages(contact.username),
+      })),
+    );
   }
 
   /** Where this account is logged in, according to the server. */
@@ -445,7 +454,9 @@ export class ChatClient {
 
   /** Ends one login, or all except this one. */
   async endLogin(id?: string): Promise<void> {
+    if (this.isLocked) throw new LockedError('The app is locked');
     await this.#api.endLogin(id);
+    await this.#record('login-ended');
     this.#changed();
   }
 
@@ -473,8 +484,13 @@ export class ChatClient {
     }
   }
 
-  /** An encrypted file with all chats, and the code that opens it. The code is not kept. */
-  async makeBackup(): Promise<{ code: string; file: Bytes }> {
+  /**
+   * An encrypted file with all chats, and the code that opens it. The code is not kept. It takes
+   * everything out at once, so it needs the passphrase again, if there is one.
+   */
+  async makeBackup(passphrase = ''): Promise<{ code: string; file: Bytes }> {
+    if (this.isLocked) throw new LockedError('The app is locked');
+    if (this.hasPassphrase) await this.#store.vault.confirm(passphrase);
     const backup = await sealBackup(new TextEncoder().encode(await this.#store.exportBackup()));
     await this.#record('backup-made');
     return backup;
@@ -1260,6 +1276,11 @@ export class ChatClient {
               this.#report(problem);
             });
           }
+          if (error.code === 'unknown_user') {
+            await this.#record('login-refused').catch((problem: unknown) => {
+              this.#report(problem);
+            });
+          }
           this.#setStatus('refused');
           return;
         }
@@ -1507,6 +1528,7 @@ export class ChatClient {
       createdAt === null ? undefined : keyId,
     );
     this.#waitingForPrekey.delete(peer);
+    await this.#record('session-started', { user: peer });
     if (!bundle.oneTimePrekey) await this.#record('no-one-time-prekey', { user: peer });
     return session;
   }
@@ -1528,6 +1550,11 @@ export class ChatClient {
       try {
         if (error instanceof IdentityChangedError) await this.#blockChanged(from, error);
         await this.#store.saveUnreadable(from, id, problem);
+        if (error instanceof ReplayError) {
+          await this.#record('replay-refused', { user: from });
+        } else if (problem === 'unreadable') {
+          await this.#recordUnreadable(from);
+        }
         this.#connection?.acknowledge(id);
         this.#changed(from);
         this.#sendOutbox(); // Marks waiting messages as not sent if the peer is blocked now.
@@ -1535,6 +1562,12 @@ export class ChatClient {
         this.#report(storeError);
       }
     }
+  }
+
+  /** The server can invent senders, so only those we know are named. The others share one event. */
+  async #recordUnreadable(from: string): Promise<void> {
+    const isKnown = (await this.#store.contact(from)) !== undefined;
+    await this.#record('decryption-failed', isKnown ? { user: from } : {});
   }
 
   async #openAndSave(from: string, encodedPayload: string): Promise<Effects | undefined> {
@@ -1558,8 +1591,7 @@ export class ChatClient {
       if (!handshake) throw new UnknownSessionError('The message belongs to an unknown session');
       checkIdentity(from, known.identity, handshake.identity);
       if (known.hasEnded) {
-        await this.#record('replay-refused', { user: from });
-        throw new UnknownSessionError('The message starts a session that has ended');
+        throw new ReplayError('The message starts a session that has ended');
       }
       const isMissingPrekey = handshake.oneTimePrekeyId !== null && !known.oneTimePrekey;
       const signedPrekey = [account.signedPrekey, ...account.previousPrekeys].find(
@@ -1612,6 +1644,7 @@ export class ChatClient {
     };
     const usedPrekeyId = known.session ? null : (handshake?.oneTimePrekeyId ?? null);
     const effects = await this.#store.saveReceived(message, session, sender, usedPrekeyId);
+    if (!known.session) await this.#record('session-started', { user: from });
     if (state.skippedKeys.length > ratchet.skippedKeys.length) {
       const count = await this.#store.missingMessages(from);
       if (count > 0) await this.#record('messages-missing', { user: from, count });

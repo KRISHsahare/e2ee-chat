@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
-import { type ConversationSummary, IMPORTANT_EVENTS } from '../client/key-store.ts';
+import { type ConversationSummary, isImportant } from '../client/key-store.ts';
 import { Avatar } from './Avatar.tsx';
 import { Brand } from './Brand.tsx';
 import { isStillMuted } from './ChatOptions.tsx';
@@ -42,9 +42,7 @@ export function Sidebar({ client, conversations, openPeer, route, onLock }: Side
     conversations?.filter(({ person }) => person?.relation === 'incoming' && !person.isBlocked)
       .length ?? 0;
   const alerts =
-    useSecurityEvents(client)?.filter(
-      ({ kind, isSeen }) => !isSeen && IMPORTANT_EVENTS.includes(kind),
-    ).length ?? 0;
+    useSecurityEvents(client)?.filter((event) => !event.isSeen && isImportant(event)).length ?? 0;
   const archived = conversations?.filter(({ isArchived }) => isArchived) ?? [];
   const list = (shown: ConversationSummary[]) => (
     <ul>

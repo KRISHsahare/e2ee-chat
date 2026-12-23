@@ -471,7 +471,7 @@ it('a backup keeps how to get a file, but not the file', async () => {
   const [alice, bob] = await friends();
   const { seq } = await deliver(alice, bob);
   await bob.client.openFile(seq);
-  const { file: backup, code } = await bob.client.makeBackup();
+  const { file: backup, code } = await bob.client.makeBackup(process.env['TEST_PASSPHRASE']);
   await bob.client.deleteConversation('alice');
   await bob.client.restoreBackup(backup, code);
   const restored = await messageWith(bob, 'alice', 'see this');

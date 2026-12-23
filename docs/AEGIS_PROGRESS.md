@@ -11,7 +11,8 @@ history show.
 | Security (owner's phase 3), with the check of our own keys | Done        | [Plan and results](PHASE_3_SECURITY_PLAN.md)                  |
 | Server hardening                                           | Done        | [Settings and load test](../README.md#settings-of-the-server) |
 | Files, voice messages, timers, privacy (owner's phase 5)   | Done        | [Report](PHASE_5_REPORT.md)                                   |
-| Owner's phase 6                                            | Not started |                                                               |
+| Security center, visualizer and lab (owner's phase 6)      | Done        | [Report](PHASE_6_REPORT.md)                                   |
+| Phase 7                                                    | Not started |                                                               |
 
 There is no separate report on the owner's phase 4. The step at that place was server hardening.
 
@@ -26,5 +27,5 @@ There is no separate report on the owner's phase 4. The step at that place was s
 
 - Several devices for each user (phase 7). It needs a decision on the protocol first.
 - Padding of text messages (A20).
-- More attacks in the Security Lab, and release 2.0 (phase 8).
+- A key log in the Security Lab, and release 2.0 (phase 8).
 - A review by someone independent.

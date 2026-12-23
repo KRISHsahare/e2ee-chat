@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseBackup } from '../src/client/backup.ts';
 import { fromBase64, toBase64 } from '../src/client/encoding.ts';
 import type { Account, ChatMessage, Contact, Session } from '../src/client/key-store.ts';
-import { KeyStore, UPGRADES } from '../src/client/key-store.ts';
+import { KeyStore, UPGRADES, isImportant } from '../src/client/key-store.ts';
 import {
   ORIGIN,
   type TestUser,
@@ -399,7 +399,7 @@ describe('sessions', () => {
 
 describe('our own keys on the server', () => {
   const importantOf = async (user: TestUser) =>
-    (await kindsOf(user)).filter((kind) => kind !== 'vault-on');
+    (await user.client.securityEvents()).filter(isImportant).map(({ kind }) => kind);
   const column = (name: string) =>
     (db.prepare(`SELECT ${name} AS v FROM users WHERE username = 'alice'`).get() as { v: never }).v;
   const set = (name: string, value: unknown) =>
@@ -579,7 +579,7 @@ describe('comparing safety numbers', () => {
       event: { kind: 'verification-failed' },
     });
     expect(await alice.client.verificationStates()).toEqual([
-      { username: 'bob', state: 'not-verified', verifiedAt: null },
+      { username: 'bob', state: 'not-verified', verifiedAt: null, missingMessages: 0 },
     ]);
   });
 });
@@ -670,7 +670,12 @@ describe('a backup', () => {
       'bob',
       (await alice.client.contact('bob'))?.safetyNumber ?? '',
     );
-    return { alice, bob, group, ...(await alice.client.makeBackup()) };
+    return {
+      alice,
+      bob,
+      group,
+      ...(await alice.client.makeBackup(process.env['TEST_PASSPHRASE'])),
+    };
   }
 
   it('has no private key, and restores chats into a new account without its powers', async () => {
@@ -812,3 +817,152 @@ it('data from phase 2 gets the new stores, and the account goes on', async () =>
   expect((await accountOf('alice')).previousPrekeys).toHaveLength(1);
   expect(again.errors).toEqual([]);
 });
+
+describe('the log of security events', () => {
+  const eventsOf = async (user: TestUser, kind: string) =>
+    (await user.client.securityEvents()).filter((event) => event.kind === kind);
+  const deliver = (from: string, to: string, payload: Uint8Array) =>
+    db
+      .prepare(
+        `INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at)
+         VALUES (?, (SELECT id FROM users WHERE username = ?),
+           (SELECT id FROM users WHERE username = ?), ?, ?)`,
+      )
+      .run(crypto.randomUUID(), from, to, payload, Date.now());
+
+  it('has a new session once on each side, with the time of this device', async () => {
+    const before = Date.now();
+    const [alice, bob] = await chat();
+    await bob.client.send('alice', 'Hello');
+    await settled(alice, bob);
+    for (const [user, peer] of [
+      [alice, 'bob'],
+      [bob, 'alice'],
+    ] as const) {
+      const events = await eventsOf(user, 'session-started');
+      expect(events).toMatchObject([{ user: peer, isSeen: true }]);
+      expect(events[0]?.at).toBeGreaterThanOrEqual(before);
+      expect(events[0]?.at).toBeLessThanOrEqual(Date.now());
+    }
+  });
+
+  it('has messages that could not be decrypted, and names only people we know', async () => {
+    const [alice, bob] = await chat();
+    await online('mallory');
+    await bob.client.close();
+    await alice.client.send('bob', 'Genuine');
+    const waiting = () =>
+      db.prepare('SELECT * FROM messages').get() as Record<string, Uint8Array> | undefined;
+    await eventually(() => {
+      expect(waiting()).toBeDefined();
+    });
+    const broken = (waiting()?.['payload'] ?? new Uint8Array(1)).slice();
+    broken[broken.length - 1] = (broken.at(-1) ?? 0) ^ 1;
+    const genuine = (waiting()?.['payload'] ?? new Uint8Array(1)).slice();
+    db.exec('DELETE FROM messages');
+    // First, or it would be dropped as a repeat without being opened.
+    deliver('alice', 'bob', broken);
+    deliver('alice', 'bob', genuine);
+    deliver('mallory', 'bob', new Uint8Array(200));
+    const again = await connect(await open('bob'));
+    await eventually(async () => {
+      const events = await eventsOf(again, 'decryption-failed');
+      expect(events.map(({ user }) => user).sort()).toEqual(['alice', undefined]);
+    });
+    // The genuine one is not harmed, and a warning reaches the user.
+    await messageWith(again, 'alice', 'Genuine');
+    expect(again.notices.map(({ event }) => event?.kind)).toContain('decryption-failed');
+  });
+
+  it('has the weekly change of the key for new chats', async () => {
+    const alice = await online('alice');
+    expect(await eventsOf(alice, 'prekey-renewed')).toEqual([]);
+    await alice.client.close();
+    later(8 * DAY);
+    const again = await connect(await open('alice'));
+    await eventually(async () => {
+      expect(await eventsOf(again, 'prekey-renewed')).toHaveLength(1);
+    });
+  });
+
+  it('has an ended login only after the server confirmed it', async () => {
+    const alice = await online('alice');
+    await expect(alice.client.endLogin('0'.repeat(32))).rejects.toThrow();
+    expect(await eventsOf(alice, 'login-ended')).toEqual([]);
+    await logInWithCopy('alice');
+    await alice.client.endLogin();
+    expect(await eventsOf(alice, 'login-ended')).toHaveLength(1);
+  });
+
+  it('has a login that was refused because the account is gone from the server', async () => {
+    const alice = await online('alice');
+    await alice.client.close();
+    db.prepare("UPDATE users SET username = 'someone_else' WHERE username = 'alice'").run();
+    const again = await open('alice');
+    again.client.start();
+    await eventually(() => {
+      expect(again.client.status).toBe('refused');
+    });
+    expect(await eventsOf(again, 'login-refused')).toHaveLength(1);
+  });
+
+  it('never holds a text or a key, and never leaves this browser', async () => {
+    const [alice, bob] = await chat();
+    const secret = 'The lighthouse at midnight';
+    await alice.client.send('bob', secret);
+    await messageWith(bob, 'alice', secret);
+    await alice.client.compareSafetyNumber('bob', '0'.repeat(60));
+    const events = await alice.client.securityEvents();
+    expect(events.length).toBeGreaterThan(1);
+    const allowed = ['seq', 'at', 'kind', 'user', 'count', 'isSeen'];
+    for (const event of events) {
+      for (const [key, value] of Object.entries(event)) {
+        expect(allowed).toContain(key);
+        expect(['string', 'number', 'boolean']).toContain(typeof value);
+      }
+    }
+    const number = (await alice.client.contact('bob'))?.safetyNumber ?? '';
+    expect(number).toHaveLength(60);
+    const log = JSON.stringify(events);
+    expect(log).not.toContain('lighthouse');
+    expect(log).not.toContain(number);
+    const sent = [alice, bob].flatMap((user) => user.sent).join('\n');
+    for (const { kind } of events) expect(sent).not.toContain(kind);
+  });
+
+  it('cannot be flooded until a warning is gone, and remembers the last backup', async () => {
+    await online('alice').then(({ client }) => client.close());
+    const store = await KeyStore.open('alice');
+    try {
+      if (store.vault.isLocked) await store.vault.unlock(process.env['TEST_PASSPHRASE'] ?? '');
+      await store.addSecurityEvent('keys-changed', { user: 'bob' });
+      await store.addSecurityEvent('backup-made');
+      for (let i = 0; i < 510; i++)
+        await store.addSecurityEvent('session-started', { user: 'eve' });
+      const kinds = (await store.securityEvents()).map(({ kind }) => kind);
+      expect(kinds).toHaveLength(500);
+      expect(kinds.slice(-2)).toEqual(['backup-made', 'keys-changed']);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+it.runIf(isPlain)(
+  'a backup and the logins need an open app, and a backup the passphrase',
+  async () => {
+    const alice = await online('alice');
+    await alice.client.setPassphrase(PASSPHRASE);
+    for (const wrong of [undefined, '', 'four quiet green kettle']) {
+      await expect(alice.client.makeBackup(wrong)).rejects.toThrow('Wrong passphrase');
+    }
+    expect(await kindsOf(alice)).not.toContain('backup-made');
+    await alice.client.makeBackup(PASSPHRASE);
+    expect(await kindsOf(alice)).toContain('backup-made');
+    await alice.client.close();
+    const locked = await open('alice');
+    await expect(locked.client.makeBackup(PASSPHRASE)).rejects.toThrow('locked');
+    await expect(locked.client.endLogin()).rejects.toThrow('locked');
+    await expect(locked.client.securityEvents()).rejects.toThrow('locked');
+  },
+);

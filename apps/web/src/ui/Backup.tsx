@@ -1,7 +1,7 @@
 import { DecryptionError, InvalidMessageError } from '@e2ee-chat/crypto';
 import { type SubmitEvent, useEffect, useRef, useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
-import { InvalidBackupError } from '../client/errors.ts';
+import { InvalidBackupError, WrongPassphraseError } from '../client/errors.ts';
 import { useAttempt } from './attempt.ts';
 import { CopyButton } from './CopyButton.tsx';
 import { countOf } from './texts.ts';
@@ -16,6 +16,7 @@ export function Backup({ client }: { client: ChatClient }) {
   const attempt = useAttempt();
   const [made, setMade] = useState<Made | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const [isAsking, setIsAsking] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
 
   // The browser would keep the file in memory until the page closes.
@@ -26,10 +27,11 @@ export function Backup({ client }: { client: ChatClient }) {
     [made],
   );
 
-  const make = async () => {
+  const make = async (passphrase?: string) => {
     setIsBusy(true);
     try {
-      const { code, file } = await client.makeBackup();
+      const { code, file } = await client.makeBackup(passphrase);
+      setIsAsking(false);
       const url = URL.createObjectURL(new Blob([file], { type: 'application/octet-stream' }));
       setMade({ code, url, name: `aegis-backup-${new Date().toISOString().slice(0, 10)}.aegis` });
     } finally {
@@ -38,8 +40,10 @@ export function Backup({ client }: { client: ChatClient }) {
   };
 
   return (
-    <section aria-labelledby="backup-title">
-      <h3 id="backup-title">Backup</h3>
+    <section className="panel" aria-labelledby="backup-title">
+      <h3 id="backup-title" tabIndex={-1}>
+        Backup
+      </h3>
       <p>
         An encrypted file with your chats, contacts, groups and settings. It has no private keys, so
         it cannot be used to write in your name, and it does not bring back your username.
@@ -58,7 +62,8 @@ export function Backup({ client }: { client: ChatClient }) {
             className="button"
             aria-disabled={isBusy}
             onClick={() => {
-              if (!isBusy) attempt(make());
+              if (client.hasPassphrase) setIsAsking(true);
+              else if (!isBusy) attempt(make());
             }}
           >
             {isBusy ? 'Encrypting' : 'Make a backup'}
@@ -76,8 +81,76 @@ export function Backup({ client }: { client: ChatClient }) {
           )}
         </div>
       )}
+      {isAsking && !made && (
+        <ConfirmPassphrase
+          isBusy={isBusy}
+          onConfirm={make}
+          onCancel={() => {
+            setIsAsking(false);
+          }}
+        />
+      )}
       {isRestoring && !made && <RestoreForm client={client} />}
     </section>
+  );
+}
+
+/** A backup takes out everything at once, so an unlocked browser is not enough. */
+function ConfirmPassphrase({
+  isBusy,
+  onConfirm,
+  onCancel,
+}: {
+  isBusy: boolean;
+  onConfirm: (passphrase: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [passphrase, setPassphrase] = useState('');
+  const [error, setError] = useState('');
+  const submit = async (event: SubmitEvent) => {
+    event.preventDefault();
+    if (isBusy) return;
+    setError('');
+    try {
+      await onConfirm(passphrase);
+    } catch (reason) {
+      if (!(reason instanceof WrongPassphraseError)) console.error(reason);
+      setError(
+        reason instanceof WrongPassphraseError
+          ? 'That is not your passphrase.'
+          : 'The backup could not be made. Reload the page and try again.',
+      );
+    }
+  };
+  return (
+    <form className="form" onSubmit={(event) => void submit(event)}>
+      <label htmlFor="backup-passphrase">Your passphrase</label>
+      <input
+        id="backup-passphrase"
+        type="password"
+        value={passphrase}
+        autoComplete="current-password"
+        autoFocus
+        aria-describedby="backup-passphrase-hint backup-passphrase-error"
+        onChange={({ target }) => {
+          setPassphrase(target.value);
+        }}
+      />
+      <p id="backup-passphrase-hint" className="hint">
+        Asked again, because a backup contains all your chats.
+      </p>
+      <p id="backup-passphrase-error" className="error" role="alert">
+        {error}
+      </p>
+      <div className="button-row">
+        <button type="submit" className="button" aria-disabled={isBusy}>
+          {isBusy ? 'Encrypting' : 'Encrypt the backup'}
+        </button>
+        <button type="button" className="button is-quiet" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }
 

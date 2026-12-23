@@ -21,7 +21,7 @@
 - **A new key for every message**, with a Double Ratchet
 - **Safety numbers** with a QR code, which the app can compare for you, and a warning that blocks sending when someone's keys change
 - **An optional passphrase** that encrypts what the browser stores, with a lock after some time without use
-- **A security page** with everything that happened, who you have not compared keys with, and all logins to your account
+- **A security center** with open warnings, a timeline of security events with filters, all logins to your account, and a report to download. It gives no score
 - **Keys that expire:** signed prekeys are replaced every week, and old keys are deleted
 - **Missing and late messages** are pointed out to both sides
 - **Encrypted backups** of your chats, without any private key
@@ -53,6 +53,10 @@ users, and touches no accounts or conversations.
 - **Replay:** deliver an old message again, and it is rejected
 - **Man in the middle:** swapped keys defeat plain Diffie-Hellman, but the safety numbers expose them
 - **Key ratchet:** watch the keys change with every message
+- **Eight attacks, step by step,** with the views of sender, attacker and receiver, with and without the protection. Some
+  still succeed, and the lab says which
+- **How it works:** key agreement, sessions, encryption, the ratchet, key rotation, verification and groups. Linking devices is shown as a
+  plan only, because AEGIS does not have it
 
 ## Quick start
 

@@ -91,6 +91,11 @@ export class TakenOverError extends Error {
   override name = 'TakenOverError';
 }
 
+/** The first message of a session that has already ended came again. */
+export class ReplayError extends Error {
+  override name = 'ReplayError';
+}
+
 /** A message needs a session or prekey that this device does not have. */
 export class UnknownSessionError extends Error {
   override name = 'UnknownSessionError';

@@ -571,9 +571,9 @@ A24, device list, linking, removal, message format 4.
 Done when: private keys never leave their device; an unsigned, older or changed device list is refused; a removed device can read
 nothing sent afterwards; format 3 messages still open; safety numbers of existing contacts are unchanged.
 
-### Phase 8: Groups, Security Lab and release (XL), groups done
+### Phase 8: Groups, Security Lab and release (XL), groups and attacks done
 
-Groups up to 20 members are built. Still open: new lab demonstrations: malicious server, prekey exhaustion, message suppression, key log.
+Groups up to 20 members are built, and so are eight attacks in the lab ([report](PHASE_6_REPORT.md)). Still open: a demonstration of a key log.
 Version 2.0 with software bill of materials, signed image and a published hash of the page's files.
 
 The lab must stay isolated, so gap detection has to live in `packages/crypto`, where both the app and the lab can use it. Lab parts do

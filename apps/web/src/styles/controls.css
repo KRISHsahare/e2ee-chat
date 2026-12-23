@@ -429,3 +429,30 @@ input[type='checkbox'] {
 .forgotten .button {
   margin-block-start: var(--space-3);
 }
+
+/* Links between the parts of one page */
+.tabs {
+  display: flex;
+  gap: var(--space-1);
+  border-block-end: 1px solid var(--line);
+}
+
+.tabs a {
+  display: grid;
+  place-items: center;
+  min-block-size: var(--target);
+  padding-inline: var(--space-4);
+  border-block-end: 3px solid transparent;
+  color: var(--ink-soft);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.tabs a:hover {
+  color: var(--ink);
+}
+
+.tabs a[aria-current] {
+  border-color: var(--action);
+  color: var(--ink);
+}

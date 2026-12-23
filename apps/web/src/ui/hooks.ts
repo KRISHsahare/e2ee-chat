@@ -1,4 +1,5 @@
 import { type RefObject, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import type { Login } from '../client/api.ts';
 import type {
   ChatClient,
   ContactInfo,
@@ -93,6 +94,38 @@ export const useKeyState = (client: ChatClient): KeyState | undefined =>
 export const useVerificationStates = (client: ChatClient): VerificationState[] | undefined =>
   useLoaded(client, loadVerificationStates);
 
+/**
+ * Where the account is logged in, according to the server. Undefined before the first answer, and
+ * null if there was none.
+ */
+export function useLogins(client: ChatClient): {
+  logins: Login[] | null | undefined;
+  reload: () => void;
+} {
+  const status = useStatus(client);
+  const [logins, setLogins] = useState<Login[] | null>();
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    if (status !== 'online') return;
+    let isCurrent = true;
+    client.logins().then(
+      (loaded) => {
+        if (isCurrent) setLogins(loaded);
+      },
+      () => {
+        if (isCurrent) setLogins(null);
+      },
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [client, status, turn]);
+  const reload = useCallback(() => {
+    setTurn((last) => last + 1);
+  }, []);
+  return { logins, reload };
+}
+
 export const useHasPassphrase = (client: ChatClient): boolean =>
   useSyncExternalStore(client.subscribe, () => client.hasPassphrase);
 
@@ -164,10 +197,12 @@ const subscribeToHash = (listener: () => void) => {
   };
 };
 
+export type SecurityView = 'overview' | 'events' | 'report';
+
 export type Route =
   | { name: 'home' }
   | { name: 'settings' }
-  | { name: 'security' }
+  | { name: 'security'; view: SecurityView }
   | { name: 'contacts' }
   | { name: 'new-group' }
   | {
@@ -182,6 +217,8 @@ export type Route =
 /** Without a slash, because "#/settings" is the conversation with a user called settings. */
 export const SETTINGS_LINK = '#settings';
 export const SECURITY_LINK = '#security';
+export const SECURITY_EVENTS_LINK = '#security-events';
+export const SECURITY_REPORT_LINK = '#security-report';
 export const CONTACTS_LINK = '#contacts';
 export const NEW_GROUP_LINK = '#new-group';
 export const HOME_LINK = '#/';
@@ -193,7 +230,9 @@ const CHAT_ROUTE = /^#\/([a-z0-9_]{3,32}|group:[0-9a-f]{32})(?:\/(details|\d{1,1
 
 export function parseRoute(hash: string): Route {
   if (hash === SETTINGS_LINK) return { name: 'settings' };
-  if (hash === SECURITY_LINK) return { name: 'security' };
+  if (hash === SECURITY_LINK) return { name: 'security', view: 'overview' };
+  if (hash === SECURITY_EVENTS_LINK) return { name: 'security', view: 'events' };
+  if (hash === SECURITY_REPORT_LINK) return { name: 'security', view: 'report' };
   if (hash === CONTACTS_LINK) return { name: 'contacts' };
   if (hash === NEW_GROUP_LINK) return { name: 'new-group' };
   const [, peer, part] = CHAT_ROUTE.exec(hash) ?? [];

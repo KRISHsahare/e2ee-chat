@@ -31,6 +31,11 @@
   --danger: light-dark(#a3231a, #ff9c8f);
   --danger-ink: light-dark(#ffffff, #2b0500);
 
+  /* Charts of security events. Checked for colour blindness, and never without a label. */
+  --chart-alert: light-dark(#a3231a, #d9483a);
+  --chart-warning: light-dark(#c98500, #b3901f);
+  --chart-info: light-dark(#6d7c76, #74837d);
+
   /* Spacing */
   --space-1: 0.25rem;
   --space-2: 0.5rem;

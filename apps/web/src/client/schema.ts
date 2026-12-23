@@ -329,7 +329,17 @@ export type SecurityEventKind =
   | 'vault-off'
   | 'passphrase-changed'
   | 'backup-made'
-  | 'backup-restored';
+  | 'backup-restored'
+  /** A new encrypted session with a contact, started by either side. */
+  | 'session-started'
+  /** A message that could not be decrypted, for any other reason than changed keys. */
+  | 'decryption-failed'
+  /** We replaced our signed prekey, as every week. */
+  | 'prekey-renewed'
+  /** The user ended other logins, and the server confirmed it. */
+  | 'login-ended'
+  /** The server says that this account does not exist. */
+  | 'login-refused';
 
 /** Something that concerns security. Kept on this device only. */
 export interface SecurityEvent {
@@ -342,17 +352,43 @@ export interface SecurityEvent {
   isSeen: boolean;
 }
 
-/** These may be the sign of an attack, so the user is told at once. */
-export const IMPORTANT_EVENTS: SecurityEventKind[] = [
-  'keys-changed',
-  'verification-failed',
-  'old-prekey',
-  'messages-missing',
-  'replay-refused',
-  'other-login',
-  'own-keys-replaced',
-  'wrong-passphrase',
-];
+/** "alert": likely an attack if the user cannot explain it. "warning": often harmless. */
+export type Severity = 'alert' | 'warning' | 'info';
+export type EventTopic = 'keys' | 'messages' | 'logins' | 'browser';
+/** Where our knowledge comes from. The server may lie. */
+export type EventSource = 'user' | 'checked' | 'server';
+
+export const EVENT_FACTS: Record<
+  SecurityEventKind,
+  { severity: Severity; topic: EventTopic; source: EventSource }
+> = {
+  'keys-changed': { severity: 'alert', topic: 'keys', source: 'checked' },
+  'keys-accepted': { severity: 'info', topic: 'keys', source: 'user' },
+  verified: { severity: 'info', topic: 'keys', source: 'user' },
+  unverified: { severity: 'info', topic: 'keys', source: 'user' },
+  'verification-failed': { severity: 'alert', topic: 'keys', source: 'checked' },
+  'old-prekey': { severity: 'warning', topic: 'keys', source: 'checked' },
+  'no-one-time-prekey': { severity: 'info', topic: 'keys', source: 'server' },
+  'messages-missing': { severity: 'warning', topic: 'messages', source: 'checked' },
+  'replay-refused': { severity: 'warning', topic: 'messages', source: 'checked' },
+  'other-login': { severity: 'alert', topic: 'logins', source: 'server' },
+  'own-keys-replaced': { severity: 'alert', topic: 'keys', source: 'checked' },
+  'wrong-passphrase': { severity: 'warning', topic: 'browser', source: 'checked' },
+  'vault-on': { severity: 'info', topic: 'browser', source: 'user' },
+  'vault-off': { severity: 'info', topic: 'browser', source: 'user' },
+  'passphrase-changed': { severity: 'info', topic: 'browser', source: 'user' },
+  'backup-made': { severity: 'info', topic: 'browser', source: 'user' },
+  'backup-restored': { severity: 'info', topic: 'browser', source: 'user' },
+  'session-started': { severity: 'info', topic: 'keys', source: 'checked' },
+  'decryption-failed': { severity: 'warning', topic: 'messages', source: 'checked' },
+  'prekey-renewed': { severity: 'info', topic: 'keys', source: 'checked' },
+  'login-ended': { severity: 'info', topic: 'logins', source: 'user' },
+  'login-refused': { severity: 'warning', topic: 'logins', source: 'server' },
+};
+
+/** The user is told about these at once. */
+export const isImportant = ({ kind }: Pick<SecurityEvent, 'kind'>): boolean =>
+  EVENT_FACTS[kind].severity !== 'info';
 
 export interface StoredVault {
   wrapped: WrappedVaultKey;

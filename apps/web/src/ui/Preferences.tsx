@@ -70,7 +70,7 @@ export function ProfileSettings({ client, settings }: SectionProps) {
 
 export function PrivacySettings(props: SectionProps) {
   return (
-    <section>
+    <section className="panel">
       <h3>Privacy</h3>
       <Toggle {...props} name="showsPreviews" label="Show the newest message in the list of chats">
         Turn it off if others can see your screen.

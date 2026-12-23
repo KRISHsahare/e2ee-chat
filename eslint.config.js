@@ -83,7 +83,7 @@ export default defineConfig([
         {
           patterns: [
             {
-              regex: '^(idb$|\\.\\./(?!client/(content|encoding)\\.ts$|index\\.css$))',
+              regex: '^(idb$|\\.\\./(?!client/(content|encoding|groups)\\.ts$|index\\.css$))',
               message: 'The lab must stay isolated from real accounts and conversations.',
             },
           ],

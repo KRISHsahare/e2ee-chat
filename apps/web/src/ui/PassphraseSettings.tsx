@@ -35,8 +35,10 @@ export function PassphraseSettings({ client, settings, onLock }: PassphraseSetti
   };
 
   return (
-    <section aria-labelledby="passphrase-title">
-      <h3 id="passphrase-title">Passphrase</h3>
+    <section className="panel" aria-labelledby="passphrase-title">
+      <h3 id="passphrase-title" tabIndex={-1}>
+        Passphrase
+      </h3>
       {hasPassphrase ? (
         <p>
           Your messages, contacts and settings are encrypted in this browser. After a reload, or

@@ -1,0 +1,348 @@
+/* The security page: an overview, the events with a chart, and the report. */
+
+.security > * {
+  max-inline-size: 68rem;
+}
+
+.security .panel {
+  align-content: start;
+  margin-block-start: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--raised);
+}
+
+.security .panel > :is(ul, dl, p, div) {
+  max-inline-size: 100%;
+}
+
+.security .panel p {
+  max-inline-size: 44rem;
+}
+
+.security > section:not(.panel) {
+  margin-block-start: var(--space-4);
+  padding-block: 0;
+  border: 0;
+}
+
+.security > footer {
+  padding-block: var(--space-5) var(--space-6);
+}
+
+/* Two columns that fill up independently, because the parts have very different heights. */
+.panels {
+  margin-block-start: var(--space-4);
+  columns: 2 26rem;
+  column-gap: var(--space-4);
+}
+
+.security .panels > .panel {
+  break-inside: avoid;
+  margin-block: 0 var(--space-4);
+}
+
+/* Overview */
+
+.tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  inline-size: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--line);
+}
+
+.tile {
+  flex: 1 1 13rem;
+  padding: var(--space-4);
+  background: var(--raised);
+}
+
+.tile dt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.tile-value {
+  margin-block-start: var(--space-2);
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.tile.is-good :is(.icon, .tile-value) {
+  color: var(--good);
+}
+
+.tile.is-bad :is(.icon, .tile-value) {
+  color: var(--danger);
+}
+
+.finding-list {
+  inline-size: 100%;
+}
+
+.finding-list > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding-block: var(--space-3);
+}
+
+.finding-list > li + li {
+  border-block-start: 1px solid var(--line);
+}
+
+.finding-list .icon {
+  align-self: start;
+  color: var(--ink-soft);
+}
+
+.finding-list p {
+  overflow-wrap: anywhere;
+}
+
+:is(.finding-list, .security-events) > .is-alert > .icon {
+  color: var(--danger);
+}
+
+:is(.finding-list, .security-events) > .is-warning > .icon {
+  color: var(--chart-warning);
+}
+
+/* Shares and charts. The colour always stands beside a word. */
+
+.is-alert,
+.is-changed {
+  --mark: var(--chart-alert);
+}
+
+.is-warning {
+  --mark: var(--chart-warning);
+}
+
+.is-info,
+.is-not-verified {
+  --mark: var(--chart-info);
+}
+
+.is-verified {
+  --mark: var(--good);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-size: var(--text-sm);
+}
+
+.legend > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.legend > li::before {
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  border-radius: 2px;
+  background: var(--mark);
+  content: '';
+}
+
+.shares {
+  display: grid;
+  gap: var(--space-2);
+  inline-size: 100%;
+}
+
+.shares-bar {
+  display: flex;
+  gap: 2px;
+  block-size: 0.75rem;
+}
+
+.shares-bar > span {
+  flex-basis: 0.5rem;
+  border-radius: 2px;
+  background: var(--mark);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.filters > div {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.filters select {
+  min-inline-size: 9rem;
+  max-inline-size: 100%;
+  min-block-size: var(--target);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+}
+
+.event-chart {
+  inline-size: 100%;
+}
+
+.bars {
+  display: flex;
+  margin-block-start: var(--space-3);
+}
+
+.bars > button {
+  position: relative;
+  display: grid;
+  flex: 1;
+  grid-template-rows: 7.5rem auto;
+  justify-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.bar {
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  gap: 2px;
+  inline-size: min(1.5rem, 60%);
+  block-size: 100%;
+}
+
+.bar > span {
+  min-block-size: 3px;
+  background: var(--mark);
+}
+
+.bar > :first-child {
+  border-radius: 4px 4px 0 0;
+}
+
+.bar-day {
+  inline-size: 100%;
+  padding-block: var(--space-1);
+  border-block-start: 1px solid var(--control-line);
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.bars > button:hover,
+.bars > [aria-pressed='true'] {
+  background: var(--hover);
+}
+
+.bars > [aria-pressed='true'] .bar-day {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.tip {
+  position: absolute;
+  z-index: 1;
+  inset-block-end: calc(100% - 1.5rem);
+  display: none;
+  inline-size: max-content;
+  max-inline-size: 11rem;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+  color: var(--surface);
+  font-size: var(--text-xs);
+  text-align: start;
+  pointer-events: none;
+}
+
+.tip > * {
+  display: block;
+}
+
+.bars > button:is(:hover, :focus-visible) > .tip {
+  display: block;
+}
+
+.bars > button:nth-child(-n + 4) > .tip {
+  inset-inline-start: 0;
+}
+
+.bars > button:nth-last-child(-n + 4) > .tip {
+  inset-inline-end: 0;
+}
+
+.found {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+}
+
+.timeline-day {
+  inline-size: 100%;
+}
+
+.timeline-day h4 {
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--line);
+}
+
+/* Report */
+
+.report-part {
+  padding-block-start: var(--space-3);
+}
+
+.report-part ul {
+  display: grid;
+  gap: var(--space-1);
+  max-inline-size: 44rem;
+  margin-block-start: var(--space-2);
+  padding-inline-start: 1.25rem;
+  list-style: disc;
+  overflow-wrap: anywhere;
+}
+
+@media (width < 36rem) {
+  .security .panel {
+    padding: var(--space-4);
+  }
+
+  .tile {
+    flex-basis: 8.5rem;
+    padding: var(--space-3);
+  }
+
+  .tile-value {
+    font-size: var(--text-lg);
+    overflow-wrap: anywhere;
+  }
+
+  .finding-list > li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .finding-list .button {
+    grid-column: 2;
+    justify-self: start;
+  }
+}

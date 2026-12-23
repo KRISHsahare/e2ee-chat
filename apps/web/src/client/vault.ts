@@ -85,6 +85,11 @@ export class Vault {
     return failedAttempts;
   }
 
+  /** Throws if this is not the passphrase. */
+  async confirm(passphrase: string): Promise<void> {
+    await refuseWrong(openVault(passphrase, this.#required().wrapped));
+  }
+
   async change(oldPassphrase: string, newPassphrase: string): Promise<void> {
     const stored = this.#required();
     const wrapped = await refuseWrong(
