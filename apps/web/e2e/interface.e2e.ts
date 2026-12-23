@@ -223,7 +223,8 @@ test('a browser that cannot store anything gets an explanation', async ({ browse
   const page = await signUp(browser, 'nora');
   page.removeAllListeners('console');
   await page.addInitScript(() => {
-    indexedDB.open = () => {
+    // Not on indexedDB itself, because Safari may forget what is set there.
+    IDBFactory.prototype.open = () => {
       throw new DOMException('No storage', 'InvalidStateError');
     };
   });
