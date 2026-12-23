@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { decrypt, encrypt } from './aes-gcm.ts';
+import { encrypt } from './aes-gcm.ts';
 import { utf8 } from './bytes.ts';
-import { DecryptionError } from './errors.ts';
 import {
   KEY_LABELS,
   deriveEncryptionKey,
@@ -9,22 +8,9 @@ import {
   hkdfAesKey,
 } from './key-derivation.ts';
 import { generateEcdhKeyPair } from './keys.ts';
-import { hex, importAesKey, newSharedSecret } from './test-helpers.ts';
+import { hex, importAesKey, isSameKey, newSharedSecret } from './test-helpers.ts';
 
 const noAad = new Uint8Array();
-
-// Keys cannot be exported to compare them, so equality is shown by what they can decrypt.
-async function sameKey(a: CryptoKey, b: CryptoKey): Promise<boolean> {
-  const text = utf8('test');
-  try {
-    const decrypted = await decrypt(b, await encrypt(a, text, noAad), noAad);
-    expect(decrypted).toEqual(text);
-    return true;
-  } catch (error) {
-    expect(error).toBeInstanceOf(DecryptionError);
-    return false;
-  }
-}
 
 describe('key agreement', () => {
   it('gives Alice and Bob the same key, and Eve a different one', async () => {
@@ -38,18 +24,18 @@ describe('key agreement', () => {
 
     const aliceKey = await derive(alice.privateKey, bob.publicKey);
     const bobKey = await derive(bob.privateKey, alice.publicKey);
-    expect(await sameKey(aliceKey, bobKey)).toBe(true);
+    expect(await isSameKey(aliceKey, bobKey)).toBe(true);
 
     // Eve knows both public keys, but only her own private key.
-    expect(await sameKey(aliceKey, await derive(eve.privateKey, alice.publicKey))).toBe(false);
-    expect(await sameKey(aliceKey, await derive(eve.privateKey, bob.publicKey))).toBe(false);
+    expect(await isSameKey(aliceKey, await derive(eve.privateKey, alice.publicKey))).toBe(false);
+    expect(await isSameKey(aliceKey, await derive(eve.privateKey, bob.publicKey))).toBe(false);
   });
 
   it('gives a different key for each purpose', async () => {
     const secret = await newSharedSecret();
     const messageKey = await deriveEncryptionKey(secret, 'messageEncryption');
     const attachmentKey = await deriveEncryptionKey(secret, 'attachmentEncryption');
-    expect(await sameKey(messageKey, attachmentKey)).toBe(false);
+    expect(await isSameKey(messageKey, attachmentKey)).toBe(false);
 
     const labels = Object.values(KEY_LABELS);
     expect(new Set(labels).size).toBe(labels.length);
@@ -115,6 +101,6 @@ describe('HKDF-SHA-256 test vectors from RFC 5869', () => {
 
     // Our function produces its first 32 bytes as an AES key.
     const expected = await importAesKey(okm.slice(0, 32));
-    expect(await sameKey(await hkdfAesKey(secret, salt, info), expected)).toBe(true);
+    expect(await isSameKey(await hkdfAesKey(secret, salt, info), expected)).toBe(true);
   });
 });

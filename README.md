@@ -2,14 +2,15 @@
 
 An educational end-to-end encrypted chat. **It has not been audited. Do not use it for real secrets.**
 
-Status: the encryption library and the server work. The web app does not use them yet.
+Status: two clients can exchange encrypted messages through the server. There is no chat page yet.
 
 ## Structure
 
 - `packages/crypto`: pure crypto library, with no UI or network code
 - `apps/server`: Node.js server using Express, ws and SQLite
-- `apps/web`: React and Vite client
+- `apps/web`: React and Vite app. The chat client without UI is in `src/client`
 - `docs/THREAT_MODEL.md`: what the design protects and what it does not
+- `docs/PROTOCOL.md`: how a conversation starts, and how this differs from Signal
 - `docs/MESSAGE_FORMAT.md`: the encrypted message format
 - `docs/API.md`: the server's HTTP and WebSocket API
 

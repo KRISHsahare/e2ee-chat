@@ -15,3 +15,8 @@ export class InvalidMessageError extends Error {
 export class DecryptionError extends Error {
   override name = 'DecryptionError';
 }
+
+/** A signature on someone's key is wrong, so the key must not be used. */
+export class InvalidSignatureError extends Error {
+  override name = 'InvalidSignatureError';
+}

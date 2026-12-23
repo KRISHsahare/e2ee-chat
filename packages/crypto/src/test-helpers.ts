@@ -1,6 +1,10 @@
-import type { Bytes } from './bytes.ts';
-import { generateEcdhKeyPair } from './keys.ts';
+import { decrypt, encrypt } from './aes-gcm.ts';
+import { type Bytes, utf8 } from './bytes.ts';
+import { DecryptionError } from './errors.ts';
+import { type PrekeyBundle, createSignedIdentity } from './handshake.ts';
 import { deriveSharedSecret } from './key-derivation.ts';
+import { exportPublicKey, generateEcdhKeyPair, generateSigningKeyPair } from './keys.ts';
+import { sign } from './signatures.ts';
 
 export function hex(value: string): Bytes {
   return new Uint8Array((value.match(/../g) ?? []).map((byte) => parseInt(byte, 16)));
@@ -21,4 +25,52 @@ export async function importAesKey(bytes: Bytes): Promise<CryptoKey> {
 export async function newSharedSecret(): Promise<CryptoKey> {
   const [ours, theirs] = await Promise.all([generateEcdhKeyPair(), generateEcdhKeyPair()]);
   return deriveSharedSecret(ours.privateKey, theirs.publicKey);
+}
+
+/** A user with every key a handshake needs. */
+export async function createUser(withOneTimePrekey = true) {
+  const [identityPair, signingPair, signedPrekeyPair, oneTimePair] = await Promise.all([
+    generateEcdhKeyPair(),
+    generateSigningKeyPair(),
+    generateEcdhKeyPair(),
+    generateEcdhKeyPair(),
+  ]);
+  const identity = await createSignedIdentity(identityPair, signingPair);
+  const prekey = await exportPublicKey(signedPrekeyPair.publicKey);
+  const bundle: PrekeyBundle = {
+    identity,
+    signedPrekey: {
+      keyId: 1,
+      publicKey: prekey,
+      signature: await sign(signingPair.privateKey, 'signedPrekey', prekey),
+    },
+    oneTimePrekey: withOneTimePrekey
+      ? { keyId: 7, publicKey: await exportPublicKey(oneTimePair.publicKey) }
+      : null,
+  };
+  return {
+    own: { identity, identityPrivateKey: identityPair.privateKey },
+    prekeys: {
+      signedPrekey: signedPrekeyPair.privateKey,
+      oneTimePrekey: withOneTimePrekey ? oneTimePair.privateKey : null,
+    },
+    signingPrivateKey: signingPair.privateKey,
+    bundle,
+  };
+}
+
+const noAad = new Uint8Array();
+
+/**
+ * Whether two keys are the same. Keys cannot be exported to compare them, so this checks
+ * whether one can decrypt what the other encrypted.
+ */
+export async function isSameKey(a: CryptoKey, b: CryptoKey): Promise<boolean> {
+  try {
+    await decrypt(b, await encrypt(a, utf8('test'), noAad), noAad);
+    return true;
+  } catch (error) {
+    if (error instanceof DecryptionError) return false;
+    throw error;
+  }
 }

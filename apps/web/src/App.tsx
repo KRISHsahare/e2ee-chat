@@ -20,7 +20,7 @@ export function App() {
   return (
     <main>
       <h1>E2EE Chat</h1>
-      <p>Educational project. Not audited. Encryption is not implemented yet.</p>
+      <p>Educational project. Not audited. The chat page is not built yet.</p>
       <p role="status">Server: {status}</p>
       <p>Protocol version: {PROTOCOL_VERSION}</p>
     </main>

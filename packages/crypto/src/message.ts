@@ -1,18 +1,37 @@
-/** Encrypted message format, version 1. The layout is documented in docs/MESSAGE_FORMAT.md. */
+/** Encrypted message format, version 2. The layout is documented in docs/MESSAGE_FORMAT.md. */
 import { type Encrypted, IV_BYTES, TAG_BYTES, decrypt, encrypt } from './aes-gcm.ts';
 import { type Bytes, concatBytes, fromUtf8, utf8 } from './bytes.ts';
 import { DecryptionError, InvalidMessageError } from './errors.ts';
+import { type Handshake, type PublicIdentity, SESSION_ID_BYTES } from './handshake.ts';
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
+const TYPE_HANDSHAKE = 1;
+const TYPE_SESSION = 2;
 const MESSAGE_ID_BYTES = 16;
 const TIMESTAMP_BYTES = 8;
 const MAX_USER_ID_BYTES = 255;
+const PUBLIC_KEY_BYTES = 65;
+const SIGNATURE_BYTES = 64;
+const KEY_ID_BYTES = 4;
 
 export interface Participants {
   senderId: string;
   recipientId: string;
 }
+
+/** Who a message is from and to. The identity keys are authenticated but not sent. */
+export interface MessageContext extends Participants {
+  sender: PublicIdentity;
+  recipient: PublicIdentity;
+}
+
+/**
+ * How the recipient finds the key. A sender includes the whole handshake until it hears back,
+ * and only the session ID after that.
+ */
+export type SessionReference =
+  { type: 'handshake'; handshake: Handshake } | { type: 'session'; sessionId: Bytes };
 
 /** Readable by the server, but authenticated: changing it makes decryption fail. */
 export interface MessageHeader extends Participants {
@@ -21,6 +40,7 @@ export interface MessageHeader extends Participants {
   messageId: Bytes;
   /** The sender's clock, in milliseconds since 1970. */
   sentAt: number;
+  session: SessionReference;
 }
 
 export interface OpenedMessage {
@@ -30,23 +50,27 @@ export interface OpenedMessage {
 
 export interface ParsedMessage extends Encrypted {
   header: MessageHeader;
-  /** The exact header bytes, used as AAD. */
+  /** The exact header bytes. */
   headerBytes: Bytes;
 }
 
 /** Encrypts text and returns the complete message, ready to send. */
 export async function sealMessage(
   key: CryptoKey,
-  participants: Participants,
+  context: MessageContext,
+  session: SessionReference,
   text: string,
 ): Promise<Bytes> {
   const headerBytes = encodeHeader({
-    ...participants,
     version: PROTOCOL_VERSION,
     messageId: crypto.getRandomValues(new Uint8Array(MESSAGE_ID_BYTES)),
     sentAt: Date.now(),
+    senderId: context.senderId,
+    recipientId: context.recipientId,
+    session,
   });
-  const { iv, ciphertext } = await encrypt(key, utf8(text), headerBytes);
+  const aad = associatedData(headerBytes, context);
+  const { iv, ciphertext } = await encrypt(key, utf8(text), aad);
   return concatBytes(headerBytes, iv, ciphertext);
 }
 
@@ -59,37 +83,61 @@ export async function sealMessage(
  */
 export async function openMessage(
   key: CryptoKey,
-  expected: Participants,
+  expected: MessageContext,
   message: Bytes,
 ): Promise<OpenedMessage> {
   const parsed = parseMessage(message);
-  const plaintext = await decrypt(key, parsed, parsed.headerBytes);
+  const plaintext = await decrypt(key, parsed, associatedData(parsed.headerBytes, expected));
   const { header } = parsed;
   if (header.senderId !== expected.senderId || header.recipientId !== expected.recipientId) {
     throw new DecryptionError('Message is not from and to the expected participants');
   }
-  return { header, text: fromUtf8(plaintext) };
+  return { header, text: decodeText(plaintext, 'Text') };
 }
 
-/** Splits a message into its parts. Internal: nothing in the result is authenticated yet. */
+/**
+ * Reads the header without a key, to find out which key is needed. Nothing in it can be
+ * trusted until openMessage succeeds.
+ */
+export function readUnverifiedHeader(message: Bytes): MessageHeader {
+  return parseMessage(message).header;
+}
+
+/** Splits a message into its parts. Nothing in the result is authenticated yet. */
 export function parseMessage(message: Bytes): ParsedMessage {
   let offset = 0;
   const read = (length: number): Bytes => {
     if (offset + length > message.length) throw new InvalidMessageError('Message is too short');
     return message.slice(offset, (offset += length));
   };
+  const readByte = (): number => read(1)[0] ?? 0;
+  const readKeyId = (): number => new DataView(read(KEY_ID_BYTES).buffer).getUint32(0);
   const readUserId = (): string => {
-    const [length = 0] = read(1);
+    const length = readByte();
     if (length === 0) throw new InvalidMessageError('User ID is empty');
-    try {
-      return fromUtf8(read(length));
-    } catch (cause) {
-      if (cause instanceof InvalidMessageError) throw cause;
-      throw new InvalidMessageError('User ID is not valid UTF-8', { cause });
-    }
+    return decodeText(read(length), 'User ID');
+  };
+  const readHandshake = (): Handshake => {
+    const identity = {
+      identityKey: read(PUBLIC_KEY_BYTES),
+      signingKey: read(PUBLIC_KEY_BYTES),
+      identityKeySignature: read(SIGNATURE_BYTES),
+    };
+    const ephemeralKey = read(PUBLIC_KEY_BYTES);
+    const signedPrekeyId = readKeyId();
+    const hasOneTimePrekey = readByte();
+    if (hasOneTimePrekey > 1) throw new InvalidMessageError('Invalid one-time prekey flag');
+    const oneTimePrekeyId = hasOneTimePrekey ? readKeyId() : null;
+    return { identity, ephemeralKey, signedPrekeyId, oneTimePrekeyId };
+  };
+  const readSession = (): SessionReference => {
+    const type = readByte();
+    if (type === TYPE_HANDSHAKE) return { type: 'handshake', handshake: readHandshake() };
+    if (type === TYPE_SESSION) return { type: 'session', sessionId: read(SESSION_ID_BYTES) };
+    throw new InvalidMessageError(`Unknown message type: ${String(type)}`);
   };
 
-  const [version] = read(1);
+  const version = readByte();
   if (version !== PROTOCOL_VERSION) {
     throw new InvalidMessageError(`Unsupported message version: ${String(version)}`);
   }
@@ -98,6 +146,7 @@ export function parseMessage(message: Bytes): ParsedMessage {
   if (!Number.isSafeInteger(sentAt)) throw new InvalidMessageError('Timestamp is out of range');
   const senderId = readUserId();
   const recipientId = readUserId();
+  const session = readSession();
   const headerBytes = message.slice(0, offset);
 
   const iv = read(IV_BYTES);
@@ -105,11 +154,24 @@ export function parseMessage(message: Bytes): ParsedMessage {
   if (ciphertext.length < TAG_BYTES) throw new InvalidMessageError('Message is too short');
 
   return {
-    header: { version, messageId, sentAt, senderId, recipientId },
+    header: { version, messageId, sentAt, senderId, recipientId, session },
     headerBytes,
     iv,
     ciphertext,
   };
+}
+
+/**
+ * The header, then both users' public keys. Binding the keys means decryption fails if the two
+ * sides disagree about who is talking. All four keys have a fixed length, so there is only one
+ * way to split the result.
+ */
+function associatedData(headerBytes: Bytes, { sender, recipient }: MessageContext): Bytes {
+  const keys = [sender.identityKey, sender.signingKey, recipient.identityKey, recipient.signingKey];
+  if (keys.some((key) => key.length !== PUBLIC_KEY_BYTES)) {
+    throw new RangeError('Identity keys must be 65 bytes');
+  }
+  return concatBytes(headerBytes, ...keys);
 }
 
 function encodeHeader(header: MessageHeader): Bytes {
@@ -121,7 +183,32 @@ function encodeHeader(header: MessageHeader): Bytes {
     sentAt,
     encodeUserId(header.senderId),
     encodeUserId(header.recipientId),
+    encodeSession(header.session),
   );
+}
+
+function encodeSession(session: SessionReference): Bytes {
+  if (session.type === 'session') {
+    return concatBytes(new Uint8Array([TYPE_SESSION]), session.sessionId);
+  }
+  const { identity, ephemeralKey, signedPrekeyId, oneTimePrekeyId } = session.handshake;
+  return concatBytes(
+    new Uint8Array([TYPE_HANDSHAKE]),
+    identity.identityKey,
+    identity.signingKey,
+    identity.identityKeySignature,
+    ephemeralKey,
+    encodeKeyId(signedPrekeyId),
+    oneTimePrekeyId === null
+      ? new Uint8Array([0])
+      : concatBytes(new Uint8Array([1]), encodeKeyId(oneTimePrekeyId)),
+  );
+}
+
+function encodeKeyId(id: number): Bytes {
+  const bytes = new Uint8Array(KEY_ID_BYTES);
+  new DataView(bytes.buffer).setUint32(0, id);
+  return bytes;
 }
 
 function encodeUserId(id: string): Bytes {
@@ -131,4 +218,12 @@ function encodeUserId(id: string): Bytes {
     throw new RangeError('User IDs must be 1 to 255 bytes of valid text');
   }
   return concatBytes(new Uint8Array([bytes.length]), bytes);
+}
+
+function decodeText(bytes: Bytes, what: string): string {
+  try {
+    return fromUtf8(bytes);
+  } catch (cause) {
+    throw new InvalidMessageError(`${what} is not valid UTF-8`, { cause });
+  }
 }

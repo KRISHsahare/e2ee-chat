@@ -5,8 +5,8 @@ import { type Bytes, utf8 } from './bytes.ts';
  * secret. Never reuse or change a label; add a new one instead.
  */
 export const KEY_LABELS = {
-  messageEncryption: 'e2ee-chat/v1/key/message-encryption',
-  attachmentEncryption: 'e2ee-chat/v1/key/attachment-encryption',
+  messageEncryption: 'e2ee-chat/v2/key/message-encryption',
+  attachmentEncryption: 'e2ee-chat/v2/key/attachment-encryption',
 } as const;
 
 export type KeyPurpose = keyof typeof KEY_LABELS;

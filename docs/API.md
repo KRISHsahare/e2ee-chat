@@ -1,5 +1,7 @@
 # Server API
 
+How clients use these endpoints is described in [PROTOCOL.md](PROTOCOL.md).
+
 The server stores public keys and forwards encrypted messages. It never needs a private key or
 plaintext, and no endpoint has a field for either.
 

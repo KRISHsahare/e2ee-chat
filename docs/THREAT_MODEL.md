@@ -3,8 +3,9 @@
 > **This is an educational project and has not been audited.** Do not rely on it to protect real
 > secrets. If you need secure messaging, use an established, reviewed app such as Signal.
 
-This document describes the intended design. The encryption library and the server exist, but the web
-app does not use them yet, so the app does not provide these protections today.
+This document describes the intended design. The encryption, the server and the client layer in
+`apps/web/src/client` exist, but the web page does not use them yet. How it works is described in
+[PROTOCOL.md](PROTOCOL.md).
 
 ## What we protect
 
@@ -21,7 +22,9 @@ and decrypted on the recipient's device. The server only stores and forwards cip
 
 - **Users must verify each other's keys.** The server distributes public keys, so a hacked server
   could hand out its own key and sit in the middle of a conversation. Encryption alone does not stop
-  this; users need a way to compare keys outside the app.
+  this; users need a way to compare keys outside the app. The client remembers the first keys it sees
+  for each user and refuses to continue if they change, but it cannot tell whether the first ones were
+  genuine.
 - **The client code must be genuine.** See "Malicious JavaScript" below.
 - **Both devices must be trustworthy.** Plaintext and private keys exist on them.
 
@@ -41,6 +44,10 @@ server's logs do not contain usernames or message bodies.
 Malware, a malicious browser extension, or a person with access to an unlocked device can read
 messages and steal keys. Encryption between devices cannot help once a device is compromised.
 
+Private keys are stored as non-extractable keys, so a script cannot copy them. It can still **use**
+them while it runs in the page, and someone who copies the browser's files may be able to recover
+them. Received and sent messages are stored on the device without extra encryption.
+
 ### Malicious JavaScript from the server
 
 The browser downloads the app from the server each time it loads. A hacked or dishonest server can
@@ -48,15 +55,19 @@ send altered code that leaks messages or keys, and the user is unlikely to notic
 protection against a hacked server:** data it has already stored stays unreadable, but users who load
 the page while it is serving malicious code are not protected.
 
-### Past messages, if a private key is stolen
+### Past messages, if a device's keys are stolen
 
-There is no forward secrecy. Each pair of users keeps the same key, so anyone who obtains a private
-key can read every message between those users, including old messages they recorded.
+Each conversation keeps **one message key** for as long as it exists, and there is no Double Ratchet.
+Anyone who obtains that key can read every message in the conversation, past and future.
+
+If only the long-term keys are stolen, and not the conversation's key, it depends on how the
+conversation started:
+
+- **With a one-time prekey:** past messages stay protected, because the prekey was deleted.
+- **Without one:** they do not, because the signed prekey is never replaced.
 
 ### Also out of scope
 
-- **Replays:** the server can deliver a genuine message twice. Clients must drop repeated message
-  IDs; the crypto library does not do this.
 - **Availability:** the server can delay, drop or refuse to deliver messages.
 - **Recipients:** a recipient can copy, screenshot or share anything they receive.
 

@@ -13,7 +13,7 @@ const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' } as const;
  * use it, but Web Crypto refuses to export its bytes. Public keys can always be exported.
  */
 export async function generateEcdhKeyPair(): Promise<CryptoKeyPair> {
-  return crypto.subtle.generateKey(ECDH, false, ['deriveKey']);
+  return crypto.subtle.generateKey(ECDH, false, ['deriveKey', 'deriveBits']);
 }
 
 /**
