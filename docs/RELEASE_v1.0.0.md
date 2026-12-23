@@ -10,8 +10,9 @@ The first release of an educational end-to-end encrypted web chat.
 - An X3DH-style handshake on P-256, so you can write to someone who is offline
 - A Double Ratchet, which gives every message its own key
 - Safety numbers with a QR code, and a warning that blocks sending when keys change
-- A server that stores only public keys and encrypted messages, and deletes messages once delivered
-- A Security Lab with five attacks to try: reading the server's records, tampering, replay, man in the middle,
+- A server that never receives private keys or readable messages, and deletes messages once delivered. It
+  does store usernames, login sessions, and who sent each waiting message to whom and when
+- A Security Lab with five demos: reading the server's records, tampering, replay, man in the middle,
   and stepping through the key ratchet
 - A threat model, protocol description, message format and API reference
 
