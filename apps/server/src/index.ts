@@ -22,5 +22,6 @@ http.on('error', (error) => {
   process.exit(1);
 });
 http.listen(port, host, () => {
-  console.log(`Server listening on http://${host}:${String(port)}`);
+  // Not the host: sign-up works only at an allowed origin, and 0.0.0.0 is not an address to open.
+  console.log(`Server listening on http://localhost:${String(port)}`);
 });
