@@ -15,7 +15,7 @@ interface ChatProps {
   onDelete: () => void;
 }
 
-/** A conversation and its details. Narrow screens show one of them, wide ones both. */
+/** A conversation and its details. Wide screens can show both, narrow ones show one. */
 export function Chat({
   client,
   peer,

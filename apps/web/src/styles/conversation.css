@@ -89,13 +89,18 @@
 .transcript {
   inline-size: 100%;
   max-inline-size: 56rem;
-  margin: 0 auto auto;
+  margin-inline: auto;
   padding: var(--space-4) var(--gutter);
 }
 
 .earlier {
   display: flex;
   margin-inline: auto;
+}
+
+/* With nothing to read yet, the middle looks less empty than the bottom. */
+.transcript:has(.no-messages) {
+  margin-block: auto;
 }
 
 .no-messages {

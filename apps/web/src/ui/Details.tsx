@@ -8,7 +8,7 @@ interface DetailsProps {
   client: ChatClient;
   peer: string;
   contact: ContactInfo | undefined;
-  /** Whether this was opened. Wide screens show it in any case. */
+  /** Whether this was opened. */
   isShown: boolean;
   onCompare: () => void;
   /** Left out when there is nothing to delete. */
@@ -23,9 +23,10 @@ export function Details({ client, peer, contact, isShown, onCompare, onDelete }:
   return (
     <aside className="details" aria-labelledby="details-title">
       <header className="details-header">
-        <a href={peerLink(peer)} className="icon-button details-back">
+        <a href={peerLink(peer)} className="icon-button details-close">
           <Icon name="back" />
-          <span className="visually-hidden">Back to the chat</span>
+          <Icon name="close" />
+          <span className="visually-hidden">Close details</span>
         </a>
         <h2 ref={heading} id="details-title" tabIndex={-1}>
           Details

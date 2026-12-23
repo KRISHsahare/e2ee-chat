@@ -175,7 +175,7 @@ radius, elevation and motion, and splits the 697-line file by component. No comp
 and native `dialog` and form controls already work under the strict security policy.
 
 - Dark first, with the light theme kept at equal quality.
-- Three columns on wide screens (chats, conversation, details), two on tablets, one on phones.
+- Up to three columns on wide screens (chats, conversation, and the details once opened), two on tablets, one on phones.
 - Routes in the address hash, as today: `#/name` and `#settings`. App screens have no slash, because `#/settings` is the chat
   with a user called settings.
 - Fonts of the operating system. Hosted ones would need a package and a looser security policy, for little gain.

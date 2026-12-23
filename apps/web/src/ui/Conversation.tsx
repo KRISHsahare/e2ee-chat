@@ -8,7 +8,14 @@ import { Icon } from './Icon.tsx';
 import { KeyChangeWarning } from './KeyChangeWarning.tsx';
 import { Message } from './Message.tsx';
 import { formatDay, isSameDay } from './format.ts';
-import { HOME_LINK, detailsLink, useFocusIfLost, useMessages, useStatus } from './hooks.ts';
+import {
+  HOME_LINK,
+  detailsLink,
+  peerLink,
+  useFocusIfLost,
+  useMessages,
+  useStatus,
+} from './hooks.ts';
 
 const PAGE_SIZE = 100;
 /** Messages closer together than this belong to one group. */
@@ -95,7 +102,11 @@ export function Conversation({
             <span>{contact.isVerified ? 'Verified' : 'Check safety number'}</span>
           </button>
         )}
-        <a href={detailsLink(peer)} className="icon-button details-link">
+        <a
+          href={isShown ? detailsLink(peer) : peerLink(peer)}
+          className="icon-button"
+          aria-expanded={!isShown}
+        >
           <Icon name="details" />
           <span className="visually-hidden">Details</span>
         </a>

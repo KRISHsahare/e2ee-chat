@@ -42,7 +42,7 @@ export const Message = memo(
     return (
       <article className={classes.join(' ')}>
         <h4 className="visually-hidden">{isTheirs ? peer : 'You'}</h4>
-        <div className="message-body">
+        <div className="message-body" dir="auto">
           {status === 'unreadable' ? (
             <p>{problem && explain(problem, peer)}</p>
           ) : status === 'unsupported' ? (
@@ -50,7 +50,7 @@ export const Message = memo(
               <em>This message needs a newer version of the app, so it cannot be shown.</em>
             </p>
           ) : (
-            <p className="message-text" dir="auto">
+            <p className="message-text" data-time={formatTime(sentAt)} data-status={shown?.text}>
               {text}
             </p>
           )}

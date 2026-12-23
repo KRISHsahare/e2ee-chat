@@ -1,12 +1,12 @@
 .settings {
   overflow-y: auto;
+  padding-inline: clamp(1rem, 3vw, 2rem);
   background: var(--surface);
 }
 
 .settings > * {
-  max-inline-size: 40rem;
+  max-inline-size: 36rem;
   margin-inline: auto;
-  padding-inline: clamp(1rem, 3vw, 2rem);
 }
 
 .settings-header {
@@ -31,13 +31,15 @@
   padding-block: var(--space-5);
 }
 
-.settings section + section {
+.settings section:last-of-type {
+  margin-block-start: var(--space-4);
   border-block-start: 1px solid var(--line);
 }
 
 .settings h3,
 .themes legend {
   font-family: var(--font-display);
+  font-weight: 700;
   font-size: var(--text-lg);
 }
 

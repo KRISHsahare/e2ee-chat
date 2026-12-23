@@ -1,6 +1,7 @@
 /*
- * Wide screens show the chats, the conversation and its details. Below 76rem the details take the
- * place of the conversation, and below 48rem only one of the three is visible.
+ * Wide screens show the chats and the conversation, and beside them the details once they are
+ * opened. Below 76rem the details take the place of the conversation, and below 48rem only one of
+ * the three is visible.
  */
 
 .chat {
@@ -53,19 +54,17 @@
   display: none;
 }
 
-@media (width >= 76rem) {
-  .chat.has-conversation {
-    grid-template-columns: 20rem minmax(0, 1fr) 19rem;
-  }
+.chat:not(.shows-details) > .details {
+  display: none;
+}
 
-  .details-link,
-  .details-back {
-    display: none;
+@media (width >= 76rem) {
+  .chat.shows-details {
+    grid-template-columns: 20rem minmax(0, 1fr) 19rem;
   }
 }
 
 @media (width < 76rem) {
-  .chat:not(.shows-details) > .details,
   .chat.shows-details > .conversation-view {
     display: none;
   }

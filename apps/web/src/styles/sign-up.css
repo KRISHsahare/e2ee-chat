@@ -1,8 +1,9 @@
 .sign-up {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-content: center;
   align-items: center;
-  gap: clamp(2rem, 6vw, 6rem);
+  gap: var(--space-6) clamp(2rem, 6vw, 6rem);
   max-inline-size: 76rem;
   min-block-size: 100dvh;
   margin-inline: auto;
@@ -11,7 +12,7 @@
 
 .sign-up h1 {
   max-inline-size: 8em;
-  margin-block-start: clamp(1.25rem, 6vh, 4rem);
+  margin-block-start: clamp(1.25rem, 5vh, 3rem);
   font-size: clamp(2.25rem, 1.2rem + 3.6vw, 4.25rem);
   font-weight: 700;
   line-height: 1.04;
@@ -25,6 +26,8 @@
 }
 
 .sign-up-form {
+  grid-row: 1 / span 2;
+  grid-column: 2;
   display: grid;
   gap: var(--space-2);
   padding: clamp(1.25rem, 3vw, 2rem);
@@ -32,8 +35,48 @@
   background: var(--raised);
 }
 
-.sign-up-form .warning {
+.sign-up-form .warning,
+.only-copy {
   margin-block: var(--space-3);
+}
+
+.only-copy h2 {
+  font-size: var(--text-md);
+}
+
+.sign-up-example {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+  gap: var(--space-4) var(--space-5);
+  max-inline-size: 36rem;
+}
+
+.sign-up-example h2 {
+  margin-block-end: var(--space-2);
+  color: var(--ink-soft);
+  font-family: var(--font);
+  font-size: var(--text-sm);
+}
+
+.example-text {
+  inline-size: fit-content;
+  padding: 0.4rem var(--space-3);
+  border-radius: var(--radius-sm) var(--radius-lg) var(--radius-lg);
+  background: var(--marker);
+  color: var(--marker-ink);
+  text-wrap: balance;
+}
+
+.example-stored {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.sign-up-example figcaption {
+  grid-column: 1 / -1;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
 }
 
 @media (width < 48rem) {
@@ -41,6 +84,14 @@
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
     gap: var(--space-5);
+  }
+
+  .sign-up-form {
+    grid-area: auto;
+  }
+
+  .sign-up-example {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .sign-up-intro > p:not(.brand) {

@@ -15,7 +15,7 @@
   min-block-size: 4.5rem;
 }
 
-.details-back {
+.details-close {
   margin-inline-start: calc(-1 * var(--space-3));
 }
 
@@ -65,7 +65,27 @@
   color: var(--danger);
 }
 
+/* An arrow leads back to the conversation. Beside it, a cross at the far edge closes the column. */
+@media (width >= 76rem) {
+  .details-header {
+    flex-direction: row-reverse;
+    justify-content: space-between;
+  }
+
+  .details-close {
+    margin-inline: 0 calc(-1 * var(--space-3));
+  }
+
+  .details-close .icon:first-child {
+    display: none;
+  }
+}
+
 @media (width < 76rem) {
+  .details-close .icon:nth-child(2) {
+    display: none;
+  }
+
   .details {
     border: 0;
   }

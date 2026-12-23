@@ -55,7 +55,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await eva.getByRole('button', { name: 'Check safety number' }).click();
       await check(eva, 'safety number');
       await eva.getByRole('button', { name: 'Mark as verified' }).click();
-      if (size === 'phone') await eva.getByRole('link', { name: 'Details' }).click();
+      await eva.getByRole('link', { name: 'Details' }).click();
       await expect(eva.getByText('Compared by you')).toBeVisible();
       await check(eva, 'details');
       await eva.goto('/#settings');
@@ -107,6 +107,14 @@ test('a user called settings can be written to', async ({ browser }) => {
 test('details: undo the verification and delete the chat', async ({ browser }) => {
   const [quinn, rosa] = await Promise.all([signUp(browser, 'quinn'), signUp(browser, 'rosa')]);
   await openChat(quinn, 'rosa');
+  const details = quinn.getByRole('complementary', { name: 'Details' });
+  const link = quinn.getByRole('main').getByRole('link', { name: 'Details' });
+  await expect(details).toBeHidden();
+  await link.click();
+  await quinn.getByRole('link', { name: 'Close details' }).click();
+  await expect(details).toBeHidden();
+  await link.click();
+  await expect(details).toBeVisible();
   await expect(quinn.getByRole('button', { name: 'Delete chat' })).toHaveCount(0);
   await send(quinn, 'Hi Rosa');
   await quinn.getByRole('button', { name: 'Compare numbers' }).click();
@@ -164,7 +172,7 @@ test('new messages in other chats are signalled', async ({ browser }) => {
   await openChat(will, 'uma');
   await send(will, 'Hidden for now');
   await expect(uma).toHaveTitle('(2) AEGIS');
-  await uma.getByRole('link', { name: 'Back to the chat', exact: true }).click();
+  await uma.getByRole('link', { name: 'Close details' }).click();
   await expect(uma).toHaveTitle('(1) AEGIS');
   await expect(uma.getByRole('heading', { name: 'will', level: 2 })).toBeFocused();
   await back.click();
@@ -228,4 +236,43 @@ test('an account that the server does not know leads to the settings', async ({ 
   await expect(page.getByRole('status')).toHaveText('The server does not know this account');
   await page.getByRole('link', { name: 'delete the account in the settings' }).click();
   await expect(page.getByRole('button', { name: 'Delete account' })).toBeVisible();
+});
+
+test('the time in a message neither covers the text nor gets a line of its own', async ({
+  browser,
+}) => {
+  const page = await signUp(browser, 'ines', PHONE);
+  await page.goto('/#/nobody_here');
+  const input = page.getByLabel('Message to nobody_here');
+  const texts = ['Hi', 'x'.repeat(90), 'שלום '.repeat(12).trim()];
+  for (let words = 3; words < 12; words++) texts.push('word '.repeat(words).trim());
+  for (const [index, text] of texts.entries()) {
+    await input.fill(text);
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByRole('article')).toHaveCount(index + 1);
+  }
+  await expect(page.getByText('Not sent', { exact: true })).toHaveCount(texts.length);
+  const problems = await page.getByRole('article').evaluateAll((articles) =>
+    articles.flatMap((article) => {
+      const text = article.querySelector('.message-text');
+      const meta = article.querySelector('.message-meta')?.getBoundingClientRect();
+      if (!text || !meta) return ['Something is missing'];
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const lastLine = [...range.getClientRects()].at(-1);
+      if (!lastLine) return ['There is no text'];
+      const isBeside = lastLine.right <= meta.left || lastLine.left >= meta.right;
+      const isBelow = meta.top >= lastLine.bottom;
+      // One very long word, such as a link, cannot make room for the time.
+      const isOneWord = !text.textContent.includes(' ');
+      if (isBelow)
+        return isOneWord && text.textContent.length > 20 ? [] : [`Own line: ${text.textContent}`];
+      return isBeside ? [] : [`Covered: ${text.textContent}`];
+    }),
+  );
+  expect(problems).toEqual([]);
+
+  const newest = await page.getByRole('article').last().boundingBox();
+  const box = await input.boundingBox();
+  expect((box?.y ?? 0) - (newest?.y ?? 0) - (newest?.height ?? 0)).toBeLessThan(60);
 });
