@@ -39,7 +39,7 @@ export function Notices({ client, openChat }: { client: ChatClient; openChat: st
       if (!isWanted(notice, settings)) return;
       const isSecurity = notice.kind === 'security';
       const chat = isSecurity ? SECURITY_LINK : notice.chat;
-      const next = { chat, ...describeNotice(notice, settings.showsText) };
+      const next = { chat, ...describeNotice(notice, settings) };
       if (!document.hasFocus() && settings.usesSystem && showInSystem(next)) return;
       const isSeen = open.current === chat && document.visibilityState === 'visible';
       if (isSeen) return;

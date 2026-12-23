@@ -6,6 +6,7 @@ import { useAttempt } from './attempt.ts';
 import { ForwardForm } from './ForwardForm.tsx';
 import { Icon, type IconName } from './Icon.tsx';
 import { formatMoment } from './format.ts';
+import { excerpt } from './texts.ts';
 
 const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🎉', '👎'];
 const DELIVERY_TEXT: Record<Delivery, string> = {
@@ -69,7 +70,7 @@ export function MessageActions({
       {step === 'choose' && (
         <>
           <h2 id="actions-title">Message</h2>
-          {hasText && <p className="actions-text">{text}</p>}
+          {hasText && <p className="actions-text">{excerpt(message)}</p>}
           <p className="hint">
             {isOurs ? 'You' : (message.from ?? chat)}, {formatMoment(sentAt)}
             {version !== undefined && '. Edited, and only the newest text is kept.'}
@@ -102,7 +103,7 @@ export function MessageActions({
                 }}
               />
             )}
-            {canChange && isOurs && (
+            {canChange && isOurs && message.file?.kind !== 'voice' && (
               <Action
                 icon="edit"
                 label="Edit"
@@ -112,7 +113,7 @@ export function MessageActions({
                 }}
               />
             )}
-            {hasText && (
+            {hasText && text !== '' && (
               <Action
                 icon="copy"
                 label="Copy text"
@@ -163,7 +164,7 @@ export function MessageActions({
           </div>
         </>
       )}
-      {step === 'forward' && <ForwardForm client={client} text={text} onDone={close} />}
+      {step === 'forward' && <ForwardForm client={client} message={message} onDone={close} />}
       {(step === 'delete-here' || step === 'delete-for-all') && (
         <>
           <h2 id="actions-title">

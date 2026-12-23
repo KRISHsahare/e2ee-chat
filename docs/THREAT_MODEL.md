@@ -8,7 +8,7 @@ This document describes what the app protects and what it does not. How it works
 
 ## What we protect
 
-The protected asset is the **contents of messages**. Messages are encrypted on the sender's device
+The protected asset is the **contents of messages and files**. They are encrypted on the sender's device
 and decrypted on the recipient's device. The server only stores and forwards ciphertext.
 
 | Attacker                             | What they can do                                      | Goal                                                             |
@@ -34,19 +34,24 @@ and decrypted on the recipient's device. The server only stores and forwards cip
 Phase 3 added the following. The design is in [PROTOCOL.md](PROTOCOL.md), and the tests are listed in
 [PHASE_3_SECURITY_PLAN.md](PHASE_3_SECURITY_PLAN.md#5-results). Each line has limits, which follow below.
 
-| Threat                                            | Protection                                                                                               |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| A copied disk or browser profile                  | Messages are encrypted with a key that needs the passphrase, if one is set                               |
-| Someone at an unattended browser                  | The app locks after a time without use, and with every reload. Failed attempts are shown                 |
-| Keys stolen now, used later                       | Signed prekeys are replaced every week and deleted 30 days later. Keys of skipped messages expire too    |
-| The server offers an old or changed prekey        | The signature covers ID and date. Old ones, and lower IDs than before, are refused                       |
-| The server repeats messages                       | Used keys are gone, and IDs of messages and ended sessions are remembered                                |
-| The server drops, delays or reorders messages     | Gaps are shown to the recipient and the sender, and late messages are marked                             |
-| The server swaps keys                             | The app compares safety numbers, remembers when, and lists who was never compared                        |
-| Someone changes our keys in the server's database | The app compares them with its own at every login and every hour, and warns                              |
-| A stolen cookie                                   | Logins end after 2 hours without use. The user can see and end them. Deleting the account needs the keys |
-| An attack goes unnoticed                          | Security events are recorded, and shown until they were seen                                             |
-| The browser's data is lost                        | An encrypted backup without private keys                                                                 |
+| Threat                                            | Protection                                                                                                          |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| A copied disk or browser profile                  | Messages are encrypted with a key that needs the passphrase, if one is set                                          |
+| Someone at an unattended browser                  | The app locks after a time without use, and with every reload. Failed attempts are shown                            |
+| Keys stolen now, used later                       | Signed prekeys are replaced every week and deleted 30 days later. Keys of skipped messages expire too               |
+| The server offers an old or changed prekey        | The signature covers ID and date. Old ones, and lower IDs than before, are refused                                  |
+| The server repeats messages                       | Used keys are gone, and IDs of messages and ended sessions are remembered                                           |
+| The server drops, delays or reorders messages     | Gaps are shown to the recipient and the sender, and late messages are marked                                        |
+| The server swaps keys                             | The app compares safety numbers, remembers when, and lists who was never compared                                   |
+| Someone changes our keys in the server's database | The app compares them with its own at every login and every hour, and warns                                         |
+| A stolen cookie                                   | Logins end after 2 hours without use. The user can see and end them. Deleting the account needs the keys            |
+| An attack goes unnoticed                          | Security events are recorded, and shown until they were seen                                                        |
+| The browser's data is lost                        | An encrypted backup without private keys                                                                            |
+| The server reads, changes or swaps a file         | Encrypted with a random key before the upload. The message has its hash                                             |
+| Someone learns the ID of a file                   | Fetching needs a secret token as well, which only the encrypted message has                                         |
+| A harmful file                                    | Only known pictures, sound and video are shown, by their content and not their name. HTML and SVG can only be saved |
+| A photo gives away where it was taken             | Photos are drawn again before sending                                                                               |
+| Someone fills the server                          | Limits for each user and for everything, and all is deleted after 30 days                                           |
 
 ## What we do not protect
 
@@ -58,10 +63,15 @@ the app adds no padding. It also sees IP addresses, who is online, and how a con
 **Blocking** has to be known to the server, because it refuses the messages. It stores who blocked whom. **Typing signals** pass through it without
 being stored. They tell it that someone is writing before anything is sent, and can be turned off in the settings.
 
+**Files.** The server sees who uploaded a file, when, who fetches it and when, and its rough size. Padding hides only the exact one. So it can work out who sent a file
+to whom.
+
+**Being online** is off at first. While it is on, the server learns whose chat is open, about every 30 seconds.
+
 **Groups** are not announced to the server, but it can recognise them: one message leaves as many copies, of the same length, at the same moment.
 Their receipts come back in the same way. Names, members, reactions, requests and profiles are encrypted.
 
-The database holds usernames (also of deleted accounts), public keys, when each login began and was last used, blocks, and the sender, recipient, time and size of
+The database holds usernames (also of deleted accounts), public keys, when each login began and was last used, blocks, the owner, size and time of each file, and the sender, recipient, time and size of
 every message that is still waiting. Messages are deleted when the recipient acknowledges them, or after 30 days. The
 server's logs and metrics do not contain usernames or message bodies.
 
@@ -99,6 +109,7 @@ Several layers prevent this:
 - The Content Security Policy blocks everything except scripts, styles, images and connections from the
   app's own server. It also blocks inline scripts, `eval`, framing by other sites, and, in browsers with
   Trusted Types, the functions that turn text into HTML.
+- Pictures, sound and video may also come from `blob:` addresses, which the page makes from decrypted files. Scripts and frames may not.
 - The app loads nothing from other servers.
 
 During development the policy is weaker, because Vite needs inline scripts. This does not stop altered
@@ -199,10 +210,28 @@ the contents of messages.
 - **The server can hold back a removal.** Members who have not heard of it go on writing to the removed person, until a message from someone
   who knows arrives.
 
+**Files**
+
+- **A picture or video can attack the browser itself.** The app checks the type, but the browser's own decoder reads the rest. Keep the browser updated. A very large
+  picture can also use a lot of memory.
+- **A saved file is no longer protected.** It lies readable on the disk, and a document can be harmful in the program that opens it. The app and the server do not look for viruses.
+- **Only photos lose their hidden details.** Videos, GIFs, sound and documents are sent as they are, and may say where, when or by whom they were made. The app says so
+  before sending.
+- **Whoever got a file can pass it on,** also with its token and key, as long as the server has it. Removing someone from a group does not change that for earlier files.
+- **Someone can claim a wrong preview, length or size in pixels.** The preview can show something else than the file.
+
+**Messages that disappear**
+
+- **They can be kept.** Anyone can copy, photograph or save them first, and a changed app need not delete anything. The app cannot prevent screenshots.
+- **A device that is off, or an app that is locked, still has them** until the app is next opened.
+- **The encrypted file can stay on the server** until its time is over, if the sender's app is not opened again. Without the key, it cannot be read.
+- **Each device uses its own clock.** A wrong one deletes too early or too late.
+- **Deleted may not mean erased** on the disk, as described above.
+
 **Notifications**
 
 - They work only while the page is open. If the user allows them outside the browser, the operating system may keep them. They therefore show who
-  wrote, but the text only if the user chooses so.
+  wrote, but the text only if the user chooses so. The name can be hidden as well.
 
 **Running the server**
 
@@ -211,7 +240,7 @@ the contents of messages.
 - **It has no TLS of its own.** It has to run behind a proxy that provides HTTPS.
 - **Behind a proxy, it has to be told so** with `TRUSTED_PROXIES`. Without that, all users share the limits per IP address, and one person can use up everyone's
   sign-ups. If the setting names an address that others can use, they can invent addresses and escape the limits.
-- **Someone with many accounts can still fill it.** The limit for the database then protects the disk, but nobody can send until
+- **Someone with many accounts can still fill it.** The limits for the database and the files then protect the disk, but nobody can send or upload until
   something is deleted.
 - **After 30 days a message is lost** if nobody collected it. The sender's app says so.
 - **Whoever can reach the metrics** learns how busy the server is, but no names. They are off at first, and only for the same computer.

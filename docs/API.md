@@ -197,7 +197,39 @@ Returns `204`. Errors: `400 invalid_request` for yourself, `404 unknown_user`, `
 
 Ends it. Returns `204`, also if the user was not blocked. Error: `404 unknown_user`.
 
-There is no endpoint for contacts, requests, groups, reactions, read receipts or profiles. All of them are inside encrypted
+## Files
+
+All of these need login. The server stores what it is given and cannot tell whether it is encrypted. The app encrypts each file first, see
+[MESSAGE_FORMAT.md](MESSAGE_FORMAT.md#files).
+
+The ID is the SHA-256 of a random 32-byte token, as 64 hex digits. The token travels only inside encrypted messages, so knowing an ID is not
+enough to fetch a file.
+
+### `PUT /api/files/:id`
+
+The body is the encrypted file, as raw bytes, with a `Content-Length`. Returns `200 { "expiresAt" }`. Repeating an upload stores nothing twice and
+only starts the time again. If the connection breaks, nothing of the upload stays.
+
+| Error                  | Meaning                                                     |
+| ---------------------- | ----------------------------------------------------------- |
+| `400 invalid_request`  | The ID is not valid, or the file is empty                   |
+| `409 quota_exceeded`   | This user has reached the limit for files                   |
+| `409 id_taken`         | Another user has a file with this ID                        |
+| `411 length_required`  | There is no `Content-Length`                                |
+| `413 too_large`        | More than 25 MiB of content                                 |
+| `429 too_many_uploads` | Three uploads of this user are running, or this one already |
+| `503 server_full`      | All files together have reached the limit                   |
+
+### `GET /api/files/:id`
+
+Send the token as base64 in the header `X-File-Token`. It is not part of the address, because addresses end up in logs. Returns the encrypted bytes.
+Error: `404 unknown_file`, for a wrong token as well as for a file that does not exist.
+
+### `DELETE /api/files/:id`
+
+Only for the user who uploaded it. Returns `204`. Error: `404 unknown_file`, also for the file of someone else.
+
+There is no endpoint for contacts, requests, groups, timers, reactions, read receipts or profiles. All of them are inside encrypted
 messages, see [MESSAGE_FORMAT.md](MESSAGE_FORMAT.md#content).
 
 ## WebSocket: `/ws`
@@ -213,6 +245,7 @@ too many connections. All messages are JSON text.
 | `{ "type": "send", "ref", "to", "payload" }` | Queue an encrypted payload. `ref` is any 1–64 characters, returned in the reply |
 | `{ "type": "ack", "id" }`                    | The message is safely stored, so the server can delete it                       |
 | `{ "type": "typing", "to" }`                 | You are writing to this user. Passed on if they are connected, never stored     |
+| `{ "type": "online", "to", "isAsking" }`     | You are online, and may ask whether they are. Passed on like `typing`           |
 | `{ "type": "ping" }`                         | Asks for a `pong`, to find out whether the connection still works               |
 
 There is no sender field. The server takes the sender from the session and refuses messages that try
@@ -226,15 +259,14 @@ to name one.
 | `{ "type": "message", "id", "from", "payload", "queuedAt" }` | A message for you                                                                             |
 | `{ "type": "error", "ref"?, "error" }`                       | A request failed                                                                              |
 | `{ "type": "typing", "from" }`                               | This user is writing to you                                                                   |
+| `{ "type": "online", "from", "isAsking" }`                   | This user is online, and may be asking for an answer                                          |
 | `{ "type": "pong" }`                                         | The answer to `ping`                                                                          |
 | `{ "type": "prekeys", "remaining" }`                         | How many of your one-time prekeys are left. Sent on connecting, and when someone asks for one |
 | `{ "type": "login", "id" }`                                  | Someone logged in to your account. `id` is the one in the list of logins                      |
 
 Errors: `invalid_message`, `unknown_user`, `queue_full`, `blocked`, `rate_limited`, `internal_error`. The `ref`
-is only present when a `send` message was understood. `blocked` does not say who blocked whom. A `typing` message that cannot be
-passed on gets no answer.
-
-`queue_full` stands for every limit on waiting messages.
+is only present when a `send` message was understood. `blocked` does not say who blocked whom. A `typing` or `online` message that
+cannot be passed on gets no answer, so nobody learns from the server who is connected. `queue_full` stands for every limit on waiting messages.
 
 The server closes the connection with code `4001` when the session ends, `1009` when a frame is too large, `1001` when it is
 stopped, and `1013` when the database was busy. After the last two, the app should connect again.
@@ -247,7 +279,8 @@ stopped, and `1013` when the database was busy. After the last two, the app shou
 - A message can arrive **more than once**, for example if the connection drops before the
   acknowledgement. Clients must drop repeated message IDs from the encrypted message header.
 - With several connections, each one receives every message, and the first acknowledgement deletes it.
-- Unacknowledged messages are deleted after 30 days, or earlier if `MESSAGE_DAYS` says so. `expiresAt` in the reply to the sender says when.
+- Unacknowledged messages are deleted after 30 days, or earlier if `MESSAGE_DAYS` says so. `expiresAt` in the reply to the sender says when. Files
+  are deleted after the same time.
 
 ## Limits
 
@@ -258,7 +291,13 @@ stopped, and `1013` when the database was busy. After the last two, the app shou
 | WebSocket frame                        | 48 KiB                    |
 | Waiting messages, sender to recipient  | 500                       |
 | Waiting messages of one sender         | 5,000, and 20 MiB         |
+| One file                               | 25 MiB                    |
+| Files per user                         | 1,000, and 250 MiB        |
+| Uploads at once, per user              | 3                         |
+| Uploads per user                       | 100 per hour              |
+| Fetching and deleting files, per user  | 120 per minute            |
 | Database                               | 1 GiB (`MAX_DATABASE_MB`) |
+| All files                              | 4 GiB (`MAX_FILES_MB`)    |
 | Connections per user                   | 5                         |
 | Registrations per IP address           | 20 per hour               |
 | Login requests per IP address          | 30 per minute             |
@@ -286,7 +325,7 @@ share one address and its limits. With a wrong value, anyone can invent addresse
 `GET /health` returns `200 { "status": "ok" }`, or `503` if the database does not work.
 
 With `METRICS_PORT`, a second server answers `GET /metrics` in the text format of Prometheus, only for programs on the same computer or in the
-same container. It has numbers of users online, connections, events and answers, but no name, address, key or token.
+same container. It has numbers of users online, connections, files, events and answers, but no name, address, key or token.
 
 ## What the server cannot check
 

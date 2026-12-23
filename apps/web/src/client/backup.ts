@@ -4,7 +4,7 @@
  * thief, act as the same user. The encryption is in packages/crypto/src/backup.ts.
  */
 import type { PublicIdentity } from '@e2ee-chat/crypto';
-import { EMOJI, HEX_ID, LIMITS, cleanLine } from './content.ts';
+import { EMOJI, HEX_ID, LIMITS, cleanLine, decodeFile, isLifetime } from './content.ts';
 import { equalBytes } from './encoding.ts';
 import { InvalidBackupError } from './errors.ts';
 import { MAX_CHANGES, openChanges, viewGroup } from './groups.ts';
@@ -69,7 +69,8 @@ export async function collectBackup(tx: WriteTransaction, username: string): Pro
     identity: { identityKey, signingKey },
     madeAt: Date.now(),
     conversations,
-    messages,
+    // A copy that nobody deletes would break the promise of messages that disappear.
+    messages: messages.filter(({ expiresIn }) => expiresIn === undefined),
     people,
     contacts,
     groups,
@@ -182,9 +183,11 @@ const PROBLEMS: Problem[] = [
   'unknown_user',
   'unreadable',
   'blocked',
+  'file_quota',
+  'file_refused',
 ];
 const DELIVERIES: Delivery[] = ['sent', 'delivered', 'read', 'failed'];
-const EVENTS: ChatEvent['kind'][] = [
+const EVENTS: Exclude<ChatEvent['kind'], 'timer'>[] = [
   'contact-request',
   'contact-accepted',
   'created',
@@ -202,6 +205,7 @@ const MESSAGE_ID = /^([a-z0-9_]{3,32}:|event:|server:)?[0-9a-f-]{32,64}$/;
 
 function parseMessage(value: Fields): ChatMessage {
   const { status, from, replyTo, version, reactions, deliveries, event, id, problem } = value;
+  const { serverUntil, file } = value;
   // What was waiting is not sent from here, because the other device may still do it.
   const known = status === 'sending' ? 'failed' : oneOf(STATUSES, status);
   return {
@@ -212,8 +216,11 @@ function parseMessage(value: Fields): ChatMessage {
     text: text(value['text'], MAX_TEXT),
     sentAt: count(value['sentAt']),
     problem: problem === null ? null : oneOf(PROBLEMS, problem),
+    ...(serverUntil === undefined ? {} : { serverUntil: count(serverUntil) }),
     ...(from === undefined ? {} : { from: need(isName(from) && from) }),
     ...(replyTo === undefined ? {} : { replyTo: text(replyTo, 100) }),
+    // Only what is needed to fetch it. The content is not in the backup.
+    ...(file === undefined ? {} : { file: need(decodeFile(file) ?? false) }),
     ...(version === undefined ? {} : { version: count(version) }),
     ...(value['isForwarded'] === true ? { isForwarded: true } : {}),
     ...(value['isDeleted'] === true ? { isDeleted: true } : {}),
@@ -236,10 +243,18 @@ const parseDelivery = (value: unknown): Delivery =>
   value === 'sending' ? 'failed' : oneOf(DELIVERIES, value);
 
 function parseEvent(value: unknown): ChatEvent {
-  const { kind, by, user } = fieldsOf(value);
+  const { kind, by: name, user, expiresIn } = fieldsOf(value);
+  const by = need(isName(name) && name);
+  if (kind === 'timer') {
+    return {
+      kind,
+      by,
+      expiresIn: expiresIn === null ? null : need(isLifetime(expiresIn) && expiresIn),
+    };
+  }
   return {
     kind: oneOf(EVENTS, kind),
-    by: need(isName(by) && by),
+    by,
     ...(user === undefined ? {} : { user: need(isName(user) && user) }),
   };
 }

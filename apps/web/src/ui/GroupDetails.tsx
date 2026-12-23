@@ -1,5 +1,5 @@
 import { type SubmitEvent, useRef, useState } from 'react';
-import type { ChatClient } from '../client/chat-client.ts';
+import type { ChatClient, VerificationState } from '../client/chat-client.ts';
 import { LIMITS } from '../client/content.ts';
 import type { GroupInfo, GroupMember } from '../client/key-store.ts';
 import { useAttempt } from './attempt.ts';
@@ -9,7 +9,8 @@ import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { Icon } from './Icon.tsx';
 import { PickList } from './PickList.tsx';
 import { contactChoices } from './choices.ts';
-import { peerLink, useFocusIfLost, usePeople } from './hooks.ts';
+import { TimerSection } from './Timer.tsx';
+import { peerLink, useFocusIfLost, usePeople, useVerificationStates } from './hooks.ts';
 import { countOf } from './texts.ts';
 
 interface GroupDetailsProps {
@@ -27,6 +28,7 @@ export function GroupDetails({ client, group, isShown, onDelete }: GroupDetailsP
   const [isEditing, setIsEditing] = useState(false);
   useFocusIfLost(heading, isShown);
   const isIn = group.status === 'joined';
+  const checks = useVerificationStates(client);
 
   return (
     <aside className="details" aria-labelledby="details-title">
@@ -75,7 +77,13 @@ export function GroupDetails({ client, group, isShown, onDelete }: GroupDetailsP
         <h3>{countOf(group.members.length, 'member')}</h3>
         <ul className="members">
           {group.members.map((member) => (
-            <Member key={member.username} client={client} group={group} member={member} />
+            <Member
+              key={member.username}
+              client={client}
+              group={group}
+              member={member}
+              check={checks?.find((one) => one.username === member.username)}
+            />
           ))}
         </ul>
         {group.isAdmin && <InviteForm client={client} group={group} />}
@@ -84,6 +92,8 @@ export function GroupDetails({ client, group, isShown, onDelete }: GroupDetailsP
           separately, and only members’ own keys can open it.
         </p>
       </section>
+
+      {isIn && <TimerSection client={client} chat={group.chat} canChange={group.isAdmin} />}
 
       <ChatOptions client={client} chat={group.chat} />
 
@@ -128,10 +138,13 @@ function Member({
   client,
   group: { chat, isAdmin: weAreAdmin },
   member: { username, hasJoined, isAdmin, canManage },
+  check,
 }: {
   client: ChatClient;
   group: GroupInfo;
   member: GroupMember;
+  /** Left out while there are no keys for them. */
+  check: VerificationState | undefined;
 }) {
   const attempt = useAttempt();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -140,6 +153,7 @@ function Member({
     isUs ? 'You' : '',
     isAdmin ? 'Administrator' : '',
     hasJoined ? '' : 'Invited',
+    isUs ? '' : describeKeys(check),
   ].filter(Boolean);
 
   return (
@@ -200,6 +214,13 @@ function Member({
       </dialog>
     </li>
   );
+}
+
+/** The server hands out the keys, so each member has to be compared for itself. */
+function describeKeys(check: VerificationState | undefined): string {
+  if (!check) return 'No keys yet';
+  if (check.state === 'changed') return 'Keys changed, gets nothing until you accept them';
+  return check.state === 'verified' ? 'Keys compared' : 'Keys not compared';
 }
 
 function InviteForm({ client, group }: { client: ChatClient; group: GroupInfo }) {

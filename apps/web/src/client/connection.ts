@@ -17,6 +17,7 @@ type ServerMessage =
   | { type: 'queued'; ref: string; expiresAt?: number }
   | { type: 'pong' }
   | { type: 'typing'; from: string }
+  | { type: 'online'; from: string; isAsking: boolean }
   | { type: 'prekeys'; remaining: number }
   | { type: 'login' }
   | { type: 'error'; ref?: string; error: string };
@@ -26,6 +27,8 @@ export interface ConnectionHandlers {
   /** How many of our one-time prekeys the server has left. */
   onPrekeys: (remaining: number) => void;
   onTyping: (from: string) => void;
+  /** Someone has the app open, and may want to know the same about us. */
+  onOnline: (from: string, isAsking: boolean) => void;
   /** Someone logged in to this account. */
   onLogin: () => void;
   onError: (error: Error) => void;
@@ -129,6 +132,11 @@ export class Connection {
     if (this.#isOpen) this.#write({ type: 'typing', to });
   }
 
+  /** Tells someone that the app is open, and can ask for the same. Passed on like "typing". */
+  sendOnline(to: string, isAsking: boolean): void {
+    if (this.#isOpen) this.#write({ type: 'online', to, isAsking });
+  }
+
   /** Asks the server for an answer, and closes if none comes. */
   checkAlive(): void {
     if (!this.#isOpen) return;
@@ -170,6 +178,9 @@ export class Connection {
       case 'typing':
         this.#handlers.onTyping(message.from);
         break;
+      case 'online':
+        this.#handlers.onOnline(message.from, message.isAsking);
+        break;
       case 'prekeys':
         this.#handlers.onPrekeys(message.remaining);
         break;
@@ -195,7 +206,7 @@ export function parseServerMessage(data: unknown): ServerMessage | undefined {
     return undefined;
   }
   if (typeof value !== 'object' || value === null) return undefined;
-  const { type, id, from, payload, ref, remaining, error, expiresAt } = value as Record<
+  const { type, id, from, payload, ref, remaining, error, expiresAt, isAsking } = value as Record<
     string,
     unknown
   >;
@@ -213,6 +224,9 @@ export function parseServerMessage(data: unknown): ServerMessage | undefined {
       return { type };
     case 'typing':
       return typeof from === 'string' && isUsername(from) ? { type, from } : undefined;
+    case 'online':
+      if (typeof from !== 'string' || !isUsername(from)) return undefined;
+      return typeof isAsking === 'boolean' ? { type, from, isAsking } : undefined;
     case 'prekeys':
       return typeof remaining === 'number' ? { type, remaining } : undefined;
     case 'error':

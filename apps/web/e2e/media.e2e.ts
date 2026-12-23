@@ -1,0 +1,276 @@
+/** Files, voice messages, disappearing messages and privacy, between real browser profiles. */
+import { readFile } from 'node:fs/promises';
+import { type Locator, type Page, expect, test } from '@playwright/test';
+import {
+  PHONE,
+  act,
+  befriend,
+  check,
+  isChrome,
+  message,
+  openChat,
+  send,
+  signUp,
+} from './helpers.ts';
+
+/** Kept outside the repository. Only for looking at. */
+const shot = (page: Page, name: string) =>
+  process.env['SHOTS']
+    ? page.screenshot({ path: `${process.env['SHOTS']}/${name}.png` })
+    : Promise.resolve();
+
+/** A square that moves for about a second. Recorded with Chrome, and like all such videos it does not say how long it is. */
+const VIDEO = new URL('square.webm', import.meta.url);
+
+const HIDDEN = 'GPS 52.5200 N 13.4050 E';
+
+// Each user is a browser of its own, and every screen is checked twice.
+test.setTimeout(90_000);
+
+/** A photo with a place hidden in it, as phones make them. */
+async function photo(page: Page): Promise<Buffer> {
+  const jpeg = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 900;
+    canvas.height = 600;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('No canvas');
+    const sky = context.createLinearGradient(0, 0, 0, 600);
+    sky.addColorStop(0, '#7fa8b8');
+    sky.addColorStop(1, '#e8d9b5');
+    context.fillStyle = sky;
+    context.fillRect(0, 0, 900, 600);
+    context.fillStyle = '#3d5a4a';
+    context.beginPath();
+    context.moveTo(0, 600);
+    context.lineTo(280, 260);
+    context.lineTo(520, 480);
+    context.lineTo(700, 330);
+    context.lineTo(900, 600);
+    context.fill();
+    return canvas.toDataURL('image/jpeg').split(',')[1] ?? '';
+  });
+  const plain = Buffer.from(jpeg, 'base64');
+  const hidden = Buffer.from(`Exif\0\0${HIDDEN}`);
+  const length = Buffer.alloc(2);
+  length.writeUInt16BE(hidden.length + 2);
+  // Straight after the first marker, where cameras put it.
+  const marker = Buffer.from([0xff, 0xe1]);
+  return Buffer.concat([plain.subarray(0, 2), marker, length, hidden, plain.subarray(2)]);
+}
+
+/** In both themes, because pictures and players have colours of their own. */
+async function checkBoth(page: Page, screen: string) {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await check(page, `${screen} (dark)`);
+  await shot(page, `dark ${screen}`.replaceAll(' ', '-'));
+  await page.emulateMedia({ colorScheme: 'light' });
+  await check(page, screen);
+}
+
+const attach = (page: Page, ...files: { name: string; mimeType: string; buffer: Buffer }[]) =>
+  page.getByLabel('Files to send').setInputFiles(files);
+
+async function save(page: Page, press: () => Promise<void>) {
+  const [download] = await Promise.all([page.waitForEvent('download'), press()]);
+  return { name: download.suggestedFilename(), content: await readFile(await download.path()) };
+}
+
+/** The picture really has pixels, so it was decoded and the security policy allows it. */
+const isVisible = (picture: Locator) =>
+  expect
+    .poll(() => picture.evaluate((element) => (element as HTMLImageElement).naturalWidth))
+    .toBeGreaterThan(0);
+
+test('photos lose their hidden place, and arrive, open and can be saved', async ({ browser }) => {
+  const [ada, ben] = await Promise.all([signUp(browser, 'pho_ada'), signUp(browser, 'pho_ben')]);
+  await befriend(ada, ben, ['pho_ada', 'pho_ben']);
+  const buffer = await photo(ada);
+  expect(buffer.toString('latin1')).toContain(HIDDEN);
+  await attach(ada, { name: 'mountains.jpg', mimeType: 'image/jpeg', buffer });
+  const dialog = ada.getByRole('dialog', { name: 'Send 1 file' });
+  await expect(dialog.getByText('hidden details are removed')).toBeVisible();
+  await checkBoth(ada, 'the files to send');
+  await shot(ada, 'send-files');
+  await dialog.getByLabel('Text').fill('Our hike');
+  await dialog.getByRole('button', { name: 'Send' }).click();
+
+  const arrived = message(ben, 'Our hike');
+  await isVisible(arrived.locator('.picture-frame img'));
+  await expect(message(ada, 'Our hike')).toContainText(/Delivered|Read/);
+  await checkBoth(ben, 'a chat with a photo');
+  await shot(ben, 'photo');
+  await arrived.getByRole('button', { name: 'Open photo' }).click();
+  const viewer = ben.getByRole('dialog', { name: 'mountains.jpg' });
+  await isVisible(viewer.getByRole('img'));
+  await checkBoth(ben, 'a photo');
+  await shot(ben, 'viewer');
+  const saved = await save(ben, () => viewer.getByRole('button', { name: 'Save' }).click());
+  expect(saved.name).toBe('mountains.jpg');
+  expect(saved.content.toString('latin1')).not.toContain('GPS');
+  await ben.keyboard.press('Escape');
+  await expect(viewer).toHaveCount(0);
+
+  await act(ada, 'Our hike', 'Delete for everyone');
+  await ada.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(ben.getByText('This message was deleted.')).toBeVisible();
+  await expect(ben.locator('.picture')).toHaveCount(0);
+});
+
+test('documents arrive unchanged, and pages are never opened', async ({ browser }) => {
+  const [cat, dan] = await Promise.all([signUp(browser, 'doc_cat'), signUp(browser, 'doc_dan')]);
+  await befriend(cat, dan, ['doc_cat', 'doc_dan']);
+  const page = Buffer.from('<!doctype html><script>document.title = "taken over"</script>');
+  const drawing = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>');
+  await attach(
+    cat,
+    { name: 'page.html', mimeType: 'text/html', buffer: page },
+    // The name and type lie, and only the content counts.
+    { name: 'drawing.png', mimeType: 'image/png', buffer: drawing },
+    { name: 'empty.txt', mimeType: 'text/plain', buffer: Buffer.alloc(0) },
+  );
+  const dialog = cat.getByRole('dialog', { name: 'Send 3 files' });
+  await expect(dialog.getByText('This file is empty.')).toBeVisible();
+  await expect(dialog.getByText('Sent as it is')).toHaveCount(2);
+  await dialog.getByRole('button', { name: 'Send' }).click();
+  await expect(dan.locator('.document')).toHaveCount(2);
+  await expect(dan.locator('.picture')).toHaveCount(0);
+  await shot(dan, 'documents');
+  const first = await save(dan, () => dan.getByRole('button', { name: /page\.html/ }).click());
+  expect(first.content.equals(page)).toBe(true);
+  const second = await save(dan, () => dan.getByRole('button', { name: /drawing\.png/ }).click());
+  expect(second.content.equals(drawing)).toBe(true);
+  await expect(dan).toHaveTitle(/AEGIS/);
+});
+
+test('videos play', async ({ browser }) => {
+  test.skip(!isChrome, 'Not every browser can play WebM. Tried only in Chrome so far.');
+  const [eva, fin] = await Promise.all([signUp(browser, 'vid_eva'), signUp(browser, 'vid_fin')]);
+  await befriend(eva, fin, ['vid_eva', 'vid_fin']);
+  await attach(eva, { name: 'square.webm', mimeType: 'video/webm', buffer: await readFile(VIDEO) });
+  const dialog = eva.getByRole('dialog', { name: 'Send 1 file' });
+  await expect(dialog.getByText('Sent as it is')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Send' }).click();
+  await isVisible(fin.locator('.picture-frame img'));
+  await fin.getByRole('button', { name: /Open video/ }).click();
+  await expect
+    .poll(() => fin.locator('.viewer video').evaluate((one: HTMLVideoElement) => one.currentTime))
+    .toBeGreaterThan(0.2);
+});
+
+test('voice messages: record, pause, throw away, send and play', async ({ browser }) => {
+  test.skip(!isChrome, 'Only Chrome has a microphone for tests.');
+  test.setTimeout(60_000);
+  const permissions = ['microphone'];
+  const [gil, han] = await Promise.all([
+    signUp(browser, 'voi_gil', { permissions }),
+    signUp(browser, 'voi_han', PHONE),
+  ]);
+  await befriend(gil, han, ['voi_gil', 'voi_han']);
+
+  await gil.getByRole('button', { name: 'Record a voice message' }).click();
+  await expect(gil.getByText('Recording', { exact: true })).toBeVisible();
+  await gil.getByRole('button', { name: 'Throw away' }).click();
+  await expect(gil.getByLabel('Message to voi_han')).toBeVisible();
+  await expect(gil.locator('.player')).toHaveCount(0);
+
+  await gil.getByRole('button', { name: 'Record a voice message' }).click();
+  await expect(gil.locator('.recorder-time')).toHaveText('0:02');
+  await gil.getByRole('button', { name: 'Pause' }).click();
+  await expect(gil.getByText('Paused')).toBeVisible();
+  const paused = await gil.locator('.recorder-time').textContent();
+  await checkBoth(gil, 'a paused recording');
+  await shot(gil, 'recorder');
+  await gil.waitForTimeout(1200);
+  await expect(gil.locator('.recorder-time')).toHaveText(paused ?? '');
+  await gil.getByRole('button', { name: 'Continue recording' }).click();
+  await expect(gil.locator('.recorder-time')).toHaveText('0:04');
+  await gil.getByRole('button', { name: 'Send voice message' }).click();
+
+  const player = han.locator('.player');
+  await expect(player.locator('.player-time')).toHaveText('0:04');
+  await checkBoth(han, 'a voice message on a phone');
+  await shot(han, 'voice-phone');
+  await player.getByRole('button', { name: 'Speed 1×' }).click();
+  await expect(player.getByRole('button', { name: 'Speed 1.5×' })).toBeVisible();
+  await player.getByRole('button', { name: 'Play' }).click();
+  await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
+  const audio = player.locator('audio');
+  const at = () => audio.evaluate((one: HTMLAudioElement) => one.currentTime);
+  await expect.poll(at).toBeGreaterThan(0.5);
+  expect(await audio.evaluate((one: HTMLAudioElement) => one.playbackRate)).toBe(1.5);
+  await player.getByRole('button', { name: 'Pause' }).click();
+  await player.getByRole('slider').fill('3000');
+  await expect.poll(at).toBeCloseTo(3, 0);
+  await expect(player.locator('.player-time')).toHaveText('0:03');
+  await player.getByRole('button', { name: 'Play' }).click();
+  // At the end it is ready to be played again.
+  await expect(player.getByRole('button', { name: 'Play' })).toBeVisible();
+  await expect(player.locator('.player-time')).toHaveText('0:04');
+  await shot(gil, 'voice');
+});
+
+test('without a permission, recording explains what to do', async ({ browser }) => {
+  test.skip(!isChrome, 'Browsers ask in different ways.');
+  const ida = await signUp(browser, 'mic_ida', { permissions: [] });
+  await signUp(browser, 'mic_jo');
+  await openChat(ida, 'mic_jo');
+  await ida.getByRole('button', { name: 'Record a voice message' }).click();
+  await expect(ida.getByText('This page may not use the microphone.')).toBeVisible();
+  await checkBoth(ida, 'a refused microphone');
+  await ida.getByRole('button', { name: 'Cancel' }).click();
+  await send(ida, 'Then I write');
+  await expect(message(ida, 'Then I write')).toBeVisible();
+});
+
+test('a timer deletes messages from both pages', async ({ browser }) => {
+  const [kim, lou] = await Promise.all([
+    signUp(browser, 'tim_kim'),
+    signUp(browser, 'tim_lou', PHONE),
+  ]);
+  await befriend(kim, lou, ['tim_kim', 'tim_lou']);
+  await kim.getByRole('button', { name: 'Set a timer for messages' }).click();
+  const dialog = kim.getByRole('dialog', { name: 'Set timer' });
+  await checkBoth(kim, 'the timer');
+  await shot(kim, 'timer');
+  await dialog.getByLabel('Another time').check();
+  await dialog.getByLabel('How many').fill('2');
+  await dialog.getByLabel('Unit').selectOption('seconds');
+  await dialog.getByRole('button', { name: 'Set', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('between 5 seconds and one year');
+  await dialog.getByLabel('How many').fill('6');
+  await dialog.getByRole('button', { name: 'Set', exact: true }).click();
+  const event = 'set new messages to disappear after 6 seconds';
+  await expect(lou.getByRole('log').getByText(`tim_kim ${event}`)).toBeVisible();
+  await expect(lou.getByRole('button', { name: /disappear after 6 seconds/ })).toBeVisible();
+  await send(kim, 'Gone soon');
+  await expect(message(lou, 'Gone soon')).toContainText('Disappears');
+  await checkBoth(lou, 'a chat with a timer on a phone');
+  await shot(lou, 'timer-phone');
+  for (const page of [kim, lou]) {
+    await expect(message(page, 'Gone soon')).toHaveCount(0, { timeout: 12_000 });
+  }
+  // The rest of the chat stays.
+  await expect(lou.getByRole('log').getByText(`tim_kim ${event}`)).toBeVisible();
+});
+
+test('privacy: hidden previews and being online', async ({ browser }) => {
+  const [mia, ned] = await Promise.all([signUp(browser, 'pri_mia'), signUp(browser, 'pri_ned')]);
+  await befriend(mia, ned, ['pri_mia', 'pri_ned']);
+  await send(mia, 'Only for you');
+  await expect(message(ned, 'Only for you')).toBeVisible();
+  const list = ned.getByRole('navigation', { name: 'Conversations' });
+  await expect(list).toContainText('Only for you');
+  for (const page of [mia, ned]) {
+    await page.goto('/#settings');
+    await page.getByLabel(/^Share with contacts when I am online/).click();
+    await expect(page.getByLabel(/^Share with contacts when I am online/)).toBeChecked();
+  }
+  await ned.getByLabel(/^Show the newest message in the list/).click();
+  await expect(list).not.toContainText('Only for you');
+  await checkBoth(ned, 'the settings');
+  await openChat(ned, 'pri_mia');
+  await expect(ned.locator('.conversation-title')).toContainText('Online');
+  await openChat(mia, 'pri_ned');
+  await expect(mia.locator('.conversation-title')).toContainText('Online');
+});

@@ -165,7 +165,7 @@ test('a swapped key removes the verified mark and blocks sending', async ({ brow
   await lara.getByRole('button', { name: 'Mark as verified' }).click();
   await expect(lara.getByRole('button', { name: 'Verified' })).toBeVisible();
   await expect(lara.getByText('Encrypted for milo only')).toBeVisible();
-  await expect(milo.getByText('you have not checked that the keys are lara’s')).toBeVisible();
+  await expect(milo.getByText('keys not compared yet')).toBeVisible();
 
   const swapKeys = fileURLToPath(new URL('../../server/demo/swap-keys.ts', import.meta.url));
   await promisify(execFile)(

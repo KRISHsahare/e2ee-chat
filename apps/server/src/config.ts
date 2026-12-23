@@ -23,6 +23,11 @@ export const LIMITS = {
   unacknowledged: 50,
   /** Replies waiting for a client to read them. A full set of messages needs about 2.2 MB. */
   unreadBytes: 4 * 1024 * 1024,
+  /** Largest encrypted file: 25 MiB of content, and what the encryption adds. */
+  fileBytes: 25 * 1024 * 1024 + 1024,
+  filesPerUser: 1000,
+  fileBytesPerUser: 250 * 1024 * 1024,
+  uploadsAtOnce: 3,
   connectionsPerUser: 5,
   blockedUsers: 1000,
 } as const;
@@ -37,10 +42,12 @@ export interface Config {
    * Only they are believed when they say who a request is from. Anyone else could lie.
    */
   trustedProxies: string[];
-  /** Messages that nobody has collected by then are deleted. */
+  /** Messages that nobody has collected by then are deleted, and all files. */
   messageLifetimeMs: number;
   /** Above this size, new messages and accounts are refused. */
   maxDatabaseBytes: number;
+  /** All files together. Above it, uploads are refused. */
+  maxFilesBytes: number;
   challengeLifetimeMs: number;
   sessionLifetimeMs: number;
   /** A login that nobody uses ends earlier. An open connection counts as use. */
@@ -61,6 +68,9 @@ export interface Config {
     /** Looking at logins, and ending them. */
     sessions: RateLimit;
     socketMessage: RateLimit;
+    upload: RateLimit;
+    /** Fetching and deleting files. */
+    download: RateLimit;
     /** Blocking and unblocking. */
     block: RateLimit;
   };
@@ -71,6 +81,7 @@ export const DEFAULT_CONFIG: Config = {
   trustedProxies: [],
   messageLifetimeMs: LIMITS.messageDays * 24 * 60 * MINUTE,
   maxDatabaseBytes: 1024 * 1024 * 1024,
+  maxFilesBytes: 4 * 1024 * 1024 * 1024,
   challengeLifetimeMs: MINUTE,
   sessionLifetimeMs: 24 * 60 * MINUTE,
   sessionIdleMs: 2 * 60 * MINUTE,
@@ -86,6 +97,8 @@ export const DEFAULT_CONFIG: Config = {
     sessions: { max: 60, windowMs: MINUTE },
     // A message to a group of 20 is 19 of these.
     socketMessage: { max: 600, windowMs: MINUTE },
+    upload: { max: 100, windowMs: 60 * MINUTE },
+    download: { max: 120, windowMs: MINUTE },
     block: { max: 60, windowMs: MINUTE },
   },
 };

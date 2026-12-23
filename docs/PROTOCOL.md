@@ -266,6 +266,38 @@ also tries at once when the browser comes online or the page becomes visible. It
 seconds and reconnects if no answer comes within 10. If the server no longer knows the account, it stops
 trying and says so.
 
+## Files
+
+1. The app prepares the file. Photos are drawn again, which removes the place and other hidden details, and get a small preview. Other files stay as they
+   are.
+2. It encrypts the file with a new random key and saves the result, together with the message, in its own database.
+3. It uploads the encrypted file. If that breaks off, or the browser is closed, it starts again later with the same bytes and the same ID.
+4. Only when the server has the file is the message sent, encrypted for each recipient as always. In a group there is one file and one message for each member.
+   Members are worked out at that moment, so someone removed during the upload does not get the key.
+5. The recipient's app fetches the file only when the user opens it, checks its hash, and then keeps the **encrypted** file. The key stays in the message, which the
+   passphrase protects.
+
+Deleting a message for everyone deletes the file on the server and in every app that follows the request. Otherwise the server deletes it after 30 days, or
+earlier if it is set up so. Someone who has not opened it by then can no longer get it.
+
+The formats are in [MESSAGE_FORMAT.md](MESSAGE_FORMAT.md#files).
+
+## Messages that disappear
+
+Each chat has a timer. In a private chat both people can change it, in a group only administrators. The newest change counts, and a date in the future is
+treated as now. When someone joins a group, the administrators' apps tell them the timer.
+
+Each device deletes for itself: text, preview, file, and what was still waiting to be sent. Only the ID stays, so that a repeated message is not shown
+again. An app that is closed or locked deletes when it is next opened, before anything is shown. A reader's time starts when they see the message, so someone who was
+offline still gets it. Disappearing messages are not in backups, and their text is never in a notification.
+
+**This is a wish, not a guarantee.** Nobody can take back what was copied, photographed or saved, and a changed app can ignore it.
+
+## Being online
+
+This is off at first. If two contacts have both turned it on and one opens the chat, their app asks the other through the server and repeats this every 30 seconds. An answer counts
+for 70 seconds. Strangers and blocked users get none. It is not encrypted: the server learns whose chat is open.
+
 ## Stored data
 
 ### The passphrase
@@ -377,7 +409,7 @@ Everyone checks the whole list and works out members and administrators from it.
 ### Which keys messages go to
 
 The keys of each member are part of the signed list. Before sending, the app compares them with the keys it uses for that person. If they
-differ, nothing is sent to that member. A server that swaps the keys of someone in a group is therefore noticed by everyone who was not deceived
+differ, nothing is sent to that member. The list of members shows whose keys you have compared yourself. A server that swaps the keys of someone in a group is therefore noticed by everyone who was not deceived
 before the invitation. **The person who invites decides which keys count.** If they were deceived, so is the group, for that member. Comparing safety
 numbers is still the only protection against that.
 
@@ -400,6 +432,20 @@ Every group message names the newest change its author knew.
 
 This means that a message written by someone just before they learned of their removal is not shown to those who already know. Different members may
 also see messages in a different order. There is no check that everyone in the group got the same text.
+
+### Why not a group protocol
+
+Established protocols were compared in December 2026, before files and timers were added:
+
+| Option                                               | For                                                        | Against                                                                                                                   |
+| ---------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| One encrypted copy for each member (used)            | Nothing new, all properties of the ratchet, simple removal | The work grows with the group, which has at most 20 members                                                               |
+| Sender keys                                          | One encrypted copy                                         | Weaker after a theft of keys, and every removal needs new keys from everyone                                              |
+| MLS ([RFC 9420](https://rfc-editor.org/rfc/rfc9420)) | A standard, scales to large groups, also for many devices  | Needs a server that puts changes in order, and a new identity and storage design                                          |
+| - ts-mls                                             | TypeScript, MIT license                                    | Its own [README](https://cdn.jsdelivr.net/npm/ts-mls@1.6.2/README.md) warns of undiscovered weaknesses. We found no audit |
+| - OpenMLS, mls-rs                                    | Rust, established                                          | We found no official package for browsers                                                                                 |
+
+Files do not change this: they are encrypted once, and only the small message with the key is copied. MLS should be looked at again together with several devices for each user.
 
 ## Errors
 

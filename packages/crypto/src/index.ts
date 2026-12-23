@@ -1,4 +1,12 @@
 export { type Encrypted, decrypt, encrypt } from './aes-gcm.ts';
+export {
+  type AttachmentKey,
+  attachmentId,
+  createAttachmentToken,
+  openAttachment,
+  sealAttachment,
+  sealedSize,
+} from './attachment.ts';
 export { cleanRecoveryCode, openBackup, sealBackup } from './backup.ts';
 export type { Bytes } from './bytes.ts';
 export {

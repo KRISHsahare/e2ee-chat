@@ -2,16 +2,18 @@
  * What happens with the content of a decrypted message. All of it is saved in one transaction with
  * the new ratchet state, by KeyStore.saveReceived.
  */
-import type { Content, GroupContext, MessageChange, TextContent } from './content.ts';
+import type { Content, GroupContext, MessageChange } from './content.ts';
 import { type GroupView, mergeChanges, viewGroup } from './groups.ts';
 import {
   addEvent,
   addMessage,
+  applyTimer,
   authorOf,
   changeMessage,
+  fieldsOf,
   hasKeys,
   isMuted,
-  mayPin,
+  mayManage,
   mergeGroup,
   personOf,
   putMessage,
@@ -56,7 +58,7 @@ export async function applyIncoming(
   const effects: Effects = { chats: new Set([peer]), notice: null };
   const person = await personOf(tx, peer);
   const isPrivateText =
-    content.type === 'unsupported' || (content.type === 'text' && content.in === undefined);
+    content.type === 'unsupported' || (isMessage(content) && content.in === undefined);
   const isUnwanted = person.isBlocked || (person.relation === 'declined' && !isAboutGroup(content));
   // Remembered, so that it is recognised if the server repeats it. Messages have their own index.
   if (!isPrivateText || isUnwanted) await tx.objectStore('handledReceipts').put({ peer, id });
@@ -73,6 +75,7 @@ export async function applyIncoming(
   }
   switch (content.type) {
     case 'text':
+    case 'file':
     case 'unsupported':
       await receiveText(tx, message, effects);
       break;
@@ -90,6 +93,9 @@ export async function applyIncoming(
     case 'reaction':
     case 'pin':
       if (person.relation !== 'none') await receiveChange(tx, context, peer, message, content);
+      break;
+    case 'timer':
+      if (await receiveTimer(tx, peer, peer, content)) await noticeStranger(tx, peer);
       break;
     case 'contact':
       await receiveContact(tx, message, content.action, effects);
@@ -110,6 +116,17 @@ export async function applyIncoming(
   return effects;
 }
 
+const isMessage = (content: Content) => content.type === 'text' || content.type === 'file';
+
+const receiveTimer = (
+  tx: WriteTransaction,
+  chat: string,
+  by: string,
+  { expiresIn, at }: Extract<Content, { type: 'timer' }>,
+) =>
+  // Nobody can fix it for all time with a date in the future.
+  applyTimer(tx, { chat, by, expiresIn, at: Math.min(at, Date.now()) }, true);
+
 const isAboutGroup = (content: Content) =>
   'in' in content || content.type === 'group-log' || content.type === 'group-sync';
 
@@ -121,9 +138,9 @@ async function receiveText(
   { peer, id, sentAt, content, isLate }: ReceivedMessage,
   effects: Effects,
 ): Promise<void> {
-  const isText = content.type === 'text';
+  const isText = isMessage(content);
   const row = {
-    ...messageFields(isText ? content : undefined),
+    ...fieldsOf(isText ? content : {}),
     peer,
     id,
     status: isText ? 'received' : 'unsupported',
@@ -138,7 +155,7 @@ async function receiveText(
     kind: relation === 'incoming' ? 'request' : 'message',
     chat: peer,
     from: peer,
-    text: row.text,
+    ...noticeFields(row),
   });
 }
 
@@ -152,10 +169,13 @@ export async function noticeStranger(tx: WriteTransaction, peer: string) {
   return next;
 }
 
-const messageFields = (content: TextContent | undefined) => ({
-  text: content?.text ?? '',
-  ...(content?.replyTo === undefined ? {} : { replyTo: content.replyTo }),
-  ...(content?.isForwarded ? { isForwarded: content.isForwarded } : {}),
+const noticeFields = ({
+  text,
+  file,
+  expiresIn,
+}: Pick<ChatMessage, 'text' | 'file' | 'expiresIn'>) => ({
+  text: expiresIn === undefined ? text : '',
+  ...(file ? { file: { kind: file.kind } } : {}),
 });
 
 /**
@@ -188,6 +208,8 @@ async function receiveChange(
 ): Promise<void> {
   const message = await find(tx, chat, change.id);
   if (!message) {
+    // Deleted here, so nothing about it may come back.
+    if (await tx.objectStore('handledReceipts').getKey([chat, change.id])) return;
     // In a group, the reaction of one member can overtake the message of another.
     const early = tx.objectStore('early');
     if ((await early.count()) >= MAX_EARLY) return;
@@ -273,11 +295,12 @@ async function applyInGroup(
   const chat = groupChat(group);
   effects.chats.add(chat);
   switch (content.type) {
-    case 'text': {
+    case 'text':
+    case 'file': {
       if (content.id === undefined) return;
       const id = `${from}:${content.id}`;
       const row = {
-        ...messageFields(content),
+        ...fieldsOf(content),
         peer: chat,
         id,
         from,
@@ -288,8 +311,8 @@ async function applyInGroup(
       } as const;
       if (!(await addIncoming(tx, row))) return;
       await tx.objectStore('receipts').put({ peer: from, id, in: { group, head: view.head } });
-      const { text } = content;
-      await tell(tx, effects, { kind: 'message', chat, from, groupName: view.name, text });
+      const about = { groupName: view.name, ...noticeFields(row) };
+      await tell(tx, effects, { kind: 'message', chat, from, ...about });
       return;
     }
     case 'receipt':
@@ -301,8 +324,11 @@ async function applyInGroup(
         }
       }
       return;
+    case 'timer':
+      if (mayManage(view, from)) await receiveTimer(tx, chat, from, content);
+      return;
     case 'pin':
-      if (!mayPin(view, from)) return;
+      if (!mayManage(view, from)) return;
   }
   await receiveChange(tx, context, chat, { peer: from, sentAt }, content);
 }
@@ -359,6 +385,7 @@ async function receiveLog(
     effects.chats.add(chat);
     const news = after && describeNews(context.us, before, after);
     if (news) await tell(tx, effects, { kind: 'group', chat, groupName: after.name, ...news });
+    if (after) await tellTimer(tx, context.us, group, before, after);
   }
   if (hasGap) {
     await askForLog(tx, context, peer, group, String(merged.length));
@@ -374,6 +401,26 @@ async function receiveLog(
     if (isKnown) {
       await applyInGroup(tx, context, { from, sentAt, content, in: content.in }, effects);
     }
+  }
+}
+
+/** New members do not know yet how long messages stay. Every administrator tells them. */
+async function tellTimer(
+  tx: WriteTransaction,
+  us: string,
+  group: string,
+  before: GroupView | undefined,
+  after: GroupView,
+): Promise<void> {
+  const timer = await tx.objectStore('timers').get(groupChat(group));
+  if (!timer || !mayManage(after, us)) return;
+  const { expiresIn, at } = timer;
+  for (const [peer, { hasJoined, ...expects }] of after.members) {
+    if (!hasJoined || peer === us || before?.members.get(peer)?.hasJoined) continue;
+    const context = { group, head: after.head };
+    const { identityKey, signingKey } = expects;
+    const options = { expects: { identityKey, signingKey } };
+    await queue(tx, peer, { type: 'timer', expiresIn, at, in: context }, options);
   }
 }
 

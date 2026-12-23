@@ -17,7 +17,7 @@ export const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base
 export const fromBase64 = (text: string) => new Uint8Array(Buffer.from(text, 'base64'));
 
 export interface ServerMessage {
-  type: 'message' | 'queued' | 'error' | 'prekeys' | 'typing' | 'login';
+  type: 'message' | 'queued' | 'error' | 'prekeys' | 'typing' | 'online' | 'login';
   remaining?: number;
   id?: string;
   ref?: string;

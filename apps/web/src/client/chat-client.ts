@@ -1,4 +1,5 @@
 import {
+  type AttachmentKey,
   type Bytes,
   DecryptionError,
   InvalidMessageError,
@@ -7,9 +8,14 @@ import {
   type SessionReference,
   acceptHandshake,
   acceptRatchet,
+  attachmentId,
+  createAttachmentToken,
   createSignedIdentity,
+  openAttachment,
   openBackup,
+  sealAttachment,
   sealBackup,
+  sealedSize,
   signPrekey,
   exportPublicKey,
   generateEcdhKeyPair,
@@ -28,16 +34,19 @@ import { parseBackup } from './backup.ts';
 import { Connection, type IncomingMessage } from './connection.ts';
 import {
   type Content,
+  type FileReference,
   type MessageChange,
   LIMITS,
   cleanLine,
   decodeContent,
   encodeContent,
+  isLifetime,
 } from './content.ts';
 import { fromBase64, fromHex, toBase64, toHex } from './encoding.ts';
 import {
   ApiError,
   ConnectionLostError,
+  FileError,
   IdentityChangedError,
   MemberKeysError,
   OldPrekeyError,
@@ -94,6 +103,11 @@ const MAX_BACKUP_BYTES = 256 * 1024 * 1024;
 /** How often we tell that we are writing, and how long we believe it of others. */
 const TYPING_INTERVAL_MS = 3000;
 const TYPING_LIFETIME_MS = 5000;
+/** The same for being online. */
+const ONLINE_INTERVAL_MS = 30_000;
+const ONLINE_LIFETIME_MS = 70_000;
+/** The longest that a timer can wait. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 /** Problems with the message itself. Trying again would fail in the same way. */
 const PERMANENT_ERRORS = [
@@ -150,6 +164,11 @@ export interface KeyState {
   onServer: { isOurs: boolean; checkedAt: number } | null;
 }
 
+/** A file to send, and what the page found out about it. */
+export interface NewFile extends Omit<FileReference, 'token' | 'secret' | 'hash' | 'size'> {
+  content: Bytes;
+}
+
 export interface ChatClientOptions {
   username: string;
   /** For example "https://chat.example", without a slash at the end. */
@@ -160,6 +179,8 @@ export interface ChatClientOptions {
   prekeys?: { full: number; low: number };
   /** The first wait before reconnecting. It doubles each time, up to 30 seconds. */
   reconnectDelayMs?: number;
+  /** The wait before trying an upload again. */
+  retryFilesMs?: number;
   /** Replaced in tests, because Node.js does not handle cookies. */
   fetch?: typeof fetch;
   createSocket?: (url: string) => WebSocket;
@@ -186,6 +207,17 @@ export class ChatClient {
   readonly #noticeListeners = new Set<(notice: Notice) => void>();
   readonly #typing = new Map<string, ReturnType<typeof setTimeout>>();
   readonly #lastTyping = new Map<string, number>();
+  readonly #online = new Map<string, ReturnType<typeof setTimeout>>();
+  readonly #lastOnline = new Map<string, number>();
+  #filesLoop: Promise<void> | undefined;
+  #hasFilesWork = false;
+  #filesTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The message whose file is being uploaded. */
+  #upload: { seq: number; abort: AbortController } | undefined;
+  /** Files that are being fetched, by message. Asking twice waits for the same one. */
+  readonly #downloads = new Map<number, Promise<Bytes>>();
+  readonly #closing = new AbortController();
+  #expiryTimer: ReturnType<typeof setTimeout> | undefined;
   #revision = 0;
   readonly #revisions = new Map<string, number>();
   #status: ConnectionStatus = 'offline';
@@ -498,10 +530,12 @@ export class ChatClient {
         });
     }, UPKEEP_INTERVAL_MS);
     this.#reconnectLoop = this.#stayConnected();
+    this.#deleteExpired();
   }
 
   /** Checks the connection at once, for example when the computer wakes up. */
   wake(): void {
+    this.#deleteExpired();
     this.#retryNow();
     this.#connection?.checkAlive();
   }
@@ -518,10 +552,10 @@ export class ChatClient {
   async send(
     to: string,
     text: string,
-    options: Omit<NewMessage, 'text'> = {},
+    options: Pick<NewMessage, 'replyTo' | 'isForwarded'> = {},
   ): Promise<ChatMessage> {
     if (to === this.username) throw new SendError('You cannot message yourself');
-    checkLength(text);
+    checkLength({ type: 'text', text });
     const message = await this.#store.addOutgoing(to, { text, ...options });
     this.#lastTyping.delete(to);
     this.#changed(to);
@@ -529,16 +563,202 @@ export class ChatClient {
     return message;
   }
 
-  /** Sends a failed message again, as a new one. Does nothing if it has not failed. */
+  /** Sends a message that did not arrive again, as a new one. Does nothing for others. */
   async sendAgain(peer: string, seq: number): Promise<void> {
     if (!(await this.#store.replaceFailed(peer, seq))) return;
     this.#changed(peer);
     this.#sendOutbox();
+    this.#syncFiles();
+  }
+
+  /**
+   * Encrypts a file with a key of its own and saves it here. It is uploaded as soon as possible, and
+   * only then the message with the key is sent.
+   */
+  async sendFile(
+    to: string,
+    { content, ...details }: NewFile,
+    text = '',
+    options: Pick<NewMessage, 'replyTo' | 'isForwarded'> = {},
+  ): Promise<ChatMessage> {
+    if (to === this.username) throw new SendError('You cannot message yourself');
+    if (content.length === 0) throw new SendError('The file is empty');
+    if (content.length > LIMITS.fileBytes) throw new SendError('The file is larger than 25 MB');
+    const { key, data } = await sealAttachment(content);
+    const { token } = await createAttachmentToken();
+    const file: FileReference = {
+      ...details,
+      name: cleanLine(details.name, LIMITS.fileName),
+      token: toBase64(token),
+      secret: toBase64(key.secret),
+      hash: toBase64(key.hash),
+      size: key.size,
+    };
+    checkLength({ type: 'file', file, text });
+    const message = await this.#store.addOutgoing(to, { text, ...options, file, data });
+    this.#changed(to);
+    this.#sendOutbox();
+    this.#syncFiles();
+    return message;
+  }
+
+  /**
+   * The decrypted file of a message. It is fetched from the server the first time, and kept here.
+   * Throws FileError. Nothing that was changed on the way is ever returned.
+   */
+  async openFile(seq: number): Promise<Bytes> {
+    const found = await this.#store.file(seq);
+    if (!found) throw new FileError('gone');
+    if (found.data) return openAttachment(keyOf(found.file), found.data).catch(damaged);
+    const running = this.#downloads.get(seq);
+    if (running) return running;
+    const download = this.#fetchFile(seq, found.file).finally(() => {
+      this.#downloads.delete(seq);
+      this.#notify();
+    });
+    this.#downloads.set(seq, download);
+    this.#notify();
+    return download;
+  }
+
+  async #fetchFile(seq: number, file: FileReference): Promise<Bytes> {
+    const id = toHex(await attachmentId(fromBase64(file.token)));
+    const size = sealedSize(file.size);
+    const { signal } = this.#closing;
+    const data = await this.#api
+      .downloadFile(id, file.token, size, signal)
+      .catch((error: unknown) => {
+        if (error instanceof InvalidMessageError) return damaged(error);
+        const isGone = error instanceof ApiError && error.status === 404;
+        throw new FileError(isGone ? 'gone' : 'interrupted', { cause: error });
+      });
+    if (data.length < size) throw new FileError('interrupted');
+    const content = await openAttachment(keyOf(file), data).catch(damaged);
+    // Without space it can still be shown now, and is fetched again the next time.
+    await this.#store.saveFile(seq, data).catch((error: unknown) => {
+      this.#report(error);
+    });
+    return content;
+  }
+
+  /** Whether a file is being fetched right now. */
+  isFetching(seq: number): boolean {
+    return this.#downloads.has(seq);
+  }
+
+  /** Sends the file of a message to another chat, encrypted again with a new key. */
+  async forwardFile(seq: number, to: string, text: string): Promise<void> {
+    const found = await this.#store.file(seq);
+    if (!found) throw new SendError('The file does not exist any more');
+    const content = await this.openFile(seq).catch((error: unknown) => {
+      throw error instanceof FileError
+        ? new SendError('The file could not be fetched, so it was not forwarded')
+        : error;
+    });
+    const { token: _, secret: _2, hash: _3, size: _4, ...details } = found.file;
+    await this.sendFile(to, { ...details, content }, text, { isForwarded: true });
+  }
+
+  /** Seconds that messages in a chat stay, or null if they are not deleted. */
+  async timer(chat: string): Promise<number | null> {
+    return this.#store.timer(chat);
+  }
+
+  /** Decides that for everyone in the chat, for messages from now on. */
+  async setTimer(chat: string, expiresIn: number | null): Promise<void> {
+    if (expiresIn !== null && !isLifetime(expiresIn)) {
+      throw new SendError('Choose a time between 5 seconds and one year');
+    }
+    await this.#store.setTimer(chat, expiresIn);
+    this.#changed(chat);
+    this.#sendOutbox();
+  }
+
+  /** Deletes messages whose time is over, and comes back for the next ones. */
+  #deleteExpired(): void {
+    if (!this.#isRunning) return;
+    clearTimeout(this.#expiryTimer);
+    void this.#oneAtATime(() => this.#store.deleteExpired())
+      .then(({ chats, next }) => {
+        if (chats.size > 0) this.#changed(...chats);
+        if (next === undefined || !this.#isRunning) return;
+        clearTimeout(this.#expiryTimer);
+        const delay = Math.min(Math.max(next - Date.now(), 0) + 1, MAX_TIMEOUT_MS);
+        this.#expiryTimer = setTimeout(() => {
+          this.#deleteExpired();
+        }, delay);
+      })
+      .catch((error: unknown) => {
+        this.#report(error);
+      });
+  }
+
+  /** Uploads waiting files, and deletes others from the server. Never holds up other messages. */
+  #syncFiles(): void {
+    if (!this.#isRunning) return; // Runs again once connected.
+    this.#hasFilesWork = true;
+    this.#filesLoop ??= this.#runFiles();
+  }
+
+  async #runFiles(): Promise<void> {
+    while (this.#hasFilesWork && this.#isRunning) {
+      this.#hasFilesWork = false;
+      if (!this.#connection?.isOpen) break;
+      try {
+        for (const seq of await this.#store.uploads()) await this.#uploadFile(seq);
+        for (const token of await this.#store.removals()) {
+          const id = toHex(await attachmentId(fromBase64(token)));
+          await this.#api.deleteFile(id).catch((error: unknown) => {
+            // Never uploaded, or deleted already.
+            if (!(error instanceof ApiError && error.status === 404)) throw error;
+          });
+          await this.#store.forgetRemoval(token);
+        }
+      } catch (error) {
+        this.#report(error);
+        clearTimeout(this.#filesTimer);
+        this.#filesTimer = setTimeout(() => {
+          this.#syncFiles();
+        }, this.#options.retryFilesMs ?? RETRY_DELAY_MS);
+      }
+    }
+    this.#filesLoop = undefined;
+  }
+
+  async #uploadFile(seq: number): Promise<void> {
+    const found = await this.#store.file(seq);
+    if (!found?.data) return;
+    const abort = new AbortController();
+    this.#upload = { seq, abort };
+    let problem: Problem | null = null;
+    try {
+      const id = toHex(await attachmentId(fromBase64(found.file.token)));
+      await this.#api.uploadFile(id, found.data, abort.signal);
+    } catch (error) {
+      if (abort.signal.aborted) return; // Deleted, or the app was closed.
+      problem = uploadProblem(error);
+      if (!problem) throw error;
+      this.#report(error);
+    } finally {
+      this.#upload = undefined;
+    }
+    const chat = await this.#oneAtATime(() => this.#store.finishUpload(seq, problem));
+    if (chat === undefined) return;
+    this.#changed(chat);
+    this.#sendOutbox();
+  }
+
+  /** Stops an upload whose message is gone, and deletes what the server has of it. */
+  async #afterDelete(): Promise<void> {
+    if (this.#upload && !(await this.#store.uploads()).includes(this.#upload.seq)) {
+      this.#upload.abort.abort();
+    }
+    this.#syncFiles();
   }
 
   /** Changes the text of one of our own messages, for everyone. */
   async editMessage(chat: string, seq: number, text: string): Promise<void> {
-    checkLength(text);
+    checkLength({ type: 'text', text });
     await this.#change(chat, seq, ({ id, version = 0 }) => ({
       type: 'edit',
       id,
@@ -553,12 +773,14 @@ export class ChatClient {
    */
   async deleteForAll(chat: string, seq: number): Promise<void> {
     await this.#change(chat, seq, ({ id }) => ({ type: 'delete', id }));
+    await this.#afterDelete();
   }
 
   /** Deletes a message from this device only. */
   async deleteHere(chat: string, seq: number): Promise<void> {
     await this.#oneAtATime(() => this.#store.removeMessage(chat, seq));
     this.#changed(chat);
+    await this.#afterDelete();
   }
 
   /** Sets our reaction to a message. Null takes it back. */
@@ -621,6 +843,9 @@ export class ChatClient {
       ...(name === undefined ? {} : { name: cleanLine(name, LIMITS.name) }),
       ...(about === undefined ? {} : { about: cleanLine(about, LIMITS.about) }),
     });
+    if (change.showsOnline === false) {
+      for (const from of this.#online.keys()) this.#wentOffline(from);
+    }
     this.#changed();
     this.#sendOutbox();
   }
@@ -720,6 +945,45 @@ export class ChatClient {
   #stoppedTyping(from: string): void {
     clearTimeout(this.#typing.get(from));
     if (this.#typing.delete(from)) this.#notify();
+  }
+
+  /**
+   * Asks a contact whether they are online, which tells them the same about us. Called again and
+   * again while their chat is open. Does nothing unless the user has turned this on.
+   */
+  async askOnline(chat: string): Promise<void> {
+    const now = Date.now();
+    if (now - (this.#lastOnline.get(chat) ?? 0) < ONLINE_INTERVAL_MS) return;
+    if (!this.#connection?.isOpen || !(await this.#sharesOnline(chat))) return;
+    this.#lastOnline.set(chat, now);
+    this.#connection.sendOnline(chat, true);
+  }
+
+  /** Whether a contact has the app open, if both share that. */
+  isOnline(peer: string): boolean {
+    return this.#online.has(peer);
+  }
+
+  async #sharesOnline(username: string): Promise<boolean> {
+    const person = await this.#store.person(username);
+    if (person?.relation !== 'accepted' || person.isBlocked) return false;
+    return (await this.#store.settings()).showsOnline;
+  }
+
+  async #receiveOnline(from: string, isAsking: boolean): Promise<void> {
+    if (!(await this.#sharesOnline(from)) || !this.#isRunning) return;
+    if (isAsking) this.#connection?.sendOnline(from, false);
+    clearTimeout(this.#online.get(from));
+    const timer = setTimeout(() => {
+      this.#wentOffline(from);
+    }, ONLINE_LIFETIME_MS);
+    this.#online.set(from, timer);
+    this.#notify();
+  }
+
+  #wentOffline(from: string): void {
+    clearTimeout(this.#online.get(from));
+    if (this.#online.delete(from)) this.#notify();
   }
 
   async group(chat: string): Promise<GroupInfo | undefined> {
@@ -857,6 +1121,7 @@ export class ChatClient {
   async deleteConversation(peer: string): Promise<void> {
     await this.#oneAtATime(() => this.#store.deleteConversation(peer));
     this.#changed(peer);
+    await this.#afterDelete();
   }
 
   async conversations(): Promise<ConversationSummary[]> {
@@ -870,6 +1135,7 @@ export class ChatClient {
 
   async markRead(peer: string): Promise<void> {
     if (!(await this.#store.markRead(peer))) return;
+    this.#deleteExpired();
     this.#changed(peer);
     this.#sendOutbox();
   }
@@ -936,9 +1202,15 @@ export class ChatClient {
     clearTimeout(this.#outboxTimer);
     clearInterval(this.#upkeepTimer);
     for (const from of this.#typing.keys()) this.#stoppedTyping(from);
+    for (const from of this.#online.keys()) this.#wentOffline(from);
+    clearTimeout(this.#filesTimer);
+    clearTimeout(this.#expiryTimer);
+    this.#upload?.abort.abort();
+    this.#closing.abort();
     this.#connection?.close();
     this.#retryNow();
-    await Promise.all([this.#reconnectLoop, this.#outboxLoop]);
+    await Promise.all([this.#reconnectLoop, this.#outboxLoop, this.#filesLoop]);
+    await Promise.allSettled(this.#downloads.values());
     await Promise.all([this.#lastTask, this.#lastBlocks]);
     this.#store.close();
   }
@@ -973,6 +1245,7 @@ export class ChatClient {
         this.#setStatus('online');
         void this.#sendBlocks();
         this.#sendOutbox();
+        this.#syncFiles();
         await this.#connection.closed;
       } catch (error) {
         if (error instanceof ApiError && ['unknown_user', 'login_failed'].includes(error.code)) {
@@ -1017,6 +1290,11 @@ export class ChatClient {
       },
       onTyping: (from) => {
         void this.#receiveTyping(from).catch((error: unknown) => {
+          this.#report(error);
+        });
+      },
+      onOnline: (from, isAsking) => {
+        void this.#receiveOnline(from, isAsking).catch((error: unknown) => {
           this.#report(error);
         });
       },
@@ -1082,7 +1360,9 @@ export class ChatClient {
         if (!payload) continue;
         const expiresAt = await this.#connection.send(entry.peer, payload);
         await this.#store.markSent(entry, expiresAt);
-        if (entry.messageSeq !== null) this.#changed(chatOf(entry)); // Receipts are not shown.
+        if (entry.messageSeq === null) continue; // Receipts are not shown.
+        this.#changed(chatOf(entry));
+        if ('expiresIn' in entry.content) this.#deleteExpired();
       } catch (error) {
         const problem = permanentProblem(error);
         if (problem) {
@@ -1309,7 +1589,9 @@ export class ChatClient {
     const content = decodeContent(text);
     // The signatures have to be checked first, because the database does not wait for that.
     const isLog = content.type === 'group-log';
-    if (content.type === 'text' && !content.in) this.#stoppedTyping(from);
+    if ((content.type === 'text' || content.type === 'file') && !content.in) {
+      this.#stoppedTyping(from);
+    }
     const message = {
       peer: from,
       id: toHex(header.messageId),
@@ -1356,12 +1638,31 @@ function chatOf({ peer, content }: OutboxEntry): string {
   return 'in' in content ? groupChat(content.in.group) : peer;
 }
 
-/** Throws if a text does not fit into one message, with room for what comes with it. */
-function checkLength(text: string): void {
-  const content: Content = { type: 'text', text };
+/** Throws if something does not fit into one message, with room for what comes with it. */
+function checkLength(content: Content): void {
   if (new TextEncoder().encode(encodeContent(content)).length > MAX_CONTENT_BYTES) {
     throw new SendError('The message is too long');
   }
+}
+
+const keyOf = ({ secret, hash, size }: FileReference): AttachmentKey => ({
+  secret: fromBase64(secret),
+  hash: fromBase64(hash),
+  size,
+});
+
+const damaged = (cause: unknown): never => {
+  throw new FileError('damaged', { cause });
+};
+
+/** Why the server will not take a file, or null if trying again may help. */
+function uploadProblem(error: unknown): Problem | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.code === 'quota_exceeded') return 'file_quota';
+  // A server without space for files, or an older one that does not know them.
+  return [404, 409, 413].includes(error.status) || error.code === 'server_full'
+    ? 'file_refused'
+    : null;
 }
 
 /** Why a message can never be sent, or null if trying again may help. */

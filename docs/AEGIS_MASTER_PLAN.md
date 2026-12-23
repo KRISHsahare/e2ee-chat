@@ -1,10 +1,11 @@
 # AEGIS master plan
 
-Status: **phases 0, 1, 2, 3 and 6 are built, and phase 4 and the groups of phase 8 for the most part.** Everything else is a proposal, and each phase needs its own
-approval. Not built: disappearing messages and padding from phase 4, phase 5 (files), phase 7 (multi-device), and the lab and release parts of phase 8.
+Status: **phases 0, 1, 2, 3, 5 and 6 are built, and phase 4 and the groups of phase 8 for the most part.** Everything else is a proposal, and each phase needs its own
+approval. Not built: padding of messages from phase 4, phase 7 (multi-device), and the lab and release parts of phase 8. The current state is in
+[AEGIS_PROGRESS.md](AEGIS_PROGRESS.md).
 
 **Changed order.** After phase 1, the owner chose to build messaging next and called it phase 2. It is most of [phase 4](#phase-4-richer-messaging-l-mostly-done) below, and
-the groups of phase 8. The numbers in this document stay as they were. The owner's phase 3 is phases 3 and 6 below. Groups
+the groups of phase 8. The numbers in this document stay as they were. The owner's phase 3 is phases 3 and 6 below, and the owner's phase 5 is phase 5 and disappearing messages from phase 4. Groups
 came before multi-device, against the advice in section 1: phase 7 now has to extend groups to several devices as well.
 
 Audited commit: `38b61f9`, 23 December 2026. Sections 3 and 4 describe the code as it was then.
@@ -536,7 +537,7 @@ closes its connection at once; deleting an account removes its data from the ser
 Replies, reactions, deleting, disappearing messages, display names, message requests, blocking (A11), padding (A20), local
 search, notifications while a tab is open.
 
-Built: all of this except **disappearing messages** and **padding**. Also built, though not in this plan: editing, forwarding, pinning, read receipts, typing
+Built: all of this except **padding**. Disappearing messages came with phase 5. Also built, though not in this plan: editing, forwarding, pinning, read receipts, typing
 signals, archiving, muting, and the groups of phase 8. Local search reads all messages of the device, without an index.
 
 Notifications with the browser closed need a push service run by Google, Mozilla or Apple, which would learn when each user gets
@@ -545,10 +546,12 @@ messages. That is left out and would need its own decision.
 Done when: every new type is tested against hostile input, expired text is gone from IndexedDB, blocked users cannot fill the queue, and
 search never contacts the server.
 
-### Phase 5: Files (L)
+### Phase 5: Files (L), done
 
 Done when: tests show that the server stores no readable file, name or type; changed files are refused; SVG and HTML are never displayed; location
 data is removed from photos; quotas hold.
+
+All of that is met, see [PHASE_5_REPORT.md](PHASE_5_REPORT.md). Different from the design in section 5: sound and video are shown too, so the policy allows `blob:` for media as well.
 
 ### Phase 6: Vault and backup (L), done
 
@@ -614,9 +617,9 @@ Order of work. P0 blocks everything after it, P1 is needed for the vision, P2 im
 | 24  | Done     | Regular check of the user's own keys                                 | A9                  | 3     | S    | 20            |
 | 25  | Done     | Replies, reactions, deleting                                         |                     | 4     | M    | 2, 12         |
 | 26  | Done     | Message requests and blocking                                        | A11                 | 4     | M    | 7, 12         |
-| 27  | P1       | Disappearing messages                                                |                     | 4     | M    | 25            |
+| 27  | Done     | Disappearing messages                                                |                     | 4     | M    | 25            |
 | 28  | P2       | Padding. Search, display names and notifications are done            | A20                 | 4     | M    | 25            |
-| 29  | P1       | Encrypted files                                                      |                     | 5     | L    | 2, 17         |
+| 29  | Done     | Encrypted files                                                      |                     | 5     | L    | 2, 17         |
 | 30  | Done     | Vault with passphrase and lock                                       | A6                  | 6     | L    | 1, 23         |
 | 31  | Done     | Encrypted backup and restore                                         |                     | 6     | M    | 30            |
 | 32  | P1       | Library trial and decision                                           |                     | Gate  | M    | 20            |

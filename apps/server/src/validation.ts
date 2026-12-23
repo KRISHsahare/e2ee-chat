@@ -4,6 +4,7 @@ import { LIMITS } from './config.ts';
 const PUBLIC_KEY_BYTES = 65;
 const SIGNATURE_BYTES = 64;
 export const CHALLENGE_BYTES = 32;
+const FILE_TOKEN_BYTES = 32;
 
 /** Standard padded base64 that decodes to between min and max bytes. */
 function base64(min: number, max = min) {
@@ -65,6 +66,11 @@ export const signedPrekeySchema = z.strictObject({
 });
 export type SignedPrekey = z.infer<typeof signedPrekeySchema>;
 
+/** The SHA-256 of a token, which is what a file is found by. */
+export const fileIdSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const fileTokenSchema = base64(FILE_TOKEN_BYTES);
+
 export const sessionIdSchema = z.uuid();
 
 export const accountDeletionSchema = z.strictObject({
@@ -85,5 +91,10 @@ export const socketMessageSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('ack'), id: z.uuid() }),
   /** Passed on at once if the other user is online, and never stored. */
   z.strictObject({ type: z.literal('typing'), to: usernameSchema }),
+  /**
+   * Tells a contact that we are online, and may ask for the same. Passed on like "typing", so the
+   * server does not learn more than from that.
+   */
+  z.strictObject({ type: z.literal('online'), to: usernameSchema, isAsking: z.boolean() }),
   z.strictObject({ type: z.literal('ping') }),
 ]);

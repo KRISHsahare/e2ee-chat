@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase } from './database.ts';
 import { readEnvironment } from './environment.ts';
@@ -17,6 +18,7 @@ const db = openDatabase(databasePath);
 const server = createChatServer({
   db,
   config,
+  filesPath: paths.filesPath ?? join(dirname(databasePath), 'files'),
   webRoot: fileURLToPath(new URL('../../web/dist', import.meta.url)),
 });
 server.http.listen(port, host, () => {

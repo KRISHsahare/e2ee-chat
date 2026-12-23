@@ -18,6 +18,7 @@ import {
   peerLink,
   useSearch,
   useSecurityEvents,
+  useSettings,
   useStatus,
 } from './hooks.ts';
 import { chatName, countOf, preview } from './texts.ts';
@@ -33,6 +34,8 @@ interface SidebarProps {
 
 export function Sidebar({ client, conversations, openPeer, route, onLock }: SidebarProps) {
   const status = useStatus(client);
+  // Hidden until it is known, because showing it by mistake cannot be undone.
+  const showsPreviews = useSettings(client)?.showsPreviews ?? false;
   const [query, setQuery] = useState('');
   const wanted = query.trim();
   const requests =
@@ -51,6 +54,7 @@ export function Sidebar({ client, conversations, openPeer, route, onLock }: Side
             conversation={conversation}
             us={client.username}
             isOpen={conversation.peer === openPeer}
+            showsPreview={showsPreviews}
           />
         </li>
       ))}
@@ -144,7 +148,12 @@ export function Sidebar({ client, conversations, openPeer, route, onLock }: Side
           </p>
         )}
         {conversations && wanted !== '' ? (
-          <SearchResults client={client} query={wanted} conversations={conversations} />
+          <SearchResults
+            client={client}
+            query={wanted}
+            conversations={conversations}
+            showsPreviews={showsPreviews}
+          />
         ) : (
           <>
             {list(conversations?.filter(({ isArchived }) => !isArchived) ?? [])}
@@ -181,10 +190,12 @@ function SearchResults({
   client,
   query,
   conversations,
+  showsPreviews,
 }: {
   client: ChatClient;
   query: string;
   conversations: ConversationSummary[];
+  showsPreviews: boolean;
 }) {
   const messages = useSearch(client, query);
   const wanted = query.toLowerCase();
@@ -203,7 +214,12 @@ function SearchResults({
       <ul>
         {chats.map((conversation) => (
           <li key={conversation.peer}>
-            <ConversationLink conversation={conversation} us={client.username} isOpen={false} />
+            <ConversationLink
+              conversation={conversation}
+              us={client.username}
+              isOpen={false}
+              showsPreview={showsPreviews}
+            />
           </li>
         ))}
         {messages?.map(({ seq, peer, text, sentAt }) => (
@@ -231,10 +247,12 @@ function ConversationLink({
   conversation,
   us,
   isOpen,
+  showsPreview,
 }: {
   conversation: ConversationSummary;
   us: string;
   isOpen: boolean;
+  showsPreview: boolean;
 }) {
   const { peer, unread, lastMessage, person, mutedUntil } = conversation;
   const name = chatName(conversation);
@@ -261,7 +279,7 @@ function ConversationLink({
       </time>
       <span className="conversation-preview">
         {person?.relation === 'incoming' && <span className="request-mark">Request: </span>}
-        {preview(conversation, us)}
+        {showsPreview ? preview(conversation, us) : 'Text hidden'}
       </span>
       {unread > 0 && (
         <span className="unread">

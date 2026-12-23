@@ -1,0 +1,127 @@
+import { useEffect, useRef, useState } from 'react';
+import type { NewFile } from '../client/chat-client.ts';
+import { WAVEFORM_MAX } from '../client/content.ts';
+import { MAX_RECORDING_MS, VoiceRecorder } from '../media/recorder.ts';
+import { Icon } from './Icon.tsx';
+import { Waveform } from './Player.tsx';
+import { formatDuration } from './format.ts';
+
+const SHOWN_LEVELS = 40;
+/** Shorter ones are almost always a mistake. */
+const MIN_RECORDING_MS = 500;
+
+interface RecorderProps {
+  onSend: (file: NewFile) => void;
+  onCancel: () => void;
+}
+
+/** Records a voice message in the place of the message box. Asks for the microphone at once. */
+export function Recorder({ onSend, onCancel }: RecorderProps) {
+  const [recorder, setRecorder] = useState<VoiceRecorder>();
+  const [problem, setProblem] = useState<string | null>(null);
+  const [, redraw] = useState(0);
+  const [isSending, setIsSending] = useState(false);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    cancelButton.current?.focus();
+    let started: VoiceRecorder | undefined;
+    let isGone = false;
+    const change = () => {
+      if (!isGone) redraw((count) => count + 1);
+    };
+    VoiceRecorder.start(change)
+      .then((next) => {
+        started = next;
+        // The user may have changed their mind while the browser was asking.
+        if (isGone) next.cancel();
+        else setRecorder(next);
+      })
+      .catch((error: unknown) => {
+        if (!isGone) setProblem(explain(error));
+      });
+    return () => {
+      isGone = true;
+      started?.cancel();
+    };
+  }, []);
+
+  const send = async (from: VoiceRecorder) => {
+    if (isSending) return;
+    setIsSending(true);
+    const recording = await from.stop();
+    onSend({ ...recording, name: '', kind: 'voice' });
+  };
+
+  const elapsed = recorder?.elapsed ?? 0;
+  const isFull = elapsed >= MAX_RECORDING_MS;
+  return (
+    <div className="recorder" role="group" aria-label="Voice message">
+      <button ref={cancelButton} type="button" className="icon-button" onClick={onCancel}>
+        <Icon name={recorder ? 'trash' : 'close'} />
+        <span className="visually-hidden">{recorder ? 'Throw away' : 'Cancel'}</span>
+      </button>
+      {recorder ? (
+        <>
+          <p className="recorder-state">
+            <span
+              className={recorder.isRecording ? 'recording-mark' : 'recording-mark is-paused'}
+            />
+            <span className="recorder-time">{formatDuration(elapsed)}</span>
+            <span role="status">{recorder.isRecording ? 'Recording' : 'Paused'}</span>
+          </p>
+          <Waveform bars={toBars(recorder.recentLevels(SHOWN_LEVELS))} played={1} />
+          {(recorder.isRecording || recorder.canResume) && (
+            <button
+              type="button"
+              className="icon-button"
+              onClick={() => {
+                if (recorder.isRecording) recorder.pause();
+                else recorder.resume();
+                redraw((count) => count + 1);
+              }}
+            >
+              <Icon name={recorder.isRecording ? 'pause' : 'mic'} />
+              <span className="visually-hidden">
+                {recorder.isRecording ? 'Pause' : 'Continue recording'}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="button send"
+            disabled={elapsed < MIN_RECORDING_MS}
+            onClick={() => void send(recorder)}
+          >
+            <Icon name="send" />
+            <span className="visually-hidden">Send voice message</span>
+          </button>
+        </>
+      ) : (
+        <p className={problem ? 'error' : 'hint'} role={problem ? 'alert' : 'status'}>
+          {problem ?? 'Your browser asks whether this page may use the microphone.'}
+        </p>
+      )}
+      {isFull && <p className="hint recorder-full">Ten minutes is the most.</p>}
+    </div>
+  );
+}
+
+const toBars = (levels: number[]) => [
+  ...Array.from({ length: SHOWN_LEVELS - levels.length }, () => 0),
+  // Speech is rarely louder than half of what is possible.
+  ...levels.map((level) => Math.min(level * 2, 1) * WAVEFORM_MAX),
+];
+
+function explain(error: unknown): string {
+  switch (error instanceof DOMException ? error.name : '') {
+    case 'NotAllowedError':
+      return 'This page may not use the microphone. Allow it in the settings that your browser shows beside the address.';
+    case 'NotFoundError':
+      return 'No microphone was found.';
+    case 'NotReadableError':
+      return 'The microphone is used by another program.';
+    default:
+      return 'Recording did not work in this browser.';
+  }
+}

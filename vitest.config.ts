@@ -11,7 +11,7 @@ export default defineConfig({
         test: {
           name: 'web with a passphrase',
           root: 'apps/web',
-          include: ['test/{chat-client,messaging,security}.test.ts'],
+          include: ['test/{chat-client,messaging,security,files,disappearing}.test.ts'],
           env: { TEST_PASSPHRASE: 'four quiet green kettles' },
           testTimeout: 20_000,
         },

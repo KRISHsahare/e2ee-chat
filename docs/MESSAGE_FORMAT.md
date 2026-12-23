@@ -59,7 +59,9 @@ The encrypted text is JSON, in one of these forms. IDs of messages are 32 hex di
 
 | Type         | Other fields                                      | Meaning                                                          |
 | ------------ | ------------------------------------------------- | ---------------------------------------------------------------- |
-| `text`       | `text`, `replyTo`?, `isForwarded`?                | A message to show, always as plain text                          |
+| `text`       | `text`, `replyTo`?, `isForwarded`?, `expiresIn`?  | A message to show, always as plain text                          |
+| `file`       | `file`, and the same as `text`                    | A file, with what the sender wrote about it. See below           |
+| `timer`      | `expiresIn` or `null`, `at`                       | How long new messages in this chat stay. The newest `at` counts  |
 | `receipt`    | `ids`                                             | The sender of this has saved these messages                      |
 | `read`       | `ids`                                             | The sender of this has seen these messages                       |
 | `edit`       | `id`, `text`, `version`                           | Replaces the text of an own message. The highest version counts  |
@@ -71,8 +73,8 @@ The encrypted text is JSON, in one of these forms. IDs of messages are 32 hex di
 | `group-log`  | `group`, `changes`: up to 100 `{body, signature}` | Signed changes to a group, see [PROTOCOL.md](PROTOCOL.md#groups) |
 | `group-sync` | `group`                                           | Asks for all changes to a group                                  |
 
-The first seven can also have `in: { group, head }`. Then they belong to that group and not to the private chat. `head` is the
-hash of the newest group change that the sender knew. A `text` in a group also has an `id`, because every member gets an encrypted copy
+`text`, `file`, `timer`, `receipt`, `read`, `edit`, `delete`, `reaction` and `pin` can also have `in: { group, head }`. Then they belong to that group and not to the private chat. `head` is the
+hash of the newest group change that the sender knew. A `text` or `file` in a group also has an `id`, because every member gets an encrypted copy
 with a different message ID. Everyone calls that message `author:id`.
 
 A reply names a message but does not repeat its text. The app shows its own copy, so nobody can put words into someone else's mouth.
@@ -83,6 +85,40 @@ A forwarded message says that it was forwarded, and not who wrote it.
 Anything else is saved as a message that this version of the app cannot show, together with the new ratchet state. So a
 newer app can add types without losing messages in an older one. The server cannot see the type, but it may guess it from the size
 and timing.
+
+### Files
+
+A file does not fit into a message. The app encrypts it, uploads the result, and sends a `file` message that says how to get and open it. The field
+`file` has:
+
+| Field              | Meaning                                                                                 |
+| ------------------ | --------------------------------------------------------------------------------------- |
+| `token`            | 32 random bytes. Whoever has it may fetch the file. Its SHA-256 is the ID on the server |
+| `secret`           | 32 random bytes, from which the key is derived                                          |
+| `hash`             | SHA-256 of the encrypted file                                                           |
+| `size`, `name`     | Size of the content in bytes, at most 25 MiB, and a name of at most 120 characters      |
+| `kind`             | `image`, `video`, `audio`, `voice` or `document`                                        |
+| `width`, `height`? | In pixels                                                                               |
+| `duration`?        | In milliseconds                                                                         |
+| `waveform`?        | Up to 64 numbers from 0 to 31, for voice messages                                       |
+| `preview`?         | A small JPEG or WebP, up to 15,000 characters of base64                                 |
+
+```text
+padded = content || zeros, up to the next size of the Padmé scheme (at most 12 % more)
+key    = HKDF-SHA-256(secret, info = "e2ee-chat/v2/key/attachment-encryption")
+file   = IV || AES-256-GCM(key, random IV, padded, AAD = "e2ee-chat/v1/attachment" || 0x00 || size as 4 bytes)
+```
+
+Every upload has a new secret, IV and token, also when the same file is forwarded, so the server cannot tell
+that two files are the same. [Padmé](https://www.petsymposium.org/popets/2019/popets-2019-0056.pdf) hides the exact size, not the rough one.
+
+A receiver checks the size and hash before decrypting. `kind` and `name` are only claims: what the app shows is decided by the first bytes of the
+decrypted file, and only for known types of pictures, sound and video. Everything else, HTML and SVG among it, can only be saved.
+
+### Messages that disappear
+
+`expiresIn` is in seconds, from 5 seconds to 365 days. Each message says it for itself, so a lost `timer` never makes a message stay longer. A message with a
+value that makes no sense is not shown. The time starts when the message is sent on the author's device, and when it is read on every other.
 
 ## What a receiver must do
 

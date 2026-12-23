@@ -18,7 +18,7 @@ import type {
   StoreNames,
   StoreValue,
 } from 'idb';
-import type { Content, GroupContext, MessageChange } from './content.ts';
+import type { Content, FileKind, FileReference, GroupContext, MessageChange } from './content.ts';
 import type { Change, MemberKeys } from './groups.ts';
 
 export interface Account extends OwnIdentity {
@@ -78,7 +78,11 @@ export type Problem =
   | 'unknown_user'
   | 'unreadable'
   /** One of the two users has blocked the other. */
-  | 'blocked';
+  | 'blocked'
+  /** Our files on the server take up all the space we may use. */
+  | 'file_quota'
+  /** The server does not take the file, for example because it is full. */
+  | 'file_refused';
 
 export type MessageStatus =
   /** Ours, and not yet confirmed by the server. It is sent again after reconnecting. */
@@ -107,6 +111,8 @@ export type Delivery = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
 
 export type ChatEvent =
   | { kind: 'contact-request' | 'contact-accepted'; by: string }
+  /** Null if messages stay from now on. */
+  | { kind: 'timer'; by: string; expiresIn: number | null }
   | {
       kind: 'created' | 'invited' | 'joined' | 'left' | 'removed' | 'info' | 'admin' | 'not-admin';
       by: string;
@@ -133,6 +139,11 @@ export interface ChatMessage {
   from?: string;
   replyTo?: string;
   isForwarded?: true;
+  file?: FileReference;
+  /** Seconds it stays here after it was sent or read. */
+  expiresIn?: number;
+  /** Set once that time runs. */
+  disappearsAt?: number;
   /** How often it was edited. */
   version?: number;
   /** The author deleted it for everyone. The text is gone. */
@@ -155,6 +166,7 @@ export interface Quote {
   author: string;
   text: string;
   isDeleted: boolean;
+  file?: { kind: FileKind };
 }
 
 export interface ShownMessage extends ChatMessage {
@@ -270,6 +282,12 @@ export interface Settings {
   usesSystem: boolean;
   /** Show the text of messages in notifications. */
   showsText: boolean;
+  /** Show in notifications who wrote. */
+  showsName: boolean;
+  /** Show the newest message of each chat in the list. */
+  showsPreviews: boolean;
+  /** Tell contacts that the app is open, and see the same of them. */
+  showsOnline: boolean;
   /** Lock after so many minutes without use, if there is a passphrase. 0 means never. */
   lockAfter: number;
 }
@@ -284,6 +302,9 @@ export const DEFAULT_SETTINGS: Settings = {
   notifiesGroups: true,
   usesSystem: false,
   showsText: false,
+  showsName: true,
+  showsPreviews: true,
+  showsOnline: false,
   lockAfter: 15,
 };
 
@@ -349,7 +370,9 @@ export interface Notice {
   from: string;
   /** The name of the group, if it is about one. */
   groupName?: string;
+  /** Empty for messages that disappear, because the system could keep a notification. */
   text: string;
+  file?: { kind: FileKind };
   /** With the kind "security". */
   event?: SecurityEvent;
 }
@@ -387,6 +410,15 @@ export interface HeldMessage {
   from: string;
   sentAt: number;
   content: Extract<Content, { in?: GroupContext }>;
+}
+
+/** How long messages in one chat stay. */
+export interface Timer {
+  chat: string;
+  expiresIn: number | null;
+  /** When it was set. The newest one counts. */
+  at: number;
+  by: string;
 }
 
 export interface Schema extends DBSchema {
@@ -427,6 +459,18 @@ export interface Schema extends DBSchema {
   };
   /** Our own logins, and others that the user was already told about. */
   logins: { key: string; value: { id: string } };
+  /**
+   * Files of messages, exactly as they are on the server. The key is only in the message, so they
+   * do not have to be encrypted a second time.
+   */
+  files: { key: number; value: { seq: number; data: Bytes } };
+  /** Messages whose file is not on the server yet. */
+  uploads: { key: number; value: { seq: number } };
+  /** Our files that still have to be deleted from the server, by their token. */
+  removals: { key: string; value: { token: string } };
+  timers: { key: string; value: Timer };
+  /** When messages have to be deleted. Only numbers, so that it can be read quickly. */
+  disappearing: { key: number; value: { seq: number; at: number }; indexes: { byTime: number } };
 }
 
 export const STORES = [
@@ -449,6 +493,11 @@ export const STORES = [
   'events',
   'endedSessions',
   'logins',
+  'files',
+  'uploads',
+  'removals',
+  'timers',
+  'disappearing',
 ] as const;
 export type StoreName = (typeof STORES)[number];
 
@@ -467,6 +516,13 @@ export const UPGRADES: ((db: IDBPDatabase<Schema>, tx: UpgradeTransaction) => un
   },
   addPeopleAndGroups,
   addSecurityStores,
+  (db) => {
+    db.createObjectStore('files', { keyPath: 'seq' });
+    db.createObjectStore('uploads', { keyPath: 'seq' });
+    db.createObjectStore('removals', { keyPath: 'token' });
+    db.createObjectStore('timers', { keyPath: 'chat' });
+    db.createObjectStore('disappearing', { keyPath: 'seq' }).createIndex('byTime', 'at');
+  },
 ];
 
 type Methods = 'get' | 'getAll' | 'getKey' | 'getAllKeys' | 'count' | 'openKeyCursor';

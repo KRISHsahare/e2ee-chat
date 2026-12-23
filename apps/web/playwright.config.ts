@@ -20,7 +20,13 @@ export default defineConfig({
     baseURL: `http://localhost:${String(PORT)}`,
     // Uses the installed Chrome, so no separate browser download is needed. The checks on GitHub
     // also run in Firefox and WebKit, the engine of Safari.
-    ...(browser ? { browserName: browser } : { channel: 'chrome' }),
+    ...(browser
+      ? { browserName: browser }
+      : {
+          channel: 'chrome',
+          // A microphone that beeps, so that recording works on every computer.
+          launchOptions: { args: ['--use-fake-device-for-media-stream'] },
+        }),
     trace: 'retain-on-failure',
   },
   webServer: {

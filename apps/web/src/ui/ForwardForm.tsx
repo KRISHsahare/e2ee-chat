@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
+import type { ShownMessage } from '../client/key-store.ts';
 import { useAttempt } from './attempt.ts';
 import { PickList } from './PickList.tsx';
 import { contactChoices } from './choices.ts';
@@ -8,12 +9,12 @@ import { countOf } from './texts.ts';
 
 interface ForwardFormProps {
   client: ChatClient;
-  text: string;
+  message: ShownMessage;
   onDone: () => void;
 }
 
-/** Only the text is passed on. Who wrote it, and where, stays here. */
-export function ForwardForm({ client, text, onDone }: ForwardFormProps) {
+/** Only the text and the file are passed on. Who wrote it, and where, stays here. */
+export function ForwardForm({ client, message, onDone }: ForwardFormProps) {
   const people = usePeople(client);
   const conversations = useConversations(client);
   const attempt = useAttempt();
@@ -28,7 +29,11 @@ export function ForwardForm({ client, text, onDone }: ForwardFormProps) {
   ];
 
   const forward = async () => {
-    for (const chat of picked) await client.send(chat, text, { isForwarded: true });
+    const { seq, text, file } = message;
+    for (const chat of picked) {
+      if (file) await client.forwardFile(seq, chat, text);
+      else await client.send(chat, text, { isForwarded: true });
+    }
   };
 
   return (

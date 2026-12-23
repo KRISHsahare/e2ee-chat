@@ -21,7 +21,7 @@ export interface Cipher {
 /**
  * What stays readable, because the database finds and sorts records by it. It is authenticated
  * together with the name of the store, so records cannot take each other's place. The stores that
- * are missing here hold private keys, which cannot be encrypted, or only IDs.
+ * are missing here hold private keys, which cannot be encrypted, files that already are, or only IDs.
  */
 const CLEAR_FIELDS = {
   messages: ['seq', 'peer', 'id', 'isPinned'],
@@ -34,6 +34,7 @@ const CLEAR_FIELDS = {
   early: ['seq', 'chat', 'id'],
   held: ['seq', 'group'],
   events: ['seq'],
+  timers: ['chat'],
 } as const satisfies Partial<Record<StoreName, readonly string[]>>;
 
 export type SealedName = keyof typeof CLEAR_FIELDS;

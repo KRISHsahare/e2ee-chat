@@ -247,6 +247,10 @@ export class Relay {
       this.#passOn(session, message.to, { type: 'typing' });
       return;
     }
+    if (message.type === 'online') {
+      this.#passOn(session, message.to, { type: 'online', isAsking: message.isAsking });
+      return;
+    }
 
     const { ref } = message;
     const recipient = this.#directory.find(session.userId, message.to);

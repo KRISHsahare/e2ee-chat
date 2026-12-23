@@ -90,6 +90,18 @@ export const MIGRATIONS = [
   CREATE INDEX messages_by_sender ON messages (sender_id, recipient_id, length(payload));
   CREATE INDEX messages_by_time ON messages (queued_at);
 `,
+  `
+  -- Encrypted files. The content lies in a folder, under the ID. The ID is the SHA-256 of a token
+  -- that only the people in the chat know, and without which nobody can fetch the file.
+  CREATE TABLE files (
+    id          TEXT    PRIMARY KEY,
+    owner_id    INTEGER NOT NULL REFERENCES users (id),
+    size        INTEGER NOT NULL,
+    uploaded_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX files_by_owner ON files (owner_id, size);
+  CREATE INDEX files_by_time ON files (uploaded_at);
+`,
 ];
 
 /** Everything stops while this server waits for another process, so it must not wait for long. */

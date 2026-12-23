@@ -1,7 +1,10 @@
 /** Several clients and the real server in one process. */
 import 'fake-indexeddb/auto';
 import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { openDB } from 'idb';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
@@ -27,6 +30,8 @@ export interface TestUser {
 }
 
 export let db: DatabaseSync;
+/** Where the server keeps encrypted files. */
+export let filesPath: string;
 let server: ChatServer;
 export let serverUrl: string;
 const users: TestUser[] = [];
@@ -38,7 +43,8 @@ export function startNetwork(): void {
     db.exec(`CREATE TABLE seen (sender INTEGER, recipient INTEGER, payload BLOB);
       CREATE TRIGGER keep AFTER INSERT ON messages
       BEGIN INSERT INTO seen VALUES (NEW.sender_id, NEW.recipient_id, NEW.payload); END`);
-    server = createChatServer({ db, log: () => undefined });
+    filesPath = mkdtempSync(join(tmpdir(), 'e2ee-chat-web-'));
+    server = createChatServer({ db, filesPath, log: () => undefined });
     server.http.listen(0, '127.0.0.1');
     await once(server.http, 'listening');
     serverUrl = `http://127.0.0.1:${String((server.http.address() as AddressInfo).port)}`;
@@ -50,6 +56,7 @@ export function startNetwork(): void {
     for (const name of names) await KeyStore.delete(name);
     server.close();
     db.close();
+    rmSync(filesPath, { recursive: true, force: true, maxRetries: 5 });
   });
 }
 
@@ -60,10 +67,13 @@ export async function open(name: string): Promise<TestUser> {
     username: name,
     serverUrl,
     reconnectDelayMs: 20,
+    retryFilesMs: 50,
     prekeys: { full: 5, low: 2 },
     onError: (error) => user.errors.push(error),
     fetch: async (input, init) => {
-      user.sent.push(input as string, typeof init?.body === 'string' ? init.body : '');
+      const { body } = init ?? {};
+      const text = body instanceof Uint8Array ? Buffer.from(body).toString('latin1') : body;
+      user.sent.push(input as string, typeof text === 'string' ? text : '');
       const headers = new Headers(init?.headers);
       headers.set('Origin', ORIGIN);
       headers.set('Cookie', cookie);

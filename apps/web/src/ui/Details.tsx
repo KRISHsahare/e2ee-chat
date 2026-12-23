@@ -6,6 +6,7 @@ import { Avatar } from './Avatar.tsx';
 import { BlockDialog } from './ChatBar.tsx';
 import { ChatOptions } from './ChatOptions.tsx';
 import { Icon, type IconName } from './Icon.tsx';
+import { TimerSection } from './Timer.tsx';
 import { formatMoment } from './format.ts';
 import { peerLink, useFocusIfLost } from './hooks.ts';
 import { countOf } from './texts.ts';
@@ -103,6 +104,12 @@ export function Details({
           </p>
         </section>
       )}
+
+      <TimerSection
+        client={client}
+        chat={peer}
+        canChange={!person?.isBlocked && !contact?.hasNewKeys}
+      />
 
       <ChatOptions client={client} chat={peer} />
 

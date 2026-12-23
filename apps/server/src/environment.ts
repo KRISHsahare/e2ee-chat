@@ -22,11 +22,13 @@ export function readEnvironment(env: Environment) {
     trustedProxies: list('TRUSTED_PROXIES') ?? [],
     messageLifetimeMs: numberFrom(env, 'MESSAGE_DAYS', 30, 1, LIMITS.messageDays) * DAY_MS,
     maxDatabaseBytes: numberFrom(env, 'MAX_DATABASE_MB', 1024, 1, 1024 * 1024) * MEGABYTE,
+    maxFilesBytes: numberFrom(env, 'MAX_FILES_MB', 4096, 1, 1024 * 1024) * MEGABYTE,
   };
   return {
     port,
     host: env['HOST'] ?? '127.0.0.1',
     databasePath: env['DATABASE_PATH'],
+    filesPath: env['FILES_PATH'],
     metricsPort: env['METRICS_PORT'] ? numberFrom(env, 'METRICS_PORT', 0, 1, 65_535) : undefined,
     config,
   };

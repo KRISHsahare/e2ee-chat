@@ -1,4 +1,10 @@
-import type { PrekeyBundle, SignedIdentity, SignedPrekey } from '@e2ee-chat/crypto';
+import {
+  type Bytes,
+  InvalidMessageError,
+  type PrekeyBundle,
+  type SignedIdentity,
+  type SignedPrekey,
+} from '@e2ee-chat/crypto';
 import { fromBase64, toBase64 } from './encoding.ts';
 import { ApiError } from './errors.ts';
 import type { OneTimePrekey } from './key-store.ts';
@@ -36,7 +42,7 @@ interface BundleResponse {
   oneTimePrekey: { keyId: number; publicKey: string } | null;
 }
 
-/** The server's HTTP API. Only public keys and signatures are ever passed to it. */
+/** The server's HTTP API. Only public keys, signatures and encrypted files are ever passed to it. */
 export class Api {
   readonly #baseUrl: string;
   readonly #fetch: typeof fetch;
@@ -183,23 +189,57 @@ export class Api {
     await this.#request(isBlocked ? 'PUT' : 'DELETE', path);
   }
 
+  /** Repeating it with the same ID is safe. */
+  async uploadFile(id: string, data: Bytes, signal: AbortSignal): Promise<void> {
+    const headers = { 'Content-Type': 'application/octet-stream' };
+    await this.#send(`/api/files/${id}`, { method: 'PUT', headers, body: data, signal });
+  }
+
+  /** Fetches an encrypted file. Returns what arrived, but never more than expected. */
+  async downloadFile(id: string, token: string, size: number, signal: AbortSignal): Promise<Bytes> {
+    const headers = { 'X-File-Token': token };
+    const response = await this.#send(`/api/files/${id}`, { headers, signal });
+    const data = new Uint8Array(size);
+    let length = 0;
+    const reader = response.body?.getReader();
+    for (;;) {
+      const part = await reader?.read();
+      if (!part || part.done) return data.subarray(0, length);
+      if (length + part.value.length > size) {
+        await reader?.cancel();
+        throw new InvalidMessageError('The server sent more than the file has');
+      }
+      data.set(part.value, length);
+      length += part.value.length;
+    }
+  }
+
+  async deleteFile(id: string): Promise<void> {
+    await this.#request('DELETE', `/api/files/${id}`);
+  }
+
   async #post(path: string, body?: unknown): Promise<unknown> {
     return this.#request('POST', path, body);
   }
 
   async #request(method: string, path: string, body?: unknown): Promise<unknown> {
-    const response = await this.#fetch(`${this.#baseUrl}${path}`, {
+    const response = await this.#send(path, {
       method,
       ...(body === undefined
         ? {}
         : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     });
+    return response.status === 204 ? undefined : response.json();
+  }
+
+  async #send(path: string, init: RequestInit): Promise<Response> {
+    const response = await this.#fetch(`${this.#baseUrl}${path}`, init);
     if (!response.ok) {
       // A proxy in front of the server may answer with something other than JSON.
       const { error } = (await response.json().catch(() => ({}))) as { error?: string };
       throw new ApiError(response.status, error ?? 'unknown_error');
     }
-    return response.status === 204 ? undefined : response.json();
+    return response;
   }
 }
 

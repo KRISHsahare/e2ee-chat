@@ -29,8 +29,11 @@
 - **Contacts:** requests to accept or decline, blocking that the server enforces, and profiles that it never sees
 - **Groups** of up to 20, encrypted for each member separately, with signed changes and no shared key
 - **Replies, reactions, editing, deleting, forwarding and pinning**
+- **Encrypted files:** photos, videos, sound and documents up to 25 MB. Photos lose their hidden place before sending
+- **Voice messages** with pause, a picture of the sound, and three speeds
+- **Messages that disappear** after a time you choose for each chat
 - **Order in your chats:** search on your device, archive, mute, and notifications while the page is open
-- **Delivery and read states**, typing signals you can turn off, reconnection, and sending again without duplicates
+- **Delivery and read states**, typing signals you can turn off, being online if you want to share it, reconnection, and sending again without duplicates
 - **No passwords:** you log in by signing a challenge with a key that stays in your browser
 - **Control over your copy:** send a failed message again, or delete a chat from your browser
 - **Light and dark themes**, for phones, tablets and desktops, usable with the keyboard alone
@@ -194,6 +197,8 @@ The details are in [PROTOCOL.md](docs/PROTOCOL.md), including every
 - **History is only encrypted on the device if you set a passphrase.** While the app is unlocked, whoever controls the browser can
   read it. Private keys are not covered by the passphrase.
 - **A server that holds back every message looks like a friend who is offline.** The app only notices gaps.
+- **Messages that disappear can be copied first.** No app can prevent that, or screenshots.
+- **Files show their rough size** and who fetches them to the server.
 - **It is not post-quantum secure.**
 - **One device per user**, with no way to move an account.
 
@@ -240,9 +245,11 @@ All are optional environment variables:
 | `HOST`            | `127.0.0.1`                                               | The address it listens on                                      |
 | `ALLOWED_ORIGINS` | `http://localhost:5173`, `http://localhost:<SERVER_PORT>` | Separated by commas, all HTTP or all HTTPS                     |
 | `TRUSTED_PROXIES` | None                                                      | Addresses of your own proxies, so that limits work behind them |
-| `MESSAGE_DAYS`    | `30`                                                      | When waiting messages are deleted, from 1 to 30                |
+| `MESSAGE_DAYS`    | `30`                                                      | When waiting messages and files are deleted, from 1 to 30      |
 | `DATABASE_PATH`   | `apps/server/data/chat.db`                                |                                                                |
 | `MAX_DATABASE_MB` | `1024`                                                    | Above it, new messages and accounts are refused                |
+| `FILES_PATH`      | `files`, beside the database                              | The folder for encrypted files                                 |
+| `MAX_FILES_MB`    | `4096`                                                    | Above it, uploads are refused                                  |
 | `METRICS_PORT`    | Off                                                       | Numbers for Prometheus, only for the same computer             |
 
 `npm run dev` takes its allowed origins from `apps/server/dev.env`. The server API is described in [API.md](docs/API.md).

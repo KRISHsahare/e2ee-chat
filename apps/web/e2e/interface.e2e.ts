@@ -130,7 +130,7 @@ test('details: undo the verification and delete the chat', async ({ browser }) =
   await quinn.getByRole('button', { name: 'Mark as verified' }).click();
   await expect(quinn.getByText('Encrypted for rosa only')).toBeVisible();
   await quinn.getByRole('button', { name: 'Undo verification' }).click();
-  await expect(quinn.getByText('you have not checked that the keys are rosa’s')).toBeVisible();
+  await expect(quinn.getByText('keys not compared yet')).toBeVisible();
 
   await quinn.getByLabel('Message to rosa').fill('An unsent draft');
   await quinn.getByRole('button', { name: 'Delete chat' }).click();

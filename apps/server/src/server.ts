@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
 import { type Config, DEFAULT_CONFIG } from './config.ts';
+import { FileStore } from './file-store.ts';
 import { createHttpApi } from './http-api.ts';
 import { type Log, consoleLog } from './log.ts';
 import { Metrics } from './metrics.ts';
@@ -28,6 +29,8 @@ export interface ChatServerOptions {
   db: DatabaseSync;
   config?: Partial<Config>;
   log?: Log;
+  /** Folder for encrypted files. Without it, the server does not accept any. */
+  filesPath?: string;
   /** Folder with the built web page, if this server should host it. */
   webRoot?: string;
 }
@@ -37,6 +40,7 @@ export function createChatServer({
   db,
   config,
   log: writeLog = consoleLog,
+  filesPath,
   webRoot,
 }: ChatServerOptions): ChatServer {
   const fullConfig = { ...DEFAULT_CONFIG, ...config };
@@ -45,6 +49,7 @@ export function createChatServer({
   const log = metrics.countEvents(writeLog);
   const store = new Store(db, fullConfig);
   const directory = new UserDirectory(store, fullConfig.rateLimits.unknownName);
+  const files = filesPath === undefined ? undefined : new FileStore(filesPath, store, fullConfig);
   const relay = new Relay({ store, config: fullConfig, log, directory });
   const http = createServer(
     createHttpApi({
@@ -55,6 +60,7 @@ export function createChatServer({
       relay,
       directory,
       metrics,
+      files,
     }),
   );
   http.on('upgrade', (request, socket, head) => {
@@ -68,6 +74,9 @@ export function createChatServer({
       const deleted = store.deleteExpired(fullConfig.sessionIdleMs);
       ({ hasMore } = deleted);
       if (deleted.messages > 0) log('messages_expired', { count: deleted.messages });
+      const old = files?.deleteExpired();
+      if (old && old.files > 0) log('files_expired', { count: old.files });
+      hasMore ||= old?.hasMore ?? false;
     } catch (error) {
       log('cleanup_failed', { error: error instanceof Error ? error.name : '?' });
     }

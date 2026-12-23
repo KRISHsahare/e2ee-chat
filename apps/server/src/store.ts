@@ -101,10 +101,13 @@ export class Store {
       )
       .get() as { users: number; waiting: number; oldest: number | null };
     const age = row.oldest === null ? 0 : Math.max(0, Date.now() - row.oldest) / 1000;
+    const files = this.fileUsage();
     return {
       users: row.users,
       waiting_messages: row.waiting,
       oldest_message_seconds: age,
+      files: files.count,
+      files_bytes: files.bytes,
     };
   }
 
@@ -172,15 +175,18 @@ export class Store {
 
   /**
    * Deletes a user with everything the server has about them, including what they sent that is
-   * still waiting. Only the name stays, so that nobody else can register it.
+   * still waiting. Only the name stays, so that nobody else can register it. Returns the IDs of their
+   * files, whose contents the caller has to delete.
    */
-  deleteUser({ id, username }: User): void {
-    transaction(this.#db, () => {
+  deleteUser({ id, username }: User): string[] {
+    return transaction(this.#db, () => {
+      const files = this.#db.prepare('SELECT id FROM files WHERE owner_id = ?').all(id);
       for (const sql of [
         'DELETE FROM messages WHERE sender_id = ?1 OR recipient_id = ?1',
         'DELETE FROM sessions WHERE user_id = ?1',
         'DELETE FROM login_challenges WHERE user_id = ?1',
         'DELETE FROM one_time_prekeys WHERE user_id = ?1',
+        'DELETE FROM files WHERE owner_id = ?1',
         'DELETE FROM users WHERE id = ?1',
       ]) {
         this.#db.prepare(sql).run(id);
@@ -188,6 +194,7 @@ export class Store {
       this.#db
         .prepare('INSERT INTO retired_usernames (username) VALUES (?) ON CONFLICT DO NOTHING')
         .run(username);
+      return files.map((file) => file['id'] as string);
     });
   }
 
@@ -481,6 +488,54 @@ export class Store {
       .prepare('DELETE FROM messages WHERE id = ? AND recipient_id = ?')
       .run(id, recipientId);
     return changes === 1;
+  }
+
+  addFile(id: string, ownerId: number, size: number): void {
+    this.#db
+      .prepare('INSERT INTO files (id, owner_id, size, uploaded_at) VALUES (?, ?, ?, ?)')
+      .run(id, ownerId, size, Date.now());
+  }
+
+  findFile(id: string): { ownerId: number; size: number; uploadedAt: number } | undefined {
+    return this.#db
+      .prepare(
+        'SELECT owner_id AS ownerId, size, uploaded_at AS uploadedAt FROM files WHERE id = ?',
+      )
+      .get(id) as { ownerId: number; size: number; uploadedAt: number } | undefined;
+  }
+
+  /** Uploaded again, so it is kept as long as if it were new. */
+  renewFile(id: string): void {
+    this.#db.prepare('UPDATE files SET uploaded_at = ? WHERE id = ?').run(Date.now(), id);
+  }
+
+  /** How much one user stores, or everyone together. */
+  fileUsage(ownerId?: number): { count: number; bytes: number } {
+    const sql = 'SELECT count(*) AS count, total(size) AS bytes FROM files';
+    const row =
+      ownerId === undefined
+        ? this.#db.prepare(sql).get()
+        : this.#db.prepare(`${sql} WHERE owner_id = ?`).get(ownerId);
+    return row as { count: number; bytes: number };
+  }
+
+  /** Forgets a file, and returns whether it was there. Only its owner can do this. */
+  deleteFile(id: string, ownerId: number): boolean {
+    const { changes } = this.#db
+      .prepare('DELETE FROM files WHERE id = ? AND owner_id = ?')
+      .run(id, ownerId);
+    return changes === 1;
+  }
+
+  /** Forgets some of the files from before a time. The caller has to delete the contents. */
+  deleteExpiredFiles(before: number): { ids: string[]; hasMore: boolean } {
+    const rows = this.#db
+      .prepare(
+        `DELETE FROM files WHERE id IN (
+           SELECT id FROM files WHERE uploaded_at <= ? ORDER BY uploaded_at LIMIT ?) RETURNING id`,
+      )
+      .all(before, CLEANUP_BATCH);
+    return { ids: rows.map(({ id }) => id as string), hasMore: rows.length === CLEANUP_BATCH };
   }
 }
 

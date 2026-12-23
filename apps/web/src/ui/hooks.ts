@@ -62,6 +62,10 @@ export function useIsTyping(client: ChatClient, peer: string): boolean {
   return useSyncExternalStore(client.subscribe, () => client.isTyping(peer));
 }
 
+export function useIsOnline(client: ChatClient, peer: string): boolean {
+  return useSyncExternalStore(client.subscribe, () => client.isOnline(peer));
+}
+
 const loadConversations = (client: ChatClient) => client.conversations();
 const loadPeople = (client: ChatClient) => client.people();
 const loadSettings = (client: ChatClient) => client.settings();
@@ -115,6 +119,12 @@ export function usePerson(client: ChatClient, chat: string): Person | undefined 
 
 export function useGroup(client: ChatClient, chat: string): GroupInfo | undefined {
   const load = useCallback((from: ChatClient) => from.group(chat), [chat]);
+  return useLoaded(client, load, chat);
+}
+
+/** How long messages stay, in seconds. Null if they are not deleted, undefined while loading. */
+export function useTimer(client: ChatClient, chat: string): number | null | undefined {
+  const load = useCallback((from: ChatClient) => from.timer(chat), [chat]);
   return useLoaded(client, load, chat);
 }
 

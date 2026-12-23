@@ -1,8 +1,11 @@
 import { type KeyboardEvent, type SubmitEvent, useEffect, useRef, useState } from 'react';
-import type { ChatClient } from '../client/chat-client.ts';
+import type { ChatClient, NewFile } from '../client/chat-client.ts';
 import { SendError } from '../client/errors.ts';
 import type { ChatMessage } from '../client/key-store.ts';
+import { VoiceRecorder } from '../media/recorder.ts';
 import { Icon } from './Icon.tsx';
+import { Recorder } from './Recorder.tsx';
+import { MAX_FILES, SendFiles } from './SendFiles.tsx';
 import { excerpt } from './texts.ts';
 
 /** Unsent text for each conversation, while the page is open. */
@@ -44,7 +47,10 @@ export function Composer({
 }: ComposerProps) {
   const [text, setText] = useState(editing?.text ?? drafts.get(peer) ?? '');
   const [error, setError] = useState<string | null>(null);
+  const [files, setFiles] = useState<File[]>();
+  const [isRecording, setIsRecording] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
 
   // On touch screens this would open the keyboard over the conversation.
   useEffect(() => {
@@ -59,6 +65,32 @@ export function Composer({
     if (!editing) drafts.set(peer, value);
     setText(value);
     setError(null);
+  };
+
+  const choose = (chosen: FileList | null) => {
+    if (!chosen || chosen.length === 0) return;
+    if (chosen.length > MAX_FILES) {
+      setError(`Choose at most ${String(MAX_FILES)} files at a time.`);
+      return;
+    }
+    setError(null);
+    setFiles([...chosen]);
+  };
+
+  /** The text belongs to the first one. */
+  const sendFiles = async (ready: NewFile[], caption: string) => {
+    if (caption === '' || caption === text) update('');
+    try {
+      for (const [index, file] of ready.entries()) {
+        const options = index === 0 && replyTo?.id ? { replyTo: replyTo.id } : {};
+        await client.sendFile(peer, file, index === 0 ? caption : '', options);
+      }
+      onCancel();
+      onSent();
+    } catch (reason) {
+      if (caption !== '') update(caption);
+      setError(explain(reason));
+    }
   };
 
   const send = async () => {
@@ -76,11 +108,7 @@ export function Composer({
       onSent();
     } catch (reason) {
       update(text);
-      setError(
-        reason instanceof SendError
-          ? `${reason.message}.`
-          : 'The message could not be saved in this browser. Free some space and try again.',
-      );
+      setError(explain(reason));
     }
   };
 
@@ -103,51 +131,130 @@ export function Composer({
     }
   };
 
+  if (isRecording) {
+    const close = () => {
+      setIsRecording(false);
+    };
+    return (
+      <div className="composer">
+        <Recorder
+          onCancel={close}
+          onSend={(file) => {
+            close();
+            void sendFiles([file], '');
+          }}
+        />
+      </div>
+    );
+  }
+
+  const canRecord = !editing && text === '' && VoiceRecorder.isSupported();
   return (
-    <form className="composer" onSubmit={submit}>
-      {(replyTo ?? editing) && (
-        <div className="composer-context">
-          <p>
-            <strong>{replyTo ? `Reply to ${replyTo.author}` : 'Edit your message'}</strong>
-            <span className="quote-text">{excerpt(replyTo ?? editing ?? { text: '' })}</span>
-          </p>
-          <button type="button" className="icon-button" onClick={onCancel}>
-            <Icon name="close" />
-            <span className="visually-hidden">Cancel</span>
+    <>
+      <form className={editing ? 'composer is-editing' : 'composer'} onSubmit={submit}>
+        {(replyTo ?? editing) && (
+          <div className="composer-context">
+            <p>
+              <strong>{replyTo ? `Reply to ${replyTo.author}` : 'Edit your message'}</strong>
+              <span className="quote-text">{excerpt(replyTo ?? editing ?? { text: '' })}</span>
+            </p>
+            <button type="button" className="icon-button" onClick={onCancel}>
+              <Icon name="close" />
+              <span className="visually-hidden">Cancel</span>
+            </button>
+          </div>
+        )}
+        <label htmlFor="message" className="visually-hidden">
+          {editing ? 'Edit your message' : `Message to ${name}`}
+        </label>
+        {!editing && (
+          <>
+            <button
+              type="button"
+              className="icon-button"
+              title="Attach files"
+              onClick={() => picker.current?.click()}
+            >
+              <Icon name="attach" />
+              <span className="visually-hidden">Attach files</span>
+            </button>
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              hidden
+              aria-label="Files to send"
+              onChange={({ target }) => {
+                choose(target.files);
+                target.value = ''; // So that the same file can be chosen again.
+              }}
+            />
+          </>
+        )}
+        <textarea
+          ref={input}
+          id="message"
+          rows={1}
+          value={text}
+          onChange={(event) => {
+            update(event.target.value);
+            // Not worth a word if it fails: it only tells that we are writing.
+            if (!editing && event.target.value !== '') {
+              void client.startedTyping(peer).catch(() => undefined);
+            }
+          }}
+          onKeyDown={onKeyDown}
+          onPaste={(event) => {
+            if (editing || event.clipboardData.files.length === 0) return;
+            event.preventDefault();
+            choose(event.clipboardData.files);
+          }}
+          placeholder="Write a message"
+          dir="auto"
+          aria-describedby="composer-hint composer-error"
+        />
+        {canRecord ? (
+          <button
+            key="record"
+            type="button"
+            className="button send"
+            title="Record a voice message"
+            onClick={() => {
+              setIsRecording(true);
+            }}
+          >
+            <Icon name="mic" />
+            <span className="visually-hidden">Record a voice message</span>
           </button>
-        </div>
+        ) : (
+          <button key="send" type="submit" className="button send">
+            <Icon name={editing ? 'check' : 'send'} />
+            <span className="visually-hidden">{editing ? 'Save' : 'Send'}</span>
+          </button>
+        )}
+        <p id="composer-hint" className="hint">
+          {editing ? 'Enter saves. Escape cancels.' : 'Enter sends.'} Shift and Enter starts a new
+          line.
+        </p>
+        <p id="composer-error" className="error" role="alert">
+          {error}
+        </p>
+      </form>
+      {files && (
+        <SendFiles
+          files={files}
+          text={text}
+          onSend={(ready, caption) => void sendFiles(ready, caption)}
+          onClose={() => {
+            setFiles(undefined);
+          }}
+        />
       )}
-      <label htmlFor="message" className="visually-hidden">
-        {editing ? 'Edit your message' : `Message to ${name}`}
-      </label>
-      <textarea
-        ref={input}
-        id="message"
-        rows={1}
-        value={text}
-        onChange={(event) => {
-          update(event.target.value);
-          // Not worth a word if it fails: it only tells that we are writing.
-          if (!editing && event.target.value !== '') {
-            void client.startedTyping(peer).catch(() => undefined);
-          }
-        }}
-        onKeyDown={onKeyDown}
-        placeholder="Write a message"
-        dir="auto"
-        aria-describedby="composer-hint composer-error"
-      />
-      <button type="submit" className="button send">
-        <Icon name={editing ? 'check' : 'send'} />
-        <span className="visually-hidden">{editing ? 'Save' : 'Send'}</span>
-      </button>
-      <p id="composer-hint" className="hint">
-        {editing ? 'Enter saves. Escape cancels.' : 'Enter sends.'} Shift and Enter starts a new
-        line.
-      </p>
-      <p id="composer-error" className="error" role="alert">
-        {error}
-      </p>
-    </form>
+    </>
   );
 }
+
+const explain = (reason: unknown) =>
+  reason instanceof SendError
+    ? `${reason.message}.`
+    : 'The message could not be saved in this browser. Free some space and try again.';

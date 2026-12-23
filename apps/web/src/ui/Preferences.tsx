@@ -72,9 +72,15 @@ export function PrivacySettings(props: SectionProps) {
   return (
     <section>
       <h3>Privacy</h3>
+      <Toggle {...props} name="showsPreviews" label="Show the newest message in the list of chats">
+        Turn it off if others can see your screen.
+      </Toggle>
       <Toggle {...props} name="sendsRead" label="Tell contacts and groups what I have read" />
       <Toggle {...props} name="sendsTyping" label="Show contacts when I am writing">
         This goes through the server without a text, so the server also learns that you are writing.
+      </Toggle>
+      <Toggle {...props} name="showsOnline" label="Share with contacts when I am online">
+        You only see who is online if you share it too. The server learns whose chat you have open.
       </Toggle>
       <p className="hint">
         That a message arrived in your browser is always confirmed, or it could get lost.
@@ -116,8 +122,12 @@ export function NotificationSettings(props: SectionProps) {
           </span>
         </label>
       )}
+      <Toggle {...props} name="showsName" label="Show who wrote">
+        Without this, a notification only says that there is something new.
+      </Toggle>
       <Toggle {...props} name="showsText" label="Show the text of messages">
-        Anyone who sees your screen can read it, and your system may keep it.
+        Anyone who sees your screen can read it, and your system may keep it. Never shown for
+        messages that disappear, or without the name.
       </Toggle>
     </section>
   );

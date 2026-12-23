@@ -6,9 +6,10 @@ import {
   type ShownMessage,
   isIncoming,
 } from '../client/key-store.ts';
+import { Attachment, type OpenFile } from './Attachment.tsx';
 import { Icon, type IconName } from './Icon.tsx';
 import { formatMoment, formatTime } from './format.ts';
-import { countOf, excerpt } from './texts.ts';
+import { countOf, describeTime, excerpt } from './texts.ts';
 
 const STATUS: Partial<Record<MessageStatus, { text: string; icon: IconName }>> = {
   sending: { text: 'Sending', icon: 'clock' },
@@ -32,6 +33,10 @@ interface MessageProps {
   onReply?: ((seq: number) => void) | undefined;
   onReact?: ((seq: number, emoji: string | null) => void) | undefined;
   onMore?: ((seq: number) => void) | undefined;
+  /** Fetches and decrypts the file of a message. */
+  onOpenFile?: OpenFile | undefined;
+  /** For people who are not contacts. */
+  hidesPreviews?: boolean;
   /** Scrolls to another message. */
   onShow?: ((seq: number) => void) | undefined;
 }
@@ -47,9 +52,11 @@ export const Message = memo(
     onReply,
     onReact,
     onMore,
+    onOpenFile,
+    hidesPreviews = false,
     onShow,
   }: MessageProps) {
-    const { seq, peer, status, text, sentAt, problem, from, quote, deliveries } = message;
+    const { seq, peer, status, text, sentAt, problem, from, quote, deliveries, file } = message;
     const isTheirs = isIncoming(message);
     const author = isTheirs ? (from ?? peer) : 'You';
     const isBlocked = status === 'unreadable' && problem === 'identity_changed';
@@ -90,9 +97,21 @@ export const Message = memo(
                 <em>This message was deleted.</em>
               </p>
             ) : (
+              file &&
+              onOpenFile && (
+                <Attachment
+                  seq={seq}
+                  file={file}
+                  author={author}
+                  hidesPreview={hidesPreviews && isTheirs}
+                  onOpen={onOpenFile}
+                />
+              )
+            )}
+            {isPlain && (text !== '' || !file) && (
               <p
                 className="message-text"
-                data-time={`${message.isLate ? 'Arrived late ' : ''}${message.version === undefined ? '' : 'Edited '}${formatTime(sentAt)}`}
+                data-time={`${message.expiresIn === undefined ? '' : '\u2003 '}${message.isLate ? 'Arrived late ' : ''}${message.version === undefined ? '' : 'Edited '}${formatTime(sentAt)}`}
                 data-status={shown?.text}
               >
                 {text}
@@ -105,6 +124,12 @@ export const Message = memo(
                 </span>
               )}
               {isPlain && message.version !== undefined && <span>Edited</span>}
+              {message.expiresIn !== undefined && (
+                <span className="message-status" title={describeExpiry(message)}>
+                  <Icon name="timer" />
+                  <span className="visually-hidden">{describeExpiry(message)}</span>
+                </span>
+              )}
               <time dateTime={new Date(sentAt).toISOString()} title={formatMoment(sentAt)}>
                 {formatTime(sentAt)}
               </time>
@@ -177,6 +202,8 @@ export const Message = memo(
     before.onReply === after.onReply &&
     before.onReact === after.onReact &&
     before.onMore === after.onMore &&
+    before.hidesPreviews === after.hidesPreviews &&
+    before.message.disappearsAt === after.message.disappearsAt &&
     before.message.seq === after.message.seq &&
     before.message.status === after.message.status &&
     before.message.isUndelivered === after.message.isUndelivered &&
@@ -251,6 +278,12 @@ function Reactions({
   );
 }
 
+function describeExpiry(message: ShownMessage): string {
+  const { expiresIn = 0, disappearsAt } = message;
+  if (disappearsAt !== undefined) return `Disappears ${formatMoment(disappearsAt)}`;
+  return `Disappears ${describeTime(expiresIn)} after it is ${isIncoming(message) ? 'read' : 'sent'}`;
+}
+
 /** Only what is known: it may have arrived while the confirmation got lost. */
 const explainUndelivered = (peer: string | null) =>
   peer === null
@@ -267,6 +300,10 @@ function explain(problem: Problem, peer: string): string {
       return `${peer} does not have an account.`;
     case 'blocked':
       return `You cannot exchange messages with ${peer}.`;
+    case 'file_quota':
+      return 'Your files on the server take up all the space you have. They are deleted after some time, or when you delete them for everyone.';
+    case 'file_refused':
+      return 'The server does not take this file. It may be full.';
     case 'unreadable':
       return `A message arrived from ${peer}, but it could not be decrypted. Ask them to send it again.`;
   }

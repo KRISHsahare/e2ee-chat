@@ -3,7 +3,7 @@
  * so it must not wait for anything but the database.
  */
 import type { PublicIdentity } from '@e2ee-chat/crypto';
-import type { Content, GroupContext, MessageChange } from './content.ts';
+import type { Content, FileContent, GroupContext, MessageChange, TextContent } from './content.ts';
 import { equalBytes, toBase64 } from './encoding.ts';
 import { IdentityChangedError, SendError } from './errors.ts';
 import { type Change, type GroupView, type MemberKeys, isAdmin, viewGroup } from './groups.ts';
@@ -18,6 +18,7 @@ import {
   type Person,
   type Problem,
   type StoredGroup,
+  type Timer,
   type WriteTransaction,
   groupChat,
   groupIdOf,
@@ -63,13 +64,57 @@ export const isMuted = (conversation: Conversation | undefined) =>
   (conversation?.mutedUntil ?? 0) > Date.now();
 
 export async function putMessage(tx: WriteTransaction, message: ChatMessage): Promise<void> {
+  if (message.isDeleted) await tx.objectStore('files').delete(message.seq);
   await tx.objectStore('messages').put({ ...message, revision: (message.revision ?? 0) + 1 });
+}
+
+/** What makes a message, without what this device knows about it. */
+export const fieldsOf = (
+  message: Partial<Pick<ChatMessage, 'text' | 'replyTo' | 'isForwarded' | 'file' | 'expiresIn'>>,
+) => {
+  const { text = '', replyTo, isForwarded, file, expiresIn } = message;
+  return {
+    text,
+    ...(replyTo === undefined ? {} : { replyTo }),
+    ...(isForwarded ? { isForwarded } : {}),
+    ...(file ? { file } : {}),
+    ...(expiresIn === undefined ? {} : { expiresIn }),
+  };
+};
+
+/** What we send for one of our messages. */
+export function contentOf(message: ChatMessage): TextContent | FileContent {
+  const { file, ...fields } = fieldsOf(message);
+  return file ? { type: 'file', file, ...fields } : { type: 'text', ...fields };
+}
+
+/** From now on the time runs until the message is deleted here. Does nothing if it runs already. */
+export async function startTimer(tx: WriteTransaction, message: ChatMessage): Promise<ChatMessage> {
+  const { seq, expiresIn, disappearsAt } = message;
+  if (expiresIn === undefined || disappearsAt !== undefined) return message;
+  const at = Date.now() + expiresIn * 1000;
+  await tx.objectStore('disappearing').put({ seq, at });
+  return { ...message, disappearsAt: at };
+}
+
+/** Deletes one message with everything that belongs to it. */
+export async function deleteRow(tx: WriteTransaction, message: ChatMessage): Promise<void> {
+  const { seq, file, expiresIn } = message;
+  await tx.objectStore('messages').delete(seq);
+  if (expiresIn !== undefined) await tx.objectStore('disappearing').delete(seq);
+  if (!file) return;
+  await tx.objectStore('files').delete(seq);
+  const uploads = tx.objectStore('uploads');
+  if ((await uploads.getKey(seq)) === undefined) return;
+  // Nobody was told about the file, but a part of it may be on the server.
+  await uploads.delete(seq);
+  await tx.objectStore('removals').put({ token: file.token });
 }
 
 /** Removes a message, and the chat with its last one. Groups that we are in stay. */
 export async function removeMessage(tx: WriteTransaction, message: ChatMessage): Promise<void> {
   const messages = tx.objectStore('messages');
-  await messages.delete(message.seq);
+  await deleteRow(tx, message);
   const conversations = tx.objectStore('conversations');
   const conversation = await conversations.get(message.peer);
   if (conversation?.lastSeq !== message.seq) return;
@@ -141,6 +186,23 @@ export async function audienceOf(
   return { recipients, context: { in: { group: id, head: view.head } } };
 }
 
+/** Sets how long messages stay, and writes that into the chat. Returns false if it is outdated. */
+export async function applyTimer(
+  tx: WriteTransaction,
+  { chat, at, ...rest }: Timer,
+  isUnread: boolean,
+): Promise<boolean> {
+  const timers = tx.objectStore('timers');
+  const old = await timers.get(chat);
+  if (old && old.at >= at) return false;
+  await timers.put({ chat, at, ...rest });
+  const { expiresIn, by } = rest;
+  if ((old?.expiresIn ?? null) === expiresIn) return true;
+  const event = { kind: 'timer', by, expiresIn } as const;
+  await addEvent(tx, chat, `event:${crypto.randomUUID()}`, event, isUnread);
+  return true;
+}
+
 /** Records that we want to be in contact with someone, and tells them our name if they are new. */
 export async function reachOut(tx: WriteTransaction, username: string): Promise<void> {
   const people = tx.objectStore('people');
@@ -210,6 +272,7 @@ export function changeMessage(
       delete rest.replyTo;
       delete rest.isPinned;
       delete rest.isForwarded;
+      delete rest.file;
       return rest;
     }
     case 'reaction': {
@@ -321,8 +384,8 @@ function describe({ content: { action, by } }: Change): ChatEvent {
   }
 }
 
-/** Whether someone may pin messages in a group. */
-export const mayPin = (view: GroupView, user: string) => isAdmin(view, user);
+/** Whether someone may pin messages in a group, and decide how long they stay. */
+export const mayManage = (view: GroupView, user: string) => isAdmin(view, user);
 
 /** Accepts any identity the first time, and only the same one after that. */
 export function checkIdentity(

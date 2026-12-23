@@ -18,6 +18,17 @@ export class SendError extends Error {
   override name = 'SendError';
 }
 
+/** A file could not be fetched or opened. */
+export class FileError extends Error {
+  override name = 'FileError';
+  readonly reason: 'gone' | 'interrupted' | 'damaged';
+
+  constructor(reason: 'gone' | 'interrupted' | 'damaged', options?: ErrorOptions) {
+    super(`The file cannot be opened: ${reason}`, options);
+    this.reason = reason;
+  }
+}
+
 /** The connection closed before the server answered. */
 export class ConnectionLostError extends Error {
   override name = 'ConnectionLostError';

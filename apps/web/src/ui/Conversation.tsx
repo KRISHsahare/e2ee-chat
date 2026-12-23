@@ -17,12 +17,14 @@ import { KeyChangeWarning } from './KeyChangeWarning.tsx';
 import { Message } from './Message.tsx';
 import { MessageActions } from './MessageActions.tsx';
 import { formatDay, isSameDay } from './format.ts';
+import { TimerButton } from './Timer.tsx';
 import { countOf, describeEvent, excerpt } from './texts.ts';
 import {
   HOME_LINK,
   detailsLink,
   peerLink,
   useFocusIfLost,
+  useIsOnline,
   useIsTyping,
   useMessages,
   usePinned,
@@ -30,6 +32,8 @@ import {
 } from './hooks.ts';
 
 const PAGE_SIZE = 100;
+/** The client decides how often it really asks. */
+const ASK_ONLINE_MS = 10_000;
 /** Messages closer together than this belong to one group. */
 const GROUP_MS = 5 * 60_000;
 
@@ -65,6 +69,7 @@ export function Conversation({
   const messages = useMessages(client, peer, limit);
   const pinned = usePinned(client, peer);
   const isTyping = useIsTyping(client, peer);
+  const isOnline = useIsOnline(client, peer);
   const status = useStatus(client);
   /** The messages that are answered, edited, or have their actions open. */
   const [replyTo, setReplyTo] = useState<number>();
@@ -87,7 +92,22 @@ export function Conversation({
     };
   }, [client, peer, messages, isShown]);
 
+  useEffect(() => {
+    if (groupIdOf(peer) !== undefined) return;
+    const ask = () => {
+      // It only informs, so failing is not worth a word.
+      if (document.visibilityState === 'visible')
+        void client.askOnline(peer).catch(() => undefined);
+    };
+    ask();
+    const timer = setInterval(ask, ASK_ONLINE_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [client, peer]);
+
   const attempt = useAttempt();
+  const openFile = useCallback((seq: number) => client.openFile(seq), [client]);
   const scrollToNewest = () => scroller.current?.scrollTo({ top: 0 });
   const sendAgain = useCallback(
     (seq: number) => {
@@ -142,10 +162,15 @@ export function Conversation({
                 ? `${peer} is writing`
                 : group
                   ? describeGroup(group)
-                  : !isGroup && describeProtection(peer, contact)}
+                  : !isGroup && (isOnline ? 'Online. ' : '') + describeProtection(peer, contact)}
             </p>
           )}
         </div>
+        <TimerButton
+          client={client}
+          chat={peer}
+          canChange={canSend && (!isGroup || (group?.isAdmin ?? false))}
+        />
         {contact && (
           <button
             type="button"
@@ -252,6 +277,8 @@ export function Conversation({
                     onReply={canSend ? reply : undefined}
                     onReact={canSend ? react : undefined}
                     onMore={setSelected}
+                    onOpenFile={openFile}
+                    hidesPreviews={!isGroup && person?.relation !== 'accepted'}
                     onShow={goTo}
                   />
                 )}
@@ -402,9 +429,7 @@ const describeGroup = ({ members }: GroupInfo) =>
 /** Claims no more than the app has checked. */
 function describeProtection(peer: string, contact: ContactInfo | undefined): string {
   if (!contact) return 'Encrypted in your browser';
-  return contact.isVerified
-    ? `Encrypted for ${peer} only`
-    : `Encrypted, but you have not checked that the keys are ${peer}’s`;
+  return contact.isVerified ? `Encrypted for ${peer} only` : 'Encrypted, keys not compared yet';
 }
 
 function startsGroup(previous: ChatMessage | undefined, message: ChatMessage): boolean {

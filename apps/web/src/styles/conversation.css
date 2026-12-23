@@ -124,7 +124,7 @@
 
 .composer {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: end;
   gap: 0.375rem var(--space-2);
   inline-size: 100%;
@@ -133,8 +133,13 @@
   padding: var(--space-3) var(--gutter) var(--space-4);
 }
 
-.composer .hint,
-.composer .error {
+.composer.is-editing {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.composer > .hint,
+.composer > .error,
+.composer > .recorder {
   grid-column: 1 / -1;
 }
 

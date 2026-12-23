@@ -8,6 +8,7 @@ import { Icon } from './Icon.tsx';
 /** A slow function protects it, but only if it cannot be guessed. */
 const MIN_LENGTH = 12;
 const LOCK_CHOICES = [
+  [1, '1 minute'],
   [5, '5 minutes'],
   [15, '15 minutes'],
   [60, '1 hour'],

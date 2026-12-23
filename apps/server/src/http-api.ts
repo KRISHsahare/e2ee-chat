@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import { addressKey } from './address-key.ts';
 import { type Config, LIMITS } from './config.ts';
 import { isBusy } from './database.ts';
+import type { FileStore, UploadProblem } from './file-store.ts';
 import type { Log } from './log.ts';
 import type { Metrics } from './metrics.ts';
 import {
@@ -26,6 +27,8 @@ import type { UserDirectory } from './user-directory.ts';
 import {
   accountDeletionSchema,
   challengeRequestSchema,
+  fileIdSchema,
+  fileTokenSchema,
   loginSchema,
   prekeyUploadSchema,
   registrationSchema,
@@ -56,11 +59,13 @@ export interface HttpApiOptions {
   relay: Relay;
   directory: UserDirectory;
   metrics: Metrics;
+  /** Left out if this server stores no files. */
+  files: FileStore | undefined;
 }
 
 /** The HTTP API, documented in docs/API.md. */
 export function createHttpApi(options: HttpApiOptions): Express {
-  const { store, config, log, webRoot, relay, directory, metrics } = options;
+  const { store, config, log, webRoot, relay, directory, metrics, files } = options;
   const app = express();
   app.disable('x-powered-by');
   // Express then takes req.ip from X-Forwarded-For, but only as far as these addresses wrote it.
@@ -75,6 +80,8 @@ export function createHttpApi(options: HttpApiOptions): Express {
     prekeyUpload: new RateLimiter(config.rateLimits.prekeyUpload),
     sessions: new RateLimiter(config.rateLimits.sessions),
     block: new RateLimiter(config.rateLimits.block),
+    upload: new RateLimiter(config.rateLimits.upload),
+    download: new RateLimiter(config.rateLimits.download),
   };
   const limit = (name: keyof typeof limiters, key: string | number) => {
     if (!limiters[name].allow(String(key))) throw new ApiError(429, 'rate_limited');
@@ -237,9 +244,10 @@ export function createHttpApi(options: HttpApiOptions): Express {
       log('account_deletion_refused');
       throw new ApiError(403, 'not_confirmed');
     }
-    store.deleteUser(user);
+    const fileIds = store.deleteUser(user);
     relay.closeSession(user.id);
     log('account_deleted');
+    await files?.deleteContents(fileIds);
     res.clearCookie(sessionCookieName(config), sessionCookieOptions(config)).status(204).end();
   });
 
@@ -326,6 +334,57 @@ export function createHttpApi(options: HttpApiOptions): Express {
     res.status(204).end();
   });
 
+  if (files) {
+    // The sender's app chooses the ID, so that repeating a request never stores a file twice.
+    app.put('/api/files/:id', async (req, res) => {
+      const { userId } = requireSession(req);
+      limit('upload', userId);
+      const id = parse(fileIdSchema, req.params.id);
+      // The size has to be known before anything is written. Node.js accepts no more than that.
+      const length = req.headers['content-length'];
+      const size = Number(length);
+      if (length === undefined) throw new ApiError(411, 'length_required');
+      if (size > LIMITS.fileBytes) throw new ApiError(413, 'too_large');
+      if (size === 0) throw new ApiError(400, 'invalid_request');
+      const saved = await files.save(id, userId, size, req);
+      if (typeof saved === 'string') throw new ApiError(UPLOAD_STATUS[saved], saved);
+      log('file_stored', { bytes: size });
+      res.json(saved);
+    });
+
+    app.get('/api/files/:id', async (req, res) => {
+      const { userId } = requireSession(req);
+      limit('download', userId);
+      const id = parse(fileIdSchema, req.params.id);
+      // In a header, because addresses end up in the logs of proxies.
+      const token = parse(fileTokenSchema, req.headers['x-file-token']);
+      const size = files.find(id, Buffer.from(token));
+      // A wrong token looks the same as a file that does not exist.
+      if (size === undefined) throw new ApiError(404, 'unknown_file');
+      res.set({
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': String(size),
+        'Content-Disposition': 'attachment',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+      });
+      try {
+        await files.send(id, res);
+      } catch {
+        // The app went away, or the disk failed. The app notices that the end is missing.
+        log('download_interrupted');
+        res.destroy();
+      }
+    });
+
+    app.delete('/api/files/:id', async (req, res) => {
+      const { userId } = requireSession(req);
+      limit('download', userId);
+      const id = parse(fileIdSchema, req.params.id);
+      if (!(await files.delete(id, userId))) throw new ApiError(404, 'unknown_file');
+      res.status(204).end();
+    });
+  }
+
   if (webRoot) app.use(express.static(webRoot));
 
   app.use((_req, res) => {
@@ -346,6 +405,13 @@ export function createHttpApi(options: HttpApiOptions): Express {
 
   return app;
 }
+
+const UPLOAD_STATUS: Record<UploadProblem, number> = {
+  too_many_uploads: 429,
+  quota_exceeded: 409,
+  id_taken: 409,
+  server_full: 503,
+};
 
 function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   const result = schema.safeParse(input);

@@ -1,17 +1,24 @@
+import type { FileKind } from '../client/content.ts';
 import type {
   ChatEvent,
-  ChatMessage,
   ConversationSummary,
   Notice,
   SecurityEvent,
+  Settings,
 } from '../client/key-store.ts';
+import { APP_NAME } from './Brand.tsx';
 
 /** What happened in a chat, as a sentence. */
-export function describeEvent({ kind, by, ...rest }: ChatEvent, us: string): string {
+export function describeEvent(event: ChatEvent, us: string): string {
+  const { by } = event;
   const who = by === us ? 'You' : by;
-  const user = 'user' in rest ? rest.user : undefined;
+  const user = 'user' in event ? event.user : undefined;
   const whom = user === us ? 'you' : (user ?? '');
-  switch (kind) {
+  switch (event.kind) {
+    case 'timer':
+      return event.expiresIn === null
+        ? `${who} turned off disappearing messages`
+        : `${who} set new messages to disappear after ${describeTime(event.expiresIn)}`;
     case 'contact-request':
       return by === us ? 'You asked to be contacts' : `${by} asked to be your contact`;
     case 'contact-accepted':
@@ -40,7 +47,8 @@ export const chatName = ({ peer, group }: ConversationSummary) => group?.name ??
 
 /** One line about the newest message, for the list of chats. */
 export function preview({ lastMessage, person }: ConversationSummary, us: string): string {
-  const { status, text, problem, event, isDeleted, from } = lastMessage;
+  const { status, problem, event, isDeleted, from } = lastMessage;
+  const text = excerpt(lastMessage);
   if (person?.isBlocked) return 'Blocked';
   if (event) return describeEvent(event, us);
   if (status === 'unreadable') {
@@ -54,12 +62,19 @@ export function preview({ lastMessage, person }: ConversationSummary, us: string
 }
 
 /** The text is left out unless the user wants it, because others may see the screen. */
-export function describeNotice(notice: Notice, showsText: boolean) {
-  const { kind, from, groupName, text, event } = notice;
+export function describeNotice(
+  notice: Notice,
+  { showsText, showsName }: Pick<Settings, 'showsText' | 'showsName'>,
+) {
+  const { kind, from, groupName, event } = notice;
+  // About security the name is what matters, and it only appears inside the app.
+  if (!showsName && kind !== 'security') return { title: APP_NAME, text: 'Something new' };
+  const text = excerpt(notice);
   const title = groupName ?? from;
   switch (kind) {
     case 'message': {
-      if (showsText) return { title, text: groupName === undefined ? text : `${from}: ${text}` };
+      if (showsText && text !== '')
+        return { title, text: groupName === undefined ? text : `${from}: ${text}` };
       return { title, text: groupName === undefined ? 'Sent you a message' : `${from} wrote` };
     }
     case 'request':
@@ -67,7 +82,7 @@ export function describeNotice(notice: Notice, showsText: boolean) {
     case 'accepted':
       return { title, text: 'Accepted your request' };
     case 'group':
-      return { title, text: `${from} ${text}` };
+      return { title, text: `${from} ${notice.text}` };
     case 'security':
       return event ? describeSecurityEvent(event) : { title: 'Security', text };
   }
@@ -154,7 +169,45 @@ export function describeSecurityEvent({ kind, user = '', count = 1 }: SecurityEv
 export const excerpt = ({
   text,
   isDeleted,
-}: Pick<ChatMessage, 'text'> & { isDeleted?: boolean }) => (isDeleted ? 'Message deleted' : text);
+  file,
+}: {
+  text: string;
+  isDeleted?: boolean;
+  file?: { kind: FileKind };
+}) => {
+  if (isDeleted) return 'Message deleted';
+  if (!file) return text;
+  return text === '' ? KIND_NAMES[file.kind] : `${KIND_NAMES[file.kind]}: ${text}`;
+};
+
+export const KIND_NAMES: Record<FileKind, string> = {
+  image: 'Photo',
+  video: 'Video',
+  audio: 'Audio',
+  voice: 'Voice message',
+  document: 'File',
+};
+
+export const UNITS = [
+  ['week', 7 * 24 * 60 * 60],
+  ['day', 24 * 60 * 60],
+  ['hour', 60 * 60],
+  ['minute', 60],
+  ['second', 1],
+] as const;
+
+/** For example "1 day" or "90 minutes". Always exact. */
+export function describeTime(seconds: number): string {
+  const [name, length] = UNITS.find(([, size]) => seconds % size === 0) ?? ['second', 1];
+  return countOf(seconds / length, name);
+}
+
+export function describeSize(bytes: number): string {
+  if (bytes < 1000) return `${String(bytes)} bytes`;
+  const isLarge = bytes >= 999_500;
+  const value = bytes / (isLarge ? 1_000_000 : 1000);
+  return `${value.toFixed(isLarge && value < 10 ? 1 : 0)} ${isLarge ? 'MB' : 'KB'}`;
+}
 
 export const countOf = (count: number, one: string) =>
   `${String(count)} ${count === 1 ? one : `${one}s`}`;

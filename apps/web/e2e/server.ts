@@ -13,10 +13,13 @@ const port = Number(process.env['SERVER_PORT']);
 const databasePath = process.env['DATABASE_PATH'];
 if (!databasePath) throw new Error('DATABASE_PATH is not set');
 rmSync(databasePath, { force: true });
+const filesPath = `${databasePath}-files`;
+rmSync(filesPath, { recursive: true, force: true });
 const limit = { max: 1000, windowMs: 60_000 };
 
 createChatServer({
   db: openDatabase(databasePath),
+  filesPath,
   config: {
     // The second one is used by the key swap demo.
     allowedOrigins: [`http://localhost:${String(port)}`, 'http://localhost:5173'],

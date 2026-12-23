@@ -5,9 +5,9 @@
 import type { Bytes, PublicIdentity } from '@e2ee-chat/crypto';
 import { type IDBPDatabase, deleteDB, openDB } from 'idb';
 import { BACKUP_STORES, type Backup, collectBackup, restoreBackup } from './backup.ts';
-import type { Content, MessageChange } from './content.ts';
+import type { FileReference, MessageChange } from './content.ts';
 import { toHex } from './encoding.ts';
-import { SendError, TakenOverError } from './errors.ts';
+import { IdentityChangedError, SendError, TakenOverError } from './errors.ts';
 import { type Change, type GroupView, outranks, viewGroup } from './groups.ts';
 import {
   type Context,
@@ -20,10 +20,15 @@ import {
   addEvent,
   addMessage,
   allOf,
+  applyTimer,
   audienceOf,
   authorOf,
   changeMessage,
   checkIdentity,
+  contentOf,
+  deleteRow,
+  fieldsOf,
+  mayManage,
   mergeGroup,
   personOf,
   putMessage,
@@ -33,6 +38,7 @@ import {
   removeMessage,
   setDelivery,
   slowest,
+  startTimer,
 } from './records.ts';
 import { endSessions, forgetOldKeys, missingIn, saveSession } from './lifecycle.ts';
 import {
@@ -334,6 +340,7 @@ export class KeyStore {
       for (const entry of await tx.objectStore('outbox').getAll()) {
         if (entry.peer === username) await failEntry(tx, entry, 'identity_changed');
       }
+      await failUploads(tx, username, 'identity_changed');
     }
     await tx.done;
     return isNew;
@@ -468,34 +475,180 @@ export class KeyStore {
   async #addOurs(
     tx: WriteTransaction,
     chat: string,
-    { text, replyTo, isForwarded }: NewMessage,
+    { data, ...message }: NewMessage,
   ): Promise<ChatMessage> {
     const { us } = this.#context;
     const { recipients, context } = await audienceOf(tx, us, chat);
-    const fields = {
-      text,
-      ...(replyTo === undefined ? {} : { replyTo }),
-      ...(isForwarded ? { isForwarded } : {}),
+    const expiresIn = (await tx.objectStore('timers').get(chat))?.expiresIn ?? undefined;
+    const row = {
+      ...fieldsOf(expiresIn === undefined ? message : { ...message, expiresIn }),
+      peer: chat,
+      sentAt: Date.now(),
+      problem: null,
     };
-    const row = { ...fields, peer: chat, sentAt: Date.now(), problem: null };
-    if (!context.in) {
-      const saved = await addMessage(tx, { ...row, id: null, status: 'sending' }, false);
-      await queue(tx, chat, { type: 'text', ...fields }, { messageSeq: saved.seq });
-      await this.#reachOut(tx, chat);
-      return saved;
-    }
+    const status = context.in && recipients.length === 0 ? 'sent' : 'sending';
     const id = toHex(crypto.getRandomValues(new Uint8Array(16)));
-    const deliveries = Object.fromEntries(recipients.map(({ peer }) => [peer, 'sending' as const]));
-    const saved = await addMessage(
-      tx,
-      { ...row, id: `${us}:${id}`, from: us, deliveries, status: slowest(deliveries) },
-      false,
-    );
-    for (const { peer, ...options } of recipients) {
-      const content: Content = { type: 'text', ...fields, id, ...context };
-      await queue(tx, peer, content, { messageSeq: saved.seq, ...options });
-    }
+    const inGroup = context.in ? { id: `${us}:${id}`, from: us, deliveries: {} } : { id: null };
+    const saved = await addMessage(tx, { ...row, ...inGroup, status }, false);
+    if (!context.in) await this.#reachOut(tx, chat);
+    if (data) await tx.objectStore('files').put({ seq: saved.seq, data });
+    if (!data || status === 'sent') return this.#queueMessage(tx, saved);
+    // Others hear about it once the server has the file.
+    await tx.objectStore('uploads').put({ seq: saved.seq });
     return saved;
+  }
+
+  /** Puts a message in the outbox, for everyone who is in the chat now. */
+  async #queueMessage(tx: WriteTransaction, message: ChatMessage): Promise<ChatMessage> {
+    const { recipients, context } = await audienceOf(tx, this.#context.us, message.peer);
+    const content = contentOf(message);
+    if (!context.in || message.id === null) {
+      await queue(tx, message.peer, content, { messageSeq: message.seq });
+      return message;
+    }
+    const id = message.id.slice(message.id.indexOf(':') + 1);
+    for (const { peer, ...options } of recipients) {
+      await queue(
+        tx,
+        peer,
+        { ...content, id, ...context },
+        { messageSeq: message.seq, ...options },
+      );
+    }
+    const deliveries = Object.fromEntries(recipients.map(({ peer }) => [peer, 'sending' as const]));
+    const queued = { ...message, deliveries, status: slowest(deliveries) };
+    const next = queued.status === 'sent' ? await startTimer(tx, queued) : queued;
+    await putMessage(tx, next);
+    return next;
+  }
+
+  /** Messages whose file still has to get to the server, oldest first. */
+  async uploads(): Promise<number[]> {
+    return this.#read('uploads').objectStore('uploads').getAllKeys();
+  }
+
+  /** The file of a message, and what the server stores of it, if that is on this device. */
+  async file(seq: number): Promise<{ file: FileReference; data: Bytes | undefined } | undefined> {
+    const tx = this.#read('messages', 'files');
+    const [message, stored] = await Promise.all([
+      tx.objectStore('messages').get(seq),
+      tx.objectStore('files').get(seq),
+    ]);
+    return message?.file && { file: message.file, data: stored?.data };
+  }
+
+  /** Keeps a file that was fetched, unless its message was deleted in the meantime. */
+  async saveFile(seq: number, data: Bytes): Promise<void> {
+    const tx = await this.#write();
+    if ((await tx.objectStore('messages').get(seq))?.file) {
+      await tx.objectStore('files').put({ seq, data });
+    }
+    await tx.done;
+  }
+
+  /**
+   * The server has the file of a message, or will not take it. Returns the chat, or undefined if the
+   * message was deleted in the meantime.
+   */
+  async finishUpload(seq: number, problem: Problem | null = null): Promise<string | undefined> {
+    const tx = await this.#write();
+    const isWaiting = (await tx.objectStore('uploads').getKey(seq)) !== undefined;
+    const message = await tx.objectStore('messages').get(seq);
+    if (isWaiting && message) {
+      await tx.objectStore('uploads').delete(seq);
+      const reason = problem ?? (await this.#whyNotTo(tx, message.peer));
+      if (reason) await failMessage(tx, message, reason);
+      else await this.#queueMessage(tx, message);
+    }
+    await tx.done;
+    return isWaiting ? message?.peer : undefined;
+  }
+
+  /** Something may have happened to the chat while a file was uploaded. */
+  async #whyNotTo(tx: WriteTransaction, chat: string): Promise<Problem | null> {
+    try {
+      await audienceOf(tx, this.#context.us, chat);
+      return null;
+    } catch (error) {
+      if (error instanceof IdentityChangedError) return 'identity_changed';
+      if (error instanceof SendError) return 'blocked';
+      throw error;
+    }
+  }
+
+  /** Tokens of files that the server should delete. */
+  async removals(): Promise<string[]> {
+    return this.#read('removals').objectStore('removals').getAllKeys();
+  }
+
+  async forgetRemoval(token: string): Promise<void> {
+    const tx = await this.#write();
+    await tx.objectStore('removals').delete(token);
+    await tx.done;
+  }
+
+  /** How long messages in a chat stay, in seconds, or null if they are not deleted. */
+  async timer(chat: string): Promise<number | null> {
+    return (await this.#read('timers').objectStore('timers').get(chat))?.expiresIn ?? null;
+  }
+
+  /** Decides that for everyone in the chat. */
+  async setTimer(chat: string, expiresIn: number | null): Promise<void> {
+    const { us } = this.#context;
+    const tx = await this.#write();
+    const { recipients, context } = await audienceOf(tx, us, chat);
+    const view = context.in && (await this.#viewIn(tx, context.in.group));
+    if (view && !mayManage(view, us)) {
+      throw new SendError('Only administrators can decide this in a group');
+    }
+    // Later than the last one, even if our clock is behind.
+    const at = Math.max(Date.now(), ((await tx.objectStore('timers').get(chat))?.at ?? 0) + 1);
+    await applyTimer(tx, { chat, expiresIn, at, by: us }, false);
+    for (const { peer, ...options } of recipients) {
+      await queue(tx, peer, { type: 'timer', expiresIn, at, ...context }, options);
+    }
+    if (!context.in) await this.#reachOut(tx, chat);
+    await tx.done;
+  }
+
+  /**
+   * Deletes the messages whose time is over. Returns the chats that changed, and when the next one
+   * is due.
+   */
+  async deleteExpired(): Promise<{ chats: Set<string>; next: number | undefined }> {
+    const chats = new Set<string>();
+    if (((await this.#nextExpiry()) ?? Infinity) <= Date.now()) {
+      const tx = await this.#write();
+      const isOver = IDBKeyRange.upperBound(Date.now());
+      const due = await tx.objectStore('disappearing').index('byTime').getAll(isOver);
+      const seqs = new Set(due.map(({ seq }) => seq));
+      for (const seq of seqs) {
+        const message = await tx.objectStore('messages').get(seq);
+        if (!message) {
+          await tx.objectStore('disappearing').delete(seq);
+          continue;
+        }
+        await this.#rememberDeleted(tx, message);
+        await removeMessage(tx, message);
+        chats.add(message.peer);
+      }
+      await this.#emptyOutbox(tx, seqs);
+      await tx.done;
+    }
+    return { chats, next: await this.#nextExpiry() };
+  }
+
+  async #nextExpiry(): Promise<number | undefined> {
+    const index = this.#read('disappearing').objectStore('disappearing').index('byTime');
+    return (await index.openKeyCursor())?.key;
+  }
+
+  /** Messages that were deleted must not be sent any more. */
+  async #emptyOutbox(tx: WriteTransaction, deleted: Set<number>): Promise<void> {
+    const outbox = tx.objectStore('outbox');
+    for (const { seq, messageSeq } of await outbox.getAll()) {
+      if (messageSeq !== null && deleted.has(messageSeq)) await outbox.delete(seq);
+    }
   }
 
   /**
@@ -509,7 +662,9 @@ export class KeyStore {
     const isLost = failed && failed.deliveries === undefined && isUndelivered(failed);
     const isFailed = failed?.peer === peer && (failed.status === 'failed' || isLost === true);
     if (isFailed) {
-      await this.#addOurs(tx, peer, failed);
+      const data = failed.file && (await tx.objectStore('files').get(seq))?.data;
+      if (failed.file && !data) throw new SendError('The file is not in this browser any more');
+      await this.#addOurs(tx, peer, { ...failed, ...(data ? { data } : {}) });
       await removeMessage(tx, failed);
     }
     await tx.done;
@@ -533,6 +688,10 @@ export class KeyStore {
     const changed = message && change && changeMessage(message, change, by);
     if (changed) {
       await putMessage(tx, changed);
+      if (changed.isDeleted && message.file) {
+        await tx.objectStore('uploads').delete(seq);
+        await tx.objectStore('removals').put({ token: message.file.token });
+      }
       for (const { peer, ...options } of recipients) {
         await queue(tx, peer, { ...change, ...context }, options);
       }
@@ -548,17 +707,15 @@ export class KeyStore {
     if (message?.peer === chat) {
       await this.#rememberDeleted(tx, message);
       await removeMessage(tx, message);
-      for (const entry of await tx.objectStore('outbox').getAll()) {
-        if (entry.messageSeq === seq) await tx.objectStore('outbox').delete(entry.seq);
-      }
+      await this.#emptyOutbox(tx, new Set([seq]));
     }
     await tx.done;
   }
 
-  /** So that a message is still recognised if the server repeats it. */
+  /** So that it is still recognised if the server repeats it, or if a change to it arrives. */
   async #rememberDeleted(tx: WriteTransaction, message: ChatMessage): Promise<void> {
     const { peer, id } = message;
-    if (id !== null && isIncoming(message)) {
+    if (id !== null) {
       await tx.objectStore('handledReceipts').put({ peer, id });
     }
   }
@@ -574,14 +731,10 @@ export class KeyStore {
     const deleted = new Set<number>();
     for (const message of await messages.index('byPeer').getAll(allOf(peer))) {
       await this.#rememberDeleted(tx, message);
-      await messages.delete(message.seq);
+      await deleteRow(tx, message);
       deleted.add(message.seq);
     }
-    for (const entry of await tx.objectStore('outbox').getAll()) {
-      if (entry.messageSeq !== null && deleted.has(entry.messageSeq)) {
-        await tx.objectStore('outbox').delete(entry.seq);
-      }
-    }
+    await this.#emptyOutbox(tx, deleted);
     await tx.objectStore('conversations').delete(peer);
     if (group !== undefined) {
       await tx.objectStore('groups').delete(group);
@@ -642,7 +795,8 @@ export class KeyStore {
     const message = await messageOf(tx, entry);
     if (message) {
       const until = Math.max(serverUntil, message.serverUntil ?? 0);
-      const kept = until > 0 ? { ...message, serverUntil: until } : message;
+      const started = await startTimer(tx, message);
+      const kept = until > 0 ? { ...started, serverUntil: until } : started;
       await setDelivery(tx, kept, entry.peer, 'sent');
     }
     await tx.done;
@@ -691,7 +845,10 @@ export class KeyStore {
   /** The newest messages of a chat, oldest first. */
   async messages(peer: string, limit: number): Promise<ShownMessage[]> {
     const tx = this.#read('messages');
-    const messages = await this.#newest(tx, peer, limit);
+    const now = Date.now();
+    const messages = (await this.#newest(tx, peer, limit)).filter(
+      ({ disappearsAt = Infinity }) => disappearsAt > now,
+    );
     return Promise.all(messages.map((message) => this.#withQuote(tx, message)));
   }
 
@@ -713,6 +870,7 @@ export class KeyStore {
           author: authorOf(answered, this.#context.us),
           text: answered.text,
           isDeleted: answered.isDeleted ?? false,
+          ...(answered.file ? { file: { kind: answered.file.kind } } : {}),
         }
       : null;
     return { ...message, quote };
@@ -754,10 +912,22 @@ export class KeyStore {
     if (hasUnread) {
       const { firstUnread, ...rest } = conversation;
       await conversations.put({ ...rest, unread: 0 });
-      await this.#queueRead(tx, peer, firstUnread ?? conversation.lastSeq);
+      const first = firstUnread ?? conversation.lastSeq;
+      await this.#queueRead(tx, peer, first);
+      await this.#startTimers(tx, peer, first);
     }
     await tx.done;
     return hasUnread;
+  }
+
+  /** Messages from others stay for their time from when they are read. */
+  async #startTimers(tx: WriteTransaction, chat: string, first: number): Promise<void> {
+    const index = tx.objectStore('messages').index('byPeer');
+    for (const message of await index.getAll(allOf(chat, first))) {
+      if (!isIncoming(message) || message.expiresIn === undefined) continue;
+      const started = await startTimer(tx, message);
+      if (started !== message) await putMessage(tx, started);
+    }
   }
 
   /** Accepting someone also tells them what we read before that. */
@@ -883,6 +1053,7 @@ export class KeyStore {
       for (const entry of await tx.objectStore('outbox').getAll()) {
         if (entry.peer === username) await failEntry(tx, entry, 'blocked');
       }
+      await failUploads(tx, username, 'blocked');
     }
     await tx.done;
   }
@@ -1010,6 +1181,9 @@ export interface NewMessage {
   /** The ID of the message it answers. */
   replyTo?: string;
   isForwarded?: true;
+  file?: FileReference;
+  /** The encrypted file, as the server gets it. */
+  data?: Bytes;
 }
 
 /** The server deleted it before the other device confirmed that it has it. */
@@ -1031,4 +1205,19 @@ async function failEntry(
   await tx.objectStore('outbox').delete(entry.seq);
   const message = await messageOf(tx, entry);
   if (message) await setDelivery(tx, message, entry.peer, 'failed', problem);
+}
+
+/** Gives up on a message whose file is not on the server yet. */
+const failMessage = (tx: WriteTransaction, message: ChatMessage, problem: Problem) =>
+  putMessage(tx, { ...message, status: 'failed', problem });
+
+/** Files that wait to be uploaded for one user were meant for the keys they had then. */
+async function failUploads(tx: WriteTransaction, peer: string, problem: Problem): Promise<void> {
+  const uploads = tx.objectStore('uploads');
+  for (const seq of await uploads.getAllKeys()) {
+    const message = await tx.objectStore('messages').get(seq);
+    if (message?.peer !== peer) continue;
+    await uploads.delete(seq);
+    await failMessage(tx, message, problem);
+  }
 }
