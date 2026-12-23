@@ -402,9 +402,9 @@ describe('reconnecting', () => {
     db.exec('DELETE FROM sessions');
     alice.sockets.at(-1)?.terminate();
     await vi.waitFor(() => {
-      expect(alice.client.status).not.toBe('online');
+      expect(db.prepare('SELECT count(*) AS n FROM sessions').get()).toEqual({ n: 1 });
+      expect(alice.client.status).toBe('online');
     });
-    await isOnline(alice);
   });
 
   it('stops when the server does not know the account', async () => {

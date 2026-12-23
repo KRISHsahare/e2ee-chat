@@ -1,0 +1,33 @@
+# Antivirus programs and company proxies may replace HTTPS certificates with their own. The secret
+# extra-ca, set in compose.yaml, lets npm trust those too. It does not become part of the image.
+
+FROM node:24-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY packages/crypto/package.json packages/crypto/
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+RUN --mount=type=secret,id=extra-ca,target=/run/extra-ca.pem \
+  NODE_EXTRA_CA_CERTS=/run/extra-ca.pem npm ci
+COPY . .
+RUN npm run build --workspaces
+
+FROM node:24-alpine
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY packages/crypto/package.json packages/crypto/
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+RUN --mount=type=secret,id=extra-ca,target=/run/extra-ca.pem \
+  NODE_EXTRA_CA_CERTS=/run/extra-ca.pem npm ci --omit=dev --workspace @e2ee-chat/server \
+  && npm cache clean --force
+COPY --from=build /app/apps/server/dist apps/server/dist
+COPY --from=build /app/apps/web/dist apps/web/dist
+RUN mkdir /data && chown node:node /data
+USER node
+ENV HOST=0.0.0.0 SERVER_PORT=3001 DATABASE_PATH=/data/chat.db
+VOLUME /data
+EXPOSE 3001
+HEALTHCHECK --interval=30s --start-period=10s --start-interval=1s \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:3001/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+CMD ["node", "apps/server/dist/index.js"]

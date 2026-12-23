@@ -1,61 +1,86 @@
 # E2EE Chat
 
-An educational end-to-end encrypted chat. **It has not been audited. Do not use it for real secrets.**
+**A web chat where the server passes on messages it cannot read, with a lab where you can attack the encryption yourself.**
+
+[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
+
+> [!WARNING]
+> **This is an educational project and has not been audited. Do not use it for real secrets.** It follows
+> Signal's published specifications in part, but it is not the Signal protocol. If you need secure messaging,
+> use an established, reviewed app such as Signal.
 
 ![A conversation between two people, with a delivery state beside each message](docs/images/chat-light.png)
-
-Messages are encrypted in your browser, and the server only passes them on. You can sign up, find
-people by username, and chat, also while the other person is offline.
-
-**Your account and messages exist only in your browser. Clearing its data deletes both, and there is no
-backup.**
 
 | Sign-up                                                                           | Dark theme                                                  | Phone                                                    |
 | --------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------- |
 | ![Sign-up page with a warning about losing browser data](docs/images/sign-up.png) | ![The same conversation in dark](docs/images/chat-dark.png) | ![A conversation on a phone](docs/images/phone-dark.png) |
 
-## Structure
+## Features
 
-- `packages/crypto`: pure crypto library, with no UI or network code
-- `apps/server`: Node.js server using Express, ws and SQLite
-- `apps/web`: React and Vite app
-  - `src/client`: the chat client, without UI
-  - `src/ui`: the screens
-  - `dev`: a page for trying two users, not part of the build
-  - `e2e`: browser tests and the screenshot script
-- `docs/THREAT_MODEL.md`: what the design protects and what it does not
-- `docs/PROTOCOL.md`: how a conversation starts, and how this differs from Signal
-- `docs/MESSAGE_FORMAT.md`: the encrypted message format
-- `docs/API.md`: the server's HTTP and WebSocket API
+- **End-to-end encryption** in the browser, using only the built-in Web Crypto API for cryptography
+- **A new key for every message**, with a Double Ratchet
+- **Safety numbers** with a QR code, and a warning that blocks sending when someone's keys change
+- **Offline delivery:** messages wait on the server, encrypted, until the other person is back
+- **Delivery states**, reconnection, and sending again without duplicates
+- **No passwords:** you log in by signing a challenge with a key that stays in your browser
+- **Light and dark themes**, for phones and desktops, usable with the keyboard alone
 
-## Getting started
+**Your account and messages exist only in your browser. Clearing its data deletes both, and there is no
+backup.**
 
-Requires Node.js 24 or newer.
+## Security Lab
+
+Attack the encryption yourself at `/lab.html`. The page uses the project's real crypto code with two sample
+users, and touches no accounts or conversations.
+
+![A simulated server reads a message by swapping keys, and the two safety numbers differ](docs/images/security-lab.png)
+
+- **What the server sees:** your text beside the stored record, with all visible metadata
+- **Tampering:** flip one bit, and decryption fails
+- **Replay:** deliver an old message again, and it is rejected
+- **Man in the middle:** swapped keys defeat plain Diffie-Hellman, but the safety numbers expose them
+- **Key ratchet:** watch the keys change with every message
+
+## Quick start
+
+With [Docker](https://docs.docker.com/get-started/get-docker/):
 
 ```sh
-npm install
-npm run dev
+docker compose up --build
 ```
 
-Open <http://localhost:5173>. The server runs at <http://127.0.0.1:3001/health>.
+Or with Node.js 24 or newer:
+
+```sh
+npm ci
+npm run build
+npm start
+```
+
+Then open <http://localhost:3001>, or <http://localhost:3001/lab.html> for the Security Lab.
+
+If your antivirus or company network replaces HTTPS certificates, set `NODE_EXTRA_CA_CERTS` to the file with its
+certificate, so that the Docker build can download packages. Set `BUILDX_BAKE_ENTITLEMENTS_FS=0` as well, to let Docker
+read that file.
+
+Both keep the server's database between restarts. `docker compose down --volumes` deletes the one in Docker.
 
 ### Chat with yourself in two windows
 
-1. Run `npm run dev`.
-2. Open <http://localhost:5173/dev/two-users.html> in Chrome, Edge or Firefox.
-3. Press both buttons. Each opens a window with its own address, `first.localhost` or
-   `second.localhost`. The browser keeps their keys, messages and logins apart.
-4. Sign up with a different username in each window.
-5. In one window, search for the other username and send a message.
+An account belongs to one browser, so two users need two separate addresses. The development server
+provides them:
+
+1. Run `npm ci` and then `npm run dev`.
+2. Open <http://localhost:5173/dev/two-users.html> and press both buttons. Each opens a window with its own
+   address, so the browser keeps their keys, messages and logins apart.
+3. Sign up with a different username in each window.
+4. In one window, search for the other username and send a message.
 
 To see messages wait and then arrive, close one window, write to that user, and open it again.
 
-Do not open the same address twice. An account works in one tab at a time, and the second tab asks
-before taking over.
-
 ### See what happens when the server swaps someone's keys
 
-1. Start a chat between two test users as above, for example `ann` and `ben`.
+1. Send a message between two test users as above, for example `ann` and `ben`.
 2. In ann's window, press "Check safety number". Ben's window shows the same one. Mark it as verified.
 3. With `npm run dev` still running, let the server cheat:
 
@@ -64,34 +89,149 @@ before taking over.
    ```
 
 Ann's window now warns that ben's keys have changed, and cannot send until she accepts them. The script
-replaces ben's keys for good, so his account cannot log in again. Use accounts you can throw away.
+replaces ben's keys for good, so that account cannot log in again. Use accounts you can throw away.
 
-### Run it like a real site
+## Architecture
 
-```sh
-npm run build
-npm start
+```mermaid
+flowchart LR
+  subgraph A["Alice's browser"]
+    AU["React UI"] --> AC["Chat client"]
+    AC --> AK["packages/crypto"]
+    AC --> AD[("IndexedDB<br/>private keys, history")]
+  end
+  subgraph S["Server"]
+    H["Express<br/>accounts, public keys"] --> DB[("SQLite<br/>public keys,<br/>waiting ciphertext")]
+    W["WebSocket relay"] --> DB
+  end
+  subgraph B["Bob's browser"]
+    BC["Chat client"] --> BK["packages/crypto"]
+    BC --> BD[("IndexedDB<br/>private keys, history")]
+    BU["React UI"] --> BC
+  end
+  AC -- "public keys" --> H
+  AC <-- "ciphertext" --> W
+  W <-- "ciphertext" --> BC
+  BC -- "public keys" --> H
 ```
 
-Then open <http://localhost:3001>. The server hosts the built page, with the full security policy. Accounts
-made at another address are not visible here.
+Plaintext and private keys stay inside the browsers. ESLint enforces the boundaries: the server cannot
+import the crypto package, the crypto package cannot use the network, storage or the page, and the Security Lab
+cannot reach real accounts.
 
-## Scripts
+- `packages/crypto`: the crypto library, without UI or network code
+- `apps/server`: Express, ws and SQLite
+- `apps/web`: React and Vite
+  - `src/client`: the chat client, without UI
+  - `src/ui`: the screens
+  - `src/lab`: the Security Lab
+  - `e2e`: browser tests and the screenshot script
 
-| Command                  | What it does                                                   |
-| ------------------------ | -------------------------------------------------------------- |
-| `npm run dev`            | Starts the server and web page together                        |
-| `npm start`              | Starts the server, which also hosts the built page             |
-| `npm test`               | Runs all tests except the browser tests                        |
-| `npm run test:e2e`       | Builds, then runs the browser tests in installed Chrome        |
-| `npm run screenshots`    | Builds, then takes the screenshots for this page               |
-| `npm run demo`           | Shows Alice sending Bob an encrypted message                   |
-| `npm run demo:server`    | Runs two clients through a real server and prints the database |
-| `npm run demo:swap-keys` | Lets the server swap a user's keys, to show the warning        |
-| `npm run lint`           | Runs ESLint and checks Prettier formatting                     |
-| `npm run format`         | Formats every file with Prettier                               |
-| `npm run build`          | Type-checks and then builds every workspace                    |
+## How a message travels
 
-The server reads the optional environment variables `SERVER_PORT`, `HOST`,
-`DATABASE_PATH` and `ALLOWED_ORIGINS` (comma-separated, by default `http://localhost:5173` and
-`http://localhost:<SERVER_PORT>`). `npm run dev` takes its allowed origins from `apps/server/dev.env`.
+```mermaid
+sequenceDiagram
+  participant A as Alice's browser
+  participant S as Server
+  participant B as Bob's browser
+  Note over B: Creates all keys
+  B->>S: Register with public keys and one-time prekeys
+  Note over B,S: Bob may go offline
+  Note over A: Alice writes her first message
+  A->>S: Ask for Bob's public keys
+  S-->>A: Key bundle, using up a one-time prekey
+  Note over A: Checks the signatures<br/>Derives a shared secret (X3DH)<br/>Encrypts with a new message key
+  A->>S: Handshake and ciphertext
+  S-->>A: Queued ("Sent")
+  Note over S: Stores it until Bob confirms
+  S->>B: Handshake and ciphertext
+  Note over B: Derives the same secret<br/>Decrypts, saves, deletes the key
+  B->>S: Acknowledge
+  Note over S: Deletes the message
+  B->>S: Encrypted receipt, with a new ratchet key
+  S->>A: Encrypted receipt ("Delivered")
+  Note over A,B: Later messages need no handshake
+```
+
+## How the cryptography works
+
+1. **Keys.** Each browser creates its own P-256 key pairs. The private keys are non-extractable, so the page can
+   use them but not read them. The server gets only public keys and signatures.
+2. **Agreeing on a secret.** The sender combines three or four Diffie-Hellman results, as in X3DH. This works
+   while the recipient is offline, because they uploaded signed public keys earlier.
+3. **A key per message.** A Double Ratchet derives a new key for every message and deletes it after use. Someone
+   who steals the current keys cannot decrypt earlier messages. After a message in each direction, they lose
+   access to later ones too.
+4. **Encryption.** AES-256-GCM hides the text, and makes any change to it, the header or either user's keys cause
+   decryption to fail.
+5. **Checking for a swapped key.** All of this is useless if the server hands out its own keys. Both users see the
+   same 60-digit safety number only if they have each other's real keys, so they compare it in person or on a
+   call.
+
+The details are in [PROTOCOL.md](docs/PROTOCOL.md), including every
+[difference from Signal](docs/PROTOCOL.md#differences-from-signals-x3dh), and in
+[MESSAGE_FORMAT.md](docs/MESSAGE_FORMAT.md).
+
+## Security limits
+
+- **It has not been audited.** The review of this code was done by its own authors.
+- **The server sees metadata:** who writes to whom, when, how often, and how long each message is.
+- **You have to trust the page.** The server delivers the JavaScript, so a hacked server could send code that leaks
+  messages.
+- **Swapped keys go unnoticed until you compare safety numbers.** The app can only detect later changes by itself.
+- **History is not encrypted on the device.** Whoever controls the browser can read it.
+- **It is not post-quantum secure**, and the signed prekey is never replaced.
+- **One device per user**, with no backup and no way to move an account.
+
+[THREAT_MODEL.md](docs/THREAT_MODEL.md) has the full list, including known weaknesses that are still open. To
+report a new one, see [SECURITY.md](SECURITY.md).
+
+## Tests
+
+```sh
+npm run lint
+npm run typecheck
+npm test
+npm run test:e2e
+```
+
+`npm test` runs the unit and integration tests, with the real client against the real server.
+`npm run test:e2e` builds everything and runs browser tests with Playwright. It needs Google Chrome.
+
+GitHub Actions runs all of these on every pull request, with a dependency audit and a search for secrets
+and databases in the whole git history.
+
+## Commands
+
+| Command                  | What it does                                                    |
+| ------------------------ | --------------------------------------------------------------- |
+| `npm run dev`            | Starts the server and web page. Restart it after server changes |
+| `npm run build`          | Type-checks and then builds every workspace                     |
+| `npm start`              | Starts the server, which also hosts the built page              |
+| `npm run format`         | Formats every file with Prettier                                |
+| `npm run check:secrets`  | Searches files and git history for secrets and databases        |
+| `npm run screenshots`    | Builds, then takes the screenshots for this page                |
+| `npm run demo`           | Shows Alice sending Bob an encrypted message, in the terminal   |
+| `npm run demo:server`    | Runs two clients through a real server and prints its database  |
+| `npm run demo:swap-keys` | Lets the server swap a user's keys, to show the warning         |
+
+The server reads the optional environment variables `SERVER_PORT`, `HOST`, `DATABASE_PATH` and
+`ALLOWED_ORIGINS` (comma-separated, by default `http://localhost:5173` and `http://localhost:<SERVER_PORT>`). The
+allowed origins must be all HTTP or all HTTPS. `npm run dev` takes its allowed origins from
+`apps/server/dev.env`. The server API is described in [API.md](docs/API.md).
+
+## Credits
+
+The protocol follows these specifications by Signal, with the differences listed in
+[PROTOCOL.md](docs/PROTOCOL.md):
+
+- [The X3DH Key Agreement Protocol](https://signal.org/docs/specifications/x3dh/) by Moxie Marlinspike and Trevor
+  Perrin
+- [The Double Ratchet Algorithm](https://signal.org/docs/specifications/doubleratchet/) by Trevor Perrin, Moxie Marlinspike and Rolfe Schmidt
+
+The safety number is modelled on [Signal's safety numbers](https://signal.org/blog/safety-number-updates/). This
+project is not affiliated with Signal or endorsed by it.
+
+## License
+
+[MIT](LICENSE)

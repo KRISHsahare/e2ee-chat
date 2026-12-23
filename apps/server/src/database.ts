@@ -55,7 +55,8 @@ export function openDatabase(path: string): DatabaseSync {
   if (path !== ':memory:') {
     mkdirSync(dirname(path), { recursive: true });
   }
-  const db = new DatabaseSync(path);
+  // Waits if another process is writing, such as the key swap demo. The default is to fail at once.
+  const db = new DatabaseSync(path, { timeout: 5000 });
   // By default SQLite leaves deleted rows readable in the file. These settings overwrite them
   // and avoid a write-ahead log, which would keep copies of deleted messages.
   db.exec('PRAGMA journal_mode = TRUNCATE; PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON;');

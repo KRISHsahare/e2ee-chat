@@ -1,0 +1,22 @@
+services:
+  chat:
+    build:
+      context: .
+      secrets: [extra-ca]
+    init: true
+    ports:
+      # Only reachable from this computer. Browsers allow encryption only on localhost or HTTPS.
+      - '127.0.0.1:3001:3001'
+    volumes:
+      - chat-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
+volumes:
+  chat-data:
+
+secrets:
+  extra-ca:
+    # Node.js uses the same variable. Without it, any file that contains no certificate will do.
+    file: ${NODE_EXTRA_CA_CERTS:-compose.yaml}

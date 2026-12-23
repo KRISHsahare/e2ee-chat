@@ -1,6 +1,6 @@
 {
   "name": "@e2ee-chat/web",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -13,7 +13,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@e2ee-chat/crypto": "0.1.0",
+    "@e2ee-chat/crypto": "1.0.0",
     "idb": "^8.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
