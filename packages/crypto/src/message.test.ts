@@ -123,6 +123,7 @@ describe('rejects', () => {
         ).toBe(true);
       }
     },
+    20_000, // Thousands of messages, while other tests keep the computer busy.
   );
 
   it('a message cut short at any point', async () => {

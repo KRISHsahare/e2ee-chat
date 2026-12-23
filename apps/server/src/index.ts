@@ -1,27 +1,49 @@
+import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_CONFIG } from './config.ts';
 import { openDatabase } from './database.ts';
+import { readEnvironment } from './environment.ts';
 import { createChatServer } from './server.ts';
 
-const port = Number(process.env['SERVER_PORT'] ?? 3001);
-const host = process.env['HOST'] ?? '127.0.0.1';
-const databasePath =
-  process.env['DATABASE_PATH'] ?? fileURLToPath(new URL('../data/chat.db', import.meta.url));
-const allowedOrigins = process.env['ALLOWED_ORIGINS']?.split(',').map((origin) => origin.trim()) ??
-  // The web page is either hosted by Vite during development, or by this server.
-  [...DEFAULT_CONFIG.allowedOrigins, `http://localhost:${String(port)}`];
+const fail = (error: unknown) => {
+  console.error('Server failed:', error instanceof Error ? error.message : error);
+  process.exit(1);
+};
+process.on('uncaughtException', fail);
 
-const { http } = createChatServer({
-  db: openDatabase(databasePath),
-  config: { allowedOrigins },
+const { port, host, metricsPort, config, ...paths } = readEnvironment(process.env);
+const databasePath =
+  paths.databasePath ?? fileURLToPath(new URL('../data/chat.db', import.meta.url));
+const db = openDatabase(databasePath);
+const server = createChatServer({
+  db,
+  config,
   webRoot: fileURLToPath(new URL('../../web/dist', import.meta.url)),
 });
-
-http.on('error', (error) => {
-  console.error('Server failed:', error.message);
-  process.exit(1);
-});
-http.listen(port, host, () => {
+server.http.listen(port, host, () => {
   // Not the host: sign-up works only at an allowed origin, and 0.0.0.0 is not an address to open.
   console.log(`Server listening on http://localhost:${String(port)}`);
 });
+
+// Not part of the public server, and only for programs on this computer or in this container.
+const metrics = createServer((request, response) => {
+  if (request.method !== 'GET' || request.url !== '/metrics') {
+    response.writeHead(404).end();
+    return;
+  }
+  response.setHeader('Content-Type', 'text/plain; version=0.0.4');
+  response.end(server.metrics());
+});
+if (metricsPort !== undefined) metrics.listen(metricsPort, '127.0.0.1');
+
+let isStopping = false;
+const stop = () => {
+  if (isStopping) process.exit(1); // Asked for twice, so it should not wait.
+  isStopping = true;
+  metrics.close();
+  void server.shutdown().then(() => {
+    db.close();
+    process.exit(0);
+  }, fail);
+};
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);

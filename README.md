@@ -217,22 +217,51 @@ and databases in the whole git history.
 
 ## Commands
 
-| Command                  | What it does                                                    |
-| ------------------------ | --------------------------------------------------------------- |
-| `npm run dev`            | Starts the server and web page. Restart it after server changes |
-| `npm run build`          | Type-checks and then builds every workspace                     |
-| `npm start`              | Starts the server, which also hosts the built page              |
-| `npm run format`         | Formats every file with Prettier                                |
-| `npm run check:secrets`  | Searches files and git history for secrets and databases        |
-| `npm run screenshots`    | Builds, then takes the screenshots for this page                |
-| `npm run demo`           | Shows Alice sending Bob an encrypted message, in the terminal   |
-| `npm run demo:server`    | Runs two clients through a real server and prints its database  |
-| `npm run demo:swap-keys` | Lets the server swap a user's keys, to show the warning         |
+| Command                                  | What it does                                                    |
+| ---------------------------------------- | --------------------------------------------------------------- |
+| `npm run dev`                            | Starts the server and web page. Restart it after server changes |
+| `npm run build`                          | Type-checks and then builds every workspace                     |
+| `npm start`                              | Starts the server, which also hosts the built page              |
+| `npm run format`                         | Formats every file with Prettier                                |
+| `npm run check:secrets`                  | Searches files and git history for secrets and databases        |
+| `npm run screenshots`                    | Builds, then takes the screenshots for this page                |
+| `npm run load-test -w @e2ee-chat/server` | Measures how many messages the server can pass on               |
+| `npm run demo`                           | Shows Alice sending Bob an encrypted message, in the terminal   |
+| `npm run demo:server`                    | Runs two clients through a real server and prints its database  |
+| `npm run demo:swap-keys`                 | Lets the server swap a user's keys, to show the warning         |
 
-The server reads the optional environment variables `SERVER_PORT`, `HOST`, `DATABASE_PATH` and
-`ALLOWED_ORIGINS` (comma-separated, by default `http://localhost:5173` and `http://localhost:<SERVER_PORT>`). The
-allowed origins must be all HTTP or all HTTPS. `npm run dev` takes its allowed origins from
-`apps/server/dev.env`. The server API is described in [API.md](docs/API.md).
+### Settings of the server
+
+All are optional environment variables:
+
+| Name              | Default                                                   | Meaning                                                        |
+| ----------------- | --------------------------------------------------------- | -------------------------------------------------------------- |
+| `SERVER_PORT`     | `3001`                                                    |                                                                |
+| `HOST`            | `127.0.0.1`                                               | The address it listens on                                      |
+| `ALLOWED_ORIGINS` | `http://localhost:5173`, `http://localhost:<SERVER_PORT>` | Separated by commas, all HTTP or all HTTPS                     |
+| `TRUSTED_PROXIES` | None                                                      | Addresses of your own proxies, so that limits work behind them |
+| `MESSAGE_DAYS`    | `30`                                                      | When waiting messages are deleted, from 1 to 30                |
+| `DATABASE_PATH`   | `apps/server/data/chat.db`                                |                                                                |
+| `MAX_DATABASE_MB` | `1024`                                                    | Above it, new messages and accounts are refused                |
+| `METRICS_PORT`    | Off                                                       | Numbers for Prometheus, only for the same computer             |
+
+`npm run dev` takes its allowed origins from `apps/server/dev.env`. The server API is described in [API.md](docs/API.md).
+
+### On a real server
+
+Browsers allow encryption only on `localhost` or with HTTPS. `compose.https.yaml` adds a proxy that gets a certificate by itself:
+
+```sh
+DOMAIN=chat.example docker compose -f compose.yaml -f compose.https.yaml up --build
+```
+
+**This has not been tried on a real domain yet.** Only the files were checked. The app is still an unaudited project for learning.
+
+### How much it can carry
+
+Measured with `npm run load-test -w @e2ee-chat/server -- 100 15` on an Intel i5-13420H with Windows and Node.js 24, with the clients on the same computer: 200 connections
+passed on 249 messages a second. Half arrived within 431 ms and 99 % within 543 ms. The server used 100 MB of memory, and nothing was left
+waiting. The disk is the limit, because each message is written safely before it is confirmed. A real network will give other numbers.
 
 ## Credits
 

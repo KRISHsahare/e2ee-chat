@@ -1,10 +1,10 @@
 # AEGIS master plan
 
-Status: **phases 0, 1, 3 and 6 are built, and phase 4 and the groups of phase 8 for the most part.** Everything else is a proposal, and each phase needs its own
-approval. Not built: phase 2 (server hardening), disappearing messages and padding from phase 4, phase 5 (files), phase 7 (multi-device), and the lab and release parts of phase 8.
+Status: **phases 0, 1, 2, 3 and 6 are built, and phase 4 and the groups of phase 8 for the most part.** Everything else is a proposal, and each phase needs its own
+approval. Not built: disappearing messages and padding from phase 4, phase 5 (files), phase 7 (multi-device), and the lab and release parts of phase 8.
 
 **Changed order.** After phase 1, the owner chose to build messaging next and called it phase 2. It is most of [phase 4](#phase-4-richer-messaging-l-mostly-done) below, and
-the groups of phase 8. The numbers in this document stay as they were, so its phase 2 (server hardening) is **not** built. The owner's phase 3 is phases 3 and 6 below. Groups
+the groups of phase 8. The numbers in this document stay as they were. The owner's phase 3 is phases 3 and 6 below. Groups
 came before multi-device, against the advice in section 1: phase 7 now has to extend groups to several devices as well.
 
 Audited commit: `38b61f9`, 23 December 2026. Sections 3 and 4 describe the code as it was then.
@@ -510,13 +510,16 @@ session. Measured in Chrome with 5,001 messages shown: drawing a new message tak
 Done when: the brief's main flows work by keyboard and at 320 px, axe finds no serious problem on any screen in both themes, every
 control does something, and 5,000 messages in one chat stay smooth (measured before and after).
 
-### Phase 2: Server hardening (M)
+### Phase 2: Server hardening (M), done
 
 A12, A13, A15, A21, A22. Proxy setting, account-based limits, total quota, retention, graceful shutdown, metrics without
 names, Compose example with HTTPS. CI: Dependabot, code scanning, image scan, Firefox and WebKit browser tests.
 
 Done when: two users behind one proxy have separate limits, messages expire after the set time and the sender's own app marks them as not delivered, a load test with documented
 numbers exists, and a test proves that metrics and logs contain no usernames.
+
+All of that is met. The numbers are in the [README](../README.md#how-much-it-can-carry). The HTTPS example and the new jobs on GitHub have not run yet, and branch protection is a setting
+that only the owner can change.
 
 ### Phase 3: Key lifecycle and Security Centre (L), done
 
@@ -583,46 +586,46 @@ or desktop app. That would be a product of its own.
 
 Order of work. P0 blocks everything after it, P1 is needed for the vision, P2 improves it.
 
-| #   | Priority | Issue                                                          | Finding             | Phase | Size | Depends on    |
-| --- | -------- | -------------------------------------------------------------- | ------------------- | ----- | ---- | ------------- |
-| 1   | Done     | Make browser database upgrades repeatable, and handle old tabs | A1                  | 0     | S    |               |
-| 2   | Done     | Keep unknown content types instead of failing                  | A2                  | 0     | S    | 1             |
-| 3   | Done     | Check everything that arrives from the server                  | A3, A17             | 0     | S    |               |
-| 4   | Done     | Server reports remaining prekeys, client refills while online  | A4                  | 0     | S    |               |
-| 5   | Done     | Detect and show missing messages                               | A5                  | 0     | M    | 1             |
-| 6   | Done     | Honest header, and a second step for accepting keys            | U1, U2              | 0     | S    |               |
-| 7   | Done     | Server database migrations                                     | A14                 | 0     | S    |               |
-| 8   | Done     | Random-input tests for parsers                                 |                     | 0     | S    | 2, 3          |
-| 9   | Done     | Add the new findings to the threat model                       | A3, A4, A8–A10, A16 | 0     | S    |               |
-| 10  | Done     | Clear drafts with the account, and repair the secrets check    | A18, A23            | 0     | S    |               |
-| 11  | Done     | Design tokens and component styles, AEGIS name                 |                     | 1     | M    | 6             |
-| 12  | Done     | Three-column layout and settings page                          | U9                  | 1     | M    | 11            |
-| 13  | Done     | Remaining interface findings                                   | U3–U8, U10          | 1     | M    | 11            |
-| 14  | Done     | Load only what changed                                         | U11                 | 1     | M    | 11            |
-| 15  | Done     | Automatic accessibility tests                                  |                     | 1     | S    | 11            |
-| 16  | P1       | Limits that work behind a proxy                                | A12, A21, A22       | 2     | M    |               |
-| 17  | P1       | Retention and total quotas                                     | A13                 | 2     | M    | 2, 7          |
-| 18  | P1       | Shutdown, metrics, lock time and load test                     | A15                 | 2     | M    |               |
-| 19  | P2       | CI: scans, Dependabot, branch protection, Firefox and WebKit   |                     | 2     | S    |               |
-| 20  | Done     | Rotate signed prekeys with a dated signature                   | A8                  | 3     | M    | 1, 7          |
-| 21  | Done     | List and end logins, delete the account                        | A10                 | 3     | M    | 7             |
-| 22  | Done     | Limit sessions and skipped keys                                | A16, A19            | 3     | S    | 1             |
-| 23  | Done     | Security Centre                                                |                     | 3     | L    | 5, 12, 20, 21 |
-| 24  | Done     | Regular check of the user's own keys                           | A9                  | 3     | S    | 20            |
-| 25  | Done     | Replies, reactions, deleting                                   |                     | 4     | M    | 2, 12         |
-| 26  | Done     | Message requests and blocking                                  | A11                 | 4     | M    | 7, 12         |
-| 27  | P1       | Disappearing messages                                          |                     | 4     | M    | 25            |
-| 28  | P2       | Padding. Search, display names and notifications are done      | A20                 | 4     | M    | 25            |
-| 29  | P1       | Encrypted files                                                |                     | 5     | L    | 2, 17         |
-| 30  | Done     | Vault with passphrase and lock                                 | A6                  | 6     | L    | 1, 23         |
-| 31  | Done     | Encrypted backup and restore                                   |                     | 6     | M    | 30            |
-| 32  | P1       | Library trial and decision                                     |                     | Gate  | M    | 20            |
-| 33  | P1       | Device list, format 4, delivery for each device                | A24                 | 7     | XL   | 20, 21, 32    |
-| 34  | P1       | Linking and removing devices                                   |                     | 7     | L    | 23, 33        |
-| 35  | P1       | Lab: malicious server, prekey exhaustion, suppression          |                     | 8     | M    | 4, 5          |
-| 36  | Done     | Small groups, for one device per user                          |                     | 8     | XL   | 26            |
-| 37  | P2       | Lab: key log demonstration                                     |                     | 8     | M    | 35            |
-| 38  | P1       | Release 2.0 with verifiable build                              | A7 (partly)         | 8     | M    | All P1        |
+| #   | Priority | Issue                                                                | Finding             | Phase | Size | Depends on    |
+| --- | -------- | -------------------------------------------------------------------- | ------------------- | ----- | ---- | ------------- |
+| 1   | Done     | Make browser database upgrades repeatable, and handle old tabs       | A1                  | 0     | S    |               |
+| 2   | Done     | Keep unknown content types instead of failing                        | A2                  | 0     | S    | 1             |
+| 3   | Done     | Check everything that arrives from the server                        | A3, A17             | 0     | S    |               |
+| 4   | Done     | Server reports remaining prekeys, client refills while online        | A4                  | 0     | S    |               |
+| 5   | Done     | Detect and show missing messages                                     | A5                  | 0     | M    | 1             |
+| 6   | Done     | Honest header, and a second step for accepting keys                  | U1, U2              | 0     | S    |               |
+| 7   | Done     | Server database migrations                                           | A14                 | 0     | S    |               |
+| 8   | Done     | Random-input tests for parsers                                       |                     | 0     | S    | 2, 3          |
+| 9   | Done     | Add the new findings to the threat model                             | A3, A4, A8–A10, A16 | 0     | S    |               |
+| 10  | Done     | Clear drafts with the account, and repair the secrets check          | A18, A23            | 0     | S    |               |
+| 11  | Done     | Design tokens and component styles, AEGIS name                       |                     | 1     | M    | 6             |
+| 12  | Done     | Three-column layout and settings page                                | U9                  | 1     | M    | 11            |
+| 13  | Done     | Remaining interface findings                                         | U3–U8, U10          | 1     | M    | 11            |
+| 14  | Done     | Load only what changed                                               | U11                 | 1     | M    | 11            |
+| 15  | Done     | Automatic accessibility tests                                        |                     | 1     | S    | 11            |
+| 16  | Done     | Limits that work behind a proxy                                      | A12, A21, A22       | 2     | M    |               |
+| 17  | Done     | Retention and total quotas                                           | A13                 | 2     | M    | 2, 7          |
+| 18  | Done     | Shutdown, metrics, lock time and load test                           | A15                 | 2     | M    |               |
+| 19  | Done     | CI: scans, Dependabot, Firefox and WebKit. Branch protection is open |                     | 2     | S    |               |
+| 20  | Done     | Rotate signed prekeys with a dated signature                         | A8                  | 3     | M    | 1, 7          |
+| 21  | Done     | List and end logins, delete the account                              | A10                 | 3     | M    | 7             |
+| 22  | Done     | Limit sessions and skipped keys                                      | A16, A19            | 3     | S    | 1             |
+| 23  | Done     | Security Centre                                                      |                     | 3     | L    | 5, 12, 20, 21 |
+| 24  | Done     | Regular check of the user's own keys                                 | A9                  | 3     | S    | 20            |
+| 25  | Done     | Replies, reactions, deleting                                         |                     | 4     | M    | 2, 12         |
+| 26  | Done     | Message requests and blocking                                        | A11                 | 4     | M    | 7, 12         |
+| 27  | P1       | Disappearing messages                                                |                     | 4     | M    | 25            |
+| 28  | P2       | Padding. Search, display names and notifications are done            | A20                 | 4     | M    | 25            |
+| 29  | P1       | Encrypted files                                                      |                     | 5     | L    | 2, 17         |
+| 30  | Done     | Vault with passphrase and lock                                       | A6                  | 6     | L    | 1, 23         |
+| 31  | Done     | Encrypted backup and restore                                         |                     | 6     | M    | 30            |
+| 32  | P1       | Library trial and decision                                           |                     | Gate  | M    | 20            |
+| 33  | P1       | Device list, format 4, delivery for each device                      | A24                 | 7     | XL   | 20, 21, 32    |
+| 34  | P1       | Linking and removing devices                                         |                     | 7     | L    | 23, 33        |
+| 35  | P1       | Lab: malicious server, prekey exhaustion, suppression                |                     | 8     | M    | 4, 5          |
+| 36  | Done     | Small groups, for one device per user                                |                     | 8     | XL   | 26            |
+| 37  | P2       | Lab: key log demonstration                                           |                     | 8     | M    | 35            |
+| 38  | P1       | Release 2.0 with verifiable build                                    | A7 (partly)         | 8     | M    | All P1        |
 
 Phase 0 can be done in the order from 1 to 10. These are not GitHub issues yet.
 

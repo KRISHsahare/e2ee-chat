@@ -297,7 +297,7 @@ describe('messages through the real server', () => {
     await alice.client.send('bob', 'Only once');
     await messagesExist(1);
     db.exec(`INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at)
-      SELECT '00000000-0000-4000-8000-000000000000', sender_id, recipient_id, payload, 0
+      SELECT '00000000-0000-4000-8000-000000000000', sender_id, recipient_id, payload, queued_at
       FROM messages`);
     await connect(bob);
     await allDelivered(alice);

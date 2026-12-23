@@ -62,8 +62,8 @@ being stored. They tell it that someone is writing before anything is sent, and 
 Their receipts come back in the same way. Names, members, reactions, requests and profiles are encrypted.
 
 The database holds usernames (also of deleted accounts), public keys, when each login began and was last used, blocks, and the sender, recipient, time and size of
-every message that is still waiting. Messages are deleted when the recipient acknowledges them. The
-server's logs do not contain usernames or message bodies.
+every message that is still waiting. Messages are deleted when the recipient acknowledges them, or after 30 days. The
+server's logs and metrics do not contain usernames or message bodies.
 
 ### A compromised device
 
@@ -209,10 +209,12 @@ the contents of messages.
 - **An account whose browser data is gone cannot be deleted.** That needs its keys. The server keeps its username and public keys.
 - **Deleting an account also deletes what it sent and nobody has received yet.** Its contacts keep everything that arrived.
 - **It has no TLS of its own.** It has to run behind a proxy that provides HTTPS.
-- **Behind a proxy, all users share the limits per IP address,** because the server then sees only the
-  proxy's address. One person could use up everyone's sign-ups and logins. The proxy has to set its own limits.
-- **Storage is not limited overall.** Someone with many accounts can fill the disk. Messages for a user who
-  never returns are kept forever, together with who sent them and when.
+- **Behind a proxy, it has to be told so** with `TRUSTED_PROXIES`. Without that, all users share the limits per IP address, and one person can use up everyone's
+  sign-ups. If the setting names an address that others can use, they can invent addresses and escape the limits.
+- **Someone with many accounts can still fill it.** The limit for the database then protects the disk, but nobody can send until
+  something is deleted.
+- **After 30 days a message is lost** if nobody collected it. The sender's app says so.
+- **Whoever can reach the metrics** learns how busy the server is, but no names. They are off at first, and only for the same computer.
 - **The database file has the system's default permissions,** so other accounts on the same machine may
   be able to read the metadata in it.
 

@@ -42,6 +42,45 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker compose up --build --wait
       - run: curl --fail http://localhost:3001/lab.html
+      # Checks that both files fit together. A real certificate needs a real domain.
+      - run: docker compose -f compose.yaml -f compose.https.yaml config --quiet
+        env:
+          DOMAIN: chat.example
+      - run: docker tag "$(docker compose images --quiet chat)" e2ee-chat:scan
+      # Known security problems in the image, for which there is a fix.
+      - uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: e2ee-chat:scan
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
+
+  other-browsers:
+    name: Browser tests in ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npm run build --workspaces
+      - run: npm run test:e2e -w @e2ee-chat/web
+        env:
+          TEST_BROWSER: ${{ matrix.browser }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: browser-test-results-${{ matrix.browser }}
+          path: apps/web/test-results
+          if-no-files-found: ignore
 
   security:
     name: Dependency audit and secrets check

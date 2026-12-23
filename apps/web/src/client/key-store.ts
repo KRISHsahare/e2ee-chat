@@ -499,13 +499,15 @@ export class KeyStore {
   }
 
   /**
-   * Replaces a failed message by a new one with the same text. Returns false if there is no such
-   * message. Refuses while the peer's new keys are blocked.
+   * Replaces a message that did not arrive by a new one with the same text. Returns false if there
+   * is no such message. Refuses while the peer's new keys are blocked.
    */
   async replaceFailed(peer: string, seq: number): Promise<boolean> {
     const tx = await this.#write();
     const failed = await tx.objectStore('messages').get(seq);
-    const isFailed = failed?.peer === peer && failed.status === 'failed';
+    // In a group, a new copy would reach those who have the message already.
+    const isLost = failed && failed.deliveries === undefined && isUndelivered(failed);
+    const isFailed = failed?.peer === peer && (failed.status === 'failed' || isLost === true);
     if (isFailed) {
       await this.#addOurs(tx, peer, failed);
       await removeMessage(tx, failed);
@@ -634,11 +636,15 @@ export class KeyStore {
   }
 
   /** The server has the message, so it leaves the outbox. */
-  async markSent(entry: OutboxEntry): Promise<void> {
+  async markSent(entry: OutboxEntry, serverUntil = 0): Promise<void> {
     const tx = await this.#write();
     await tx.objectStore('outbox').delete(entry.seq);
     const message = await messageOf(tx, entry);
-    if (message) await setDelivery(tx, message, entry.peer, 'sent');
+    if (message) {
+      const until = Math.max(serverUntil, message.serverUntil ?? 0);
+      const kept = until > 0 ? { ...message, serverUntil: until } : message;
+      await setDelivery(tx, kept, entry.peer, 'sent');
+    }
     await tx.done;
   }
 
@@ -673,7 +679,7 @@ export class KeyStore {
         return [
           {
             ...conversation,
-            lastMessage,
+            lastMessage: markUndelivered(lastMessage),
             ...(person ? { person } : {}),
             ...(group ? { group } : {}),
           },
@@ -696,7 +702,8 @@ export class KeyStore {
     return index.getAll(allOf(peer, first?.primaryKey));
   }
 
-  async #withQuote(tx: WriteTransaction, message: ChatMessage): Promise<ShownMessage> {
+  async #withQuote(tx: WriteTransaction, stored: ChatMessage): Promise<ShownMessage> {
+    const message = markUndelivered(stored);
     if (message.replyTo === undefined) return message;
     const byId = tx.objectStore('messages').index('byId');
     const answered = await byId.get([message.peer, message.replyTo]);
@@ -1004,6 +1011,14 @@ export interface NewMessage {
   replyTo?: string;
   isForwarded?: true;
 }
+
+/** The server deleted it before the other device confirmed that it has it. */
+const isUndelivered = ({ status, serverUntil }: ChatMessage) =>
+  status === 'sent' && serverUntil !== undefined && serverUntil <= Date.now();
+
+/** Only for showing: the status stays, because a late confirmation still counts. */
+const markUndelivered = (message: ChatMessage): ShownMessage =>
+  isUndelivered(message) ? { ...message, isUndelivered: true } : message;
 
 const messageOf = async (tx: WriteTransaction, { messageSeq }: OutboxEntry) =>
   messageSeq === null ? undefined : tx.objectStore('messages').get(messageSeq);

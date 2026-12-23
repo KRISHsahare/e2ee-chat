@@ -10,7 +10,8 @@ plaintext, and no endpoint has a field for either.
 - Public keys are 65-byte uncompressed P-256 points. Signatures are 64-byte ECDSA P-256 with SHA-256.
 - Usernames are 3 to 32 characters: `a-z`, `0-9` and `_`.
 - Unknown fields are refused, not ignored.
-- Errors look like `{ "error": "code" }`.
+- Errors look like `{ "error": "code" }`. Every endpoint can answer `503 busy` when another program holds the database.
+  Trying again later is safe.
 
 The server also hosts the built web page from `apps/web/dist`. Every response has a strict Content
 Security Policy, which is explained in [THREAT_MODEL.md](THREAT_MODEL.md).
@@ -58,7 +59,7 @@ Up to 100 one-time prekeys. The server checks that every key is on the curve and
 are valid. `createdAt` is missing in the old form.
 
 Returns `201 { "username" }`. Errors: `400 invalid_request`, `400 invalid_keys`, `409 username_taken`, also for
-the name of a deleted account.
+the name of a deleted account, and `503 server_full` when the database has reached its size limit.
 
 ## Login
 
@@ -130,7 +131,8 @@ These endpoints require login, and return `401 not_logged_in` without it.
 
 ### `GET /api/users/:username`
 
-Checks whether a user exists. Only exact names work, so nobody can list all users. Returns
+Checks whether a user exists. Only exact names work, so nobody can list all users, and asking for many different names that
+do not exist is limited. Returns
 `200 { "username" }`. Error: `404 unknown_user`.
 
 ### `GET /api/users/:username/identity`
@@ -220,7 +222,7 @@ to name one.
 
 | Message                                                      | Meaning                                                                                       |
 | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| `{ "type": "queued", "ref", "id" }`                          | The message is saved in the queue                                                             |
+| `{ "type": "queued", "ref", "id", "expiresAt" }`             | The message is saved in the queue, and deleted then if nobody has collected it                |
 | `{ "type": "message", "id", "from", "payload", "queuedAt" }` | A message for you                                                                             |
 | `{ "type": "error", "ref"?, "error" }`                       | A request failed                                                                              |
 | `{ "type": "typing", "from" }`                               | This user is writing to you                                                                   |
@@ -232,8 +234,10 @@ Errors: `invalid_message`, `unknown_user`, `queue_full`, `blocked`, `rate_limite
 is only present when a `send` message was understood. `blocked` does not say who blocked whom. A `typing` message that cannot be
 passed on gets no answer.
 
-The server closes the connection with code `4001` when the session ends, and `1009` when a frame is
-too large.
+`queue_full` stands for every limit on waiting messages.
+
+The server closes the connection with code `4001` when the session ends, `1009` when a frame is too large, `1001` when it is
+stopped, and `1013` when the database was busy. After the last two, the app should connect again.
 
 ### Delivery
 
@@ -243,38 +247,46 @@ too large.
 - A message can arrive **more than once**, for example if the connection drops before the
   acknowledgement. Clients must drop repeated message IDs from the encrypted message header.
 - With several connections, each one receives every message, and the first acknowledgement deletes it.
-- Unacknowledged messages are kept without a time limit.
+- Unacknowledged messages are deleted after 30 days, or earlier if `MESSAGE_DAYS` says so. `expiresAt` in the reply to the sender says when.
 
 ## Limits
 
-| What                                   | Limit          |
-| -------------------------------------- | -------------- |
-| HTTP body                              | 32 KiB         |
-| Encrypted payload                      | 32 KiB         |
-| WebSocket frame                        | 48 KiB         |
-| Waiting messages, sender to recipient  | 500            |
-| Connections per user                   | 5              |
-| Registrations per IP address           | 20 per hour    |
-| Login requests per IP address          | 30 per minute  |
-| WebSocket connections per IP address   | 30 per minute  |
-| User and identity lookups per user     | 60 per minute  |
-| Bundles per user                       | 30 per minute  |
-| One-time prekeys of one user, per user | 10 per hour    |
-| Prekey uploads per user                | 10 per minute  |
-| Listing and ending logins, per user    | 60 per minute  |
-| WebSocket messages per user            | 600 per minute |
-| Blocking and unblocking, per user      | 60 per minute  |
-| Users that one user can block          | 1,000          |
+| What                                   | Limit                     |
+| -------------------------------------- | ------------------------- |
+| HTTP body                              | 32 KiB                    |
+| Encrypted payload                      | 32 KiB                    |
+| WebSocket frame                        | 48 KiB                    |
+| Waiting messages, sender to recipient  | 500                       |
+| Waiting messages of one sender         | 5,000, and 20 MiB         |
+| Database                               | 1 GiB (`MAX_DATABASE_MB`) |
+| Connections per user                   | 5                         |
+| Registrations per IP address           | 20 per hour               |
+| Login requests per IP address          | 30 per minute             |
+| WebSocket connections per user         | 30 per minute             |
+| Names that do not exist, per user      | 60 per hour               |
+| User and identity lookups per user     | 60 per minute             |
+| Bundles per user                       | 30 per minute             |
+| One-time prekeys of one user, per user | 10 per hour               |
+| Prekey uploads per user                | 10 per minute             |
+| Listing and ending logins, per user    | 60 per minute             |
+| WebSocket messages per user            | 600 per minute            |
+| Blocking and unblocking, per user      | 60 per minute             |
+| Users that one user can block          | 1,000                     |
 
 Acknowledging a waiting message does not count as a WebSocket message, so a long queue can always be
 emptied.
 
-Going over a rate limit returns `429 rate_limited`. Counters are held in memory. Behind a reverse
-proxy, all users share one IP address, so the per-IP limits need changing before deployment.
+Going over a rate limit returns `429 rate_limited`. Counters are held in memory. For IPv6, a whole /64 network counts as one address.
+
+Behind a reverse proxy, set `TRUSTED_PROXIES` to its address. Only then does the server believe the `X-Forwarded-For` header. Without it, all users
+share one address and its limits. With a wrong value, anyone can invent addresses.
 
 ## Health
 
 `GET /health` returns `200 { "status": "ok" }`, or `503` if the database does not work.
+
+With `METRICS_PORT`, a second server answers `GET /metrics` in the text format of Prometheus, only for programs on the same computer or in the
+same container. It has numbers of users online, connections, events and answers, but no name, address, key or token.
 
 ## What the server cannot check
 

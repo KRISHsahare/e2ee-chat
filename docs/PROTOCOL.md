@@ -238,10 +238,12 @@ A message goes through these states:
 | Delivered         | The recipient's device has decrypted and saved it                  |
 | Read              | The recipient has seen it, and their settings allow telling us     |
 | Not sent          | It can never be sent, for example because the user's keys changed  |
+| Not delivered     | The server has deleted it, because nobody collected it in time     |
 | Could not decrypt | Something arrived that this device cannot read. Shown to recipient |
 
 **Nothing is lost.** The text is saved in an outbox before anything else happens, and leaves it only when
-the server confirms. The server keeps its copy until the recipient has saved the message.
+the server confirms. The server keeps its copy until the recipient has saved the message, but for 30 days at most. It says when that is, and
+the sender's app then shows the message as not delivered, unless a receipt has come.
 
 **Nothing is shown twice.** The encrypted message is saved before it is sent. If the connection breaks
 before the answer, the same bytes are sent again after reconnecting. The recipient recognises the

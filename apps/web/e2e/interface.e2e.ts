@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import {
   ARRIVED,
   PHONE,
+  isChrome,
   check,
   message,
   openChat,
@@ -75,7 +76,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 test('settings: theme, copying the username and deleting the account', async ({ browser }) => {
   const page = await signUp(browser, 'olga', {
     colorScheme: 'light',
-    permissions: ['clipboard-read', 'clipboard-write'],
+    ...(isChrome ? { permissions: ['clipboard-read', 'clipboard-write'] } : {}),
   });
   await page.getByRole('button', { name: 'Copy my username' }).click();
   await expect(page.getByText('Copied')).toBeVisible();
@@ -88,7 +89,9 @@ test('settings: theme, copying the username and deleting the account', async ({ 
   expect(await scheme()).toBe('dark');
   await page.getByRole('button', { name: 'Copy username' }).click();
   await expect(page.getByText('Copied')).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('olga');
+  if (isChrome) {
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('olga');
+  }
 
   const remove = page.getByRole('button', { name: 'Delete account' });
   await remove.click();

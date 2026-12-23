@@ -1,6 +1,6 @@
 /** Contacts, blocking, and everything that changes a message, through the real server. */
 import { openDB } from 'idb';
-import { expect, it, describe } from 'vitest';
+import { expect, it, describe, vi } from 'vitest';
 import { KeyStore, type ChatMessage, type Schema, UPGRADES } from '../src/client/key-store.ts';
 import {
   befriend,
@@ -203,7 +203,7 @@ describe('messages', () => {
     // The server repeats everything it saw.
     db.exec(`INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at)
       SELECT lower(hex(randomblob(4))) || '-0000-4000-8000-' || lower(hex(randomblob(6))),
-sender, recipient, payload, 0 FROM seen`);
+             sender, recipient, payload, ${String(Date.now())} FROM seen`);
     const before = JSON.stringify(await readStore('bob', 'messages'));
     await settled(await reopen(alice), await reopen(bob));
     expect(JSON.stringify(await readStore('bob', 'messages'))).toBe(before);
@@ -359,4 +359,43 @@ it('data from the version before becomes contacts, with everything still there',
     store.close();
     await KeyStore.delete('olduser');
   }
+});
+
+describe('messages that nobody collected', () => {
+  it('are marked once the server has deleted them, and can be sent again', async () => {
+    const [alice, bob] = [await online('alice'), await online('bob')];
+    await bob.client.close();
+    await alice.client.send('bob', 'Are you there?');
+    await eventually(async () => {
+      expect(await messagesOf(alice, 'bob')).toMatchObject([{ status: 'sent' }]);
+    });
+    expect((await messagesOf(alice, 'bob'))[0]?.isUndelivered).toBeUndefined();
+
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now + 30 * 24 * 60 * 60_000 + 60_000);
+    const [lost] = await messagesOf(alice, 'bob');
+    expect(lost).toMatchObject({ status: 'sent', isUndelivered: true });
+    expect((await alice.client.conversations())[0]?.lastMessage.isUndelivered).toBe(true);
+    vi.mocked(Date.now).mockRestore();
+
+    // Not before that time.
+    await alice.client.sendAgain('bob', lost?.seq ?? 0);
+    expect((await messagesOf(alice, 'bob')).map(({ seq }) => seq)).toEqual([lost?.seq]);
+  });
+
+  it('lose the mark if the confirmation still comes', async () => {
+    const [alice, bob] = [await online('alice'), await online('bob')];
+    await bob.client.close();
+    await alice.client.send('bob', 'Hi');
+    await eventually(async () => {
+      expect(await messagesOf(alice, 'bob')).toMatchObject([{ status: 'sent' }]);
+    });
+    await connect(await open('bob'));
+    await eventually(async () => {
+      expect(await messagesOf(alice, 'bob')).toMatchObject([{ status: 'delivered' }]);
+    });
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now + 31 * 24 * 60 * 60_000);
+    expect((await messagesOf(alice, 'bob'))[0]?.isUndelivered).toBeUndefined();
+  });
 });

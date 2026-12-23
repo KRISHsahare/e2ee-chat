@@ -18,6 +18,7 @@ const STATUS: Partial<Record<MessageStatus, { text: string; icon: IconName }>> =
   failed: { text: 'Not sent', icon: 'alert' },
   unreadable: { text: 'Could not decrypt', icon: 'alert' },
 };
+const UNDELIVERED = { text: 'Not delivered', icon: 'alert' } as const;
 const BLOCKED = { text: 'Blocked, the keys changed', icon: 'shieldAlert' } as const;
 
 interface MessageProps {
@@ -52,7 +53,7 @@ export const Message = memo(
     const isTheirs = isIncoming(message);
     const author = isTheirs ? (from ?? peer) : 'You';
     const isBlocked = status === 'unreadable' && problem === 'identity_changed';
-    const shown = isBlocked ? BLOCKED : STATUS[status];
+    const shown = isBlocked ? BLOCKED : message.isUndelivered ? UNDELIVERED : STATUS[status];
     const isPlain = !message.isDeleted && status !== 'unreadable' && status !== 'unsupported';
     const failures = Object.values(deliveries ?? {}).filter((step) => step === 'failed').length;
     const classes = [
@@ -146,10 +147,14 @@ export const Message = memo(
         {failures > 0 && status !== 'failed' && (
           <p className="message-problem">Not sent to {countOf(failures, 'member')}</p>
         )}
-        {status === 'failed' && problem && (
+        {(message.isUndelivered || (status === 'failed' && problem)) && (
           <p className="message-problem">
-            {deliveries ? 'This could not be sent to anyone in the group.' : explain(problem, peer)}{' '}
-            {onSendAgain && (
+            {message.isUndelivered
+              ? explainUndelivered(deliveries ? null : peer)
+              : deliveries
+                ? 'This could not be sent to anyone in the group.'
+                : problem && explain(problem, peer)}{' '}
+            {onSendAgain && !(message.isUndelivered && deliveries) && (
               <button
                 type="button"
                 className="text-button"
@@ -174,6 +179,7 @@ export const Message = memo(
     before.onMore === after.onMore &&
     before.message.seq === after.message.seq &&
     before.message.status === after.message.status &&
+    before.message.isUndelivered === after.message.isUndelivered &&
     before.message.revision === after.message.revision &&
     before.message.quote?.text === after.message.quote?.text &&
     before.message.quote?.isDeleted === after.message.quote?.isDeleted &&
@@ -244,6 +250,12 @@ function Reactions({
     </ul>
   );
 }
+
+/** Only what is known: it may have arrived while the confirmation got lost. */
+const explainUndelivered = (peer: string | null) =>
+  peer === null
+    ? 'Not every member confirmed that this arrived, and the server has deleted its copy.'
+    : `${peer} never confirmed that this arrived, and the server has deleted its copy.`;
 
 function explain(problem: Problem, peer: string): string {
   switch (problem) {

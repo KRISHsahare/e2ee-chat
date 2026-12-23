@@ -127,6 +127,8 @@ export interface ChatMessage {
   text: string;
   sentAt: number;
   problem: Problem | null;
+  /** Ours: the server deletes it then, if nobody has fetched it. */
+  serverUntil?: number;
   /** The author, in groups. */
   from?: string;
   replyTo?: string;
@@ -156,6 +158,8 @@ export interface Quote {
 }
 
 export interface ShownMessage extends ChatMessage {
+  /** Ours, never confirmed, and deleted by the server since. */
+  isUndelivered?: true;
   /** Null if we do not have the message. */
   quote?: Quote | null;
 }
@@ -189,7 +193,7 @@ export interface Conversation {
 }
 
 export interface ConversationSummary extends Conversation {
-  lastMessage: ChatMessage;
+  lastMessage: ShownMessage;
   person?: Person;
   group?: GroupInfo;
 }

@@ -1,7 +1,10 @@
 import express, { type ErrorRequestHandler, type Express, type Request } from 'express';
 import type { z } from 'zod';
+import { addressKey } from './address-key.ts';
 import { type Config, LIMITS } from './config.ts';
+import { isBusy } from './database.ts';
 import type { Log } from './log.ts';
+import type { Metrics } from './metrics.ts';
 import {
   areValidPublicKeys,
   isValidRegistration,
@@ -12,7 +15,14 @@ import { RateLimiter } from './rate-limiter.ts';
 import type { Relay } from './relay.ts';
 import { securityHeaders } from './security-headers.ts';
 import { readSession, sessionCookieName, sessionCookieOptions } from './session-cookie.ts';
-import { PrekeyRejectedError, type PublicKeys, type Session, type Store } from './store.ts';
+import {
+  PrekeyRejectedError,
+  type PublicKeys,
+  type Session,
+  type Store,
+  type User,
+} from './store.ts';
+import type { UserDirectory } from './user-directory.ts';
 import {
   accountDeletionSchema,
   challengeRequestSchema,
@@ -44,12 +54,17 @@ export interface HttpApiOptions {
   webRoot: string | undefined;
   /** The open connections, which have to hear about logins and used prekeys. */
   relay: Relay;
+  directory: UserDirectory;
+  metrics: Metrics;
 }
 
 /** The HTTP API, documented in docs/API.md. */
-export function createHttpApi({ store, config, log, webRoot, relay }: HttpApiOptions): Express {
+export function createHttpApi(options: HttpApiOptions): Express {
+  const { store, config, log, webRoot, relay, directory, metrics } = options;
   const app = express();
   app.disable('x-powered-by');
+  // Express then takes req.ip from X-Forwarded-For, but only as far as these addresses wrote it.
+  app.set('trust proxy', config.trustedProxies);
 
   const limiters = {
     register: new RateLimiter(config.rateLimits.register),
@@ -66,9 +81,14 @@ export function createHttpApi({ store, config, log, webRoot, relay }: HttpApiOpt
   };
   const limitByIp =
     (name: keyof typeof limiters) => (req: Request, _res: unknown, next: () => void) => {
-      limit(name, req.ip ?? 'unknown');
+      limit(name, addressKey(req.ip));
       next();
     };
+  const findUser = (askerId: number, username: unknown): User => {
+    const user = directory.find(askerId, parse(usernameSchema, username));
+    if (typeof user !== 'string') return user;
+    throw new ApiError(user === 'unknown_user' ? 404 : 429, user);
+  };
   const requireSession = (req: Request): Session => {
     const session = readSession(req, store, config);
     if (!session) throw new ApiError(401, 'not_logged_in');
@@ -82,6 +102,9 @@ export function createHttpApi({ store, config, log, webRoot, relay }: HttpApiOpt
 
   const headers = new Headers(securityHeaders());
   app.use((_req, res, next) => {
+    res.on('finish', () => {
+      metrics.countResponse(res.statusCode);
+    });
     res.setHeaders(headers);
     next();
   });
@@ -111,6 +134,7 @@ export function createHttpApi({ store, config, log, webRoot, relay }: HttpApiOpt
 
   app.post('/api/register', limitByIp('register'), json, async (req, res) => {
     const registration = parse(registrationSchema, req.body);
+    if (store.isFull) throw new ApiError(503, 'server_full');
     if (!(await isValidRegistration(registration))) throw new ApiError(400, 'invalid_keys');
     if (!store.createUser(registration)) throw new ApiError(409, 'username_taken');
     log('user_registered');
@@ -246,8 +270,7 @@ export function createHttpApi({ store, config, log, webRoot, relay }: HttpApiOpt
   app.get('/api/users/:username', (req, res) => {
     const session = requireSession(req);
     limit('lookup', session.userId);
-    const user = store.findUser(parse(usernameSchema, req.params.username));
-    if (!user) throw new ApiError(404, 'unknown_user');
+    const user = findUser(session.userId, req.params.username);
     res.json({ username: user.username });
   });
 
@@ -255,7 +278,7 @@ export function createHttpApi({ store, config, log, webRoot, relay }: HttpApiOpt
   app.get('/api/users/:username/identity', (req, res) => {
     const session = requireSession(req);
     limit('lookup', session.userId);
-    const keys = store.publicKeys(parse(usernameSchema, req.params.username));
+    const keys = store.publicKeys(findUser(session.userId, req.params.username).username);
     if (!keys) throw new ApiError(404, 'unknown_user');
     if (store.isBlockedBetween(session.userId, keys.userId)) throw new ApiError(403, 'blocked');
     res.json(encodeKeys(keys));
@@ -265,9 +288,8 @@ export function createHttpApi({ store, config, log, webRoot, relay }: HttpApiOpt
   app.post('/api/users/:username/bundle', (req, res) => {
     const session = requireSession(req);
     limit('bundle', session.userId);
-    const username = parse(usernameSchema, req.params.username);
-    const owner = store.findUser(username);
-    if (!owner) throw new ApiError(404, 'unknown_user');
+    const owner = findUser(session.userId, req.params.username);
+    const { username } = owner;
     if (store.isBlockedBetween(session.userId, owner.id)) throw new ApiError(403, 'blocked');
     // Beyond this limit a bundle is still useful, but one user cannot use up another's prekeys.
     const withOneTimePrekey = limiters.oneTimePrekey.allow(`${String(session.userId)}/${username}`);
@@ -287,8 +309,7 @@ export function createHttpApi({ store, config, log, webRoot, relay }: HttpApiOpt
   const requireOtherUser = (req: Request<{ username: string }>) => {
     const { userId } = requireSession(req);
     limit('block', userId);
-    const user = store.findUser(parse(usernameSchema, req.params.username));
-    if (!user) throw new ApiError(404, 'unknown_user');
+    const user = findUser(userId, req.params.username);
     if (user.id === userId) throw new ApiError(400, 'invalid_request');
     return { userId, otherId: user.id };
   };
@@ -335,6 +356,7 @@ function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
 function describeError(error: unknown): { status: number; code: string } {
   if (error instanceof ApiError) return error;
   if (error instanceof PrekeyRejectedError) return { status: 409, code: 'prekeys_rejected' };
+  if (isBusy(error)) return { status: 503, code: 'busy' };
   // Errors from Express itself, such as malformed JSON or a body over the limit.
   if (error instanceof Error && 'status' in error && typeof error.status === 'number') {
     if (error.status === 413) return { status: 413, code: 'too_large' };

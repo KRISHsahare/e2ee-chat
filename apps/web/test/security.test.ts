@@ -68,8 +68,8 @@ async function chat(): Promise<[TestUser, TestUser]> {
 function replay(rowid: number): void {
   db.prepare(
     `INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at)
-     SELECT ?, sender, recipient, payload, 0 FROM seen WHERE rowid = ?`,
-  ).run(crypto.randomUUID(), rowid);
+     SELECT ?, sender, recipient, payload, ? FROM seen WHERE rowid = ?`,
+  ).run(crypto.randomUUID(), Date.now(), rowid);
 }
 
 describe.runIf(isPlain)('encrypted storage', () => {
@@ -493,13 +493,14 @@ describe('order and gaps', () => {
   const put = (row: Record<string, unknown> | undefined) =>
     db
       .prepare(
-        'INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at) VALUES (?, ?, ?, ?, 0)',
+        'INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at) VALUES (?, ?, ?, ?, ?)',
       )
       .run(
         row?.['id'] as string,
         row?.['sender_id'] as number,
         row?.['recipient_id'] as number,
         row?.['payload'] as Uint8Array,
+        Date.now(),
       );
 
   it('a withheld message is reported on both sides, and marked when it arrives late', async () => {

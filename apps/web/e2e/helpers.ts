@@ -42,9 +42,14 @@ export const message = (page: Page, text: string) =>
 /** Which of the two it is depends on whether the other chat is open at that moment. */
 export const ARRIVED = /Delivered|Read/;
 
+const browserName = process.env['TEST_BROWSER'];
+/** Only Chrome can be asked to allow the clipboard without a question. */
+export const isChrome = browserName === undefined;
+
 export const PHONE: BrowserContextOptions = {
   viewport: { width: 320, height: 640 },
-  isMobile: true,
+  // Playwright cannot do this in Firefox.
+  isMobile: browserName !== 'firefox',
   hasTouch: true,
 };
 

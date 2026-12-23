@@ -14,7 +14,7 @@ export interface IncomingMessage {
 
 type ServerMessage =
   | ({ type: 'message' } & IncomingMessage)
-  | { type: 'queued'; ref: string }
+  | { type: 'queued'; ref: string; expiresAt?: number }
   | { type: 'pong' }
   | { type: 'typing'; from: string }
   | { type: 'prekeys'; remaining: number }
@@ -32,7 +32,7 @@ export interface ConnectionHandlers {
 }
 
 interface PendingSend {
-  resolve: () => void;
+  resolve: (expiresAt: number | undefined) => void;
   reject: (error: Error) => void;
 }
 
@@ -99,17 +99,17 @@ export class Connection {
   }
 
   /**
-   * Sends encrypted bytes and resolves once the server has saved them. If this throws
-   * ConnectionLostError, the server may or may not have them.
+   * Sends encrypted bytes and resolves once the server has saved them, with the time until which it
+   * keeps them. If this throws ConnectionLostError, the server may or may not have them.
    */
-  async send(to: string, payload: Bytes): Promise<void> {
+  async send(to: string, payload: Bytes): Promise<number | undefined> {
     if (!this.#isOpen) throw new ConnectionLostError('Not connected');
     const ref = crypto.randomUUID();
     const timer = setTimeout(() => {
       this.close();
     }, REPLY_TIMEOUT_MS);
     try {
-      await new Promise<void>((resolve, reject) => {
+      return await new Promise((resolve, reject) => {
         this.#pending.set(ref, { resolve, reject });
         this.#write({ type: 'send', ref, to, payload: toBase64(payload) });
       });
@@ -163,7 +163,7 @@ export class Connection {
         this.#handlers.onMessage(message);
         break;
       case 'queued':
-        this.#pending.get(message.ref)?.resolve();
+        this.#pending.get(message.ref)?.resolve(message.expiresAt);
         break;
       case 'pong':
         break;
@@ -195,7 +195,10 @@ export function parseServerMessage(data: unknown): ServerMessage | undefined {
     return undefined;
   }
   if (typeof value !== 'object' || value === null) return undefined;
-  const { type, id, from, payload, ref, remaining, error } = value as Record<string, unknown>;
+  const { type, id, from, payload, ref, remaining, error, expiresAt } = value as Record<
+    string,
+    unknown
+  >;
   switch (type) {
     case 'message':
       // The name is shown to the user, so it must not be free text.
@@ -203,7 +206,8 @@ export function parseServerMessage(data: unknown): ServerMessage | undefined {
       if (typeof id !== 'string' || typeof payload !== 'string') return undefined;
       return { type, id, from, payload };
     case 'queued':
-      return typeof ref === 'string' ? { type, ref } : undefined;
+      if (typeof ref !== 'string') return undefined;
+      return typeof expiresAt === 'number' ? { type, ref, expiresAt } : { type, ref };
     case 'pong':
     case 'login':
       return { type };

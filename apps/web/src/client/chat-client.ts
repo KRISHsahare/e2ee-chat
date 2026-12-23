@@ -1080,8 +1080,8 @@ export class ChatClient {
       try {
         const payload = await this.#oneAtATime(() => this.#payloadFor(entry));
         if (!payload) continue;
-        await this.#connection.send(entry.peer, payload);
-        await this.#store.markSent(entry);
+        const expiresAt = await this.#connection.send(entry.peer, payload);
+        await this.#store.markSent(entry, expiresAt);
         if (entry.messageSeq !== null) this.#changed(chatOf(entry)); // Receipts are not shown.
       } catch (error) {
         const problem = permanentProblem(error);

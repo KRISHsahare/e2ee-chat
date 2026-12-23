@@ -24,6 +24,7 @@ export interface ServerMessage {
   from?: string;
   payload?: string;
   queuedAt?: number;
+  expiresAt?: number;
   error?: string;
 }
 

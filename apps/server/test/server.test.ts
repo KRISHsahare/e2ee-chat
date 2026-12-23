@@ -458,7 +458,7 @@ describe('messages', () => {
     const alice = await Client.start(address, 'alice');
     await Client.start(address, 'bob');
     await alice.connect();
-    for (let i = 0; i < LIMITS.queuedPerSender; i++) await alice.send('bob', new Uint8Array(1));
+    for (let i = 0; i < LIMITS.queuedPerPair; i++) await alice.send('bob', new Uint8Array(1));
     expect((await alice.send('bob', new Uint8Array(1))).error).toBe('queue_full');
   });
 });

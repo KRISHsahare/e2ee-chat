@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { LIMITS } from './config.ts';
+import { type Config, LIMITS } from './config.ts';
 import { transaction } from './database.ts';
 import {
   CHALLENGE_BYTES,
@@ -63,12 +63,68 @@ export class PrekeyRejectedError extends Error {
   override name = 'PrekeyRejectedError';
 }
 
+/** How many rows are deleted at once. Nothing else can happen meanwhile. */
+const CLEANUP_BATCH = 500;
+
 /** Every database query the server makes. */
 export class Store {
   readonly #db: DatabaseSync;
+  readonly #config: Pick<Config, 'messageLifetimeMs' | 'maxDatabaseBytes'>;
 
-  constructor(db: DatabaseSync) {
+  constructor(db: DatabaseSync, config: Pick<Config, 'messageLifetimeMs' | 'maxDatabaseBytes'>) {
     this.#db = db;
+    this.#config = config;
+  }
+
+  /** Whether there is no room for new messages and accounts. Costs the same at any size. */
+  get isFull(): boolean {
+    return this.usedBytes() >= this.#config.maxDatabaseBytes;
+  }
+
+  /** Space in the file that is free again after deleting does not count. */
+  usedBytes(): number {
+    const row = this.#db
+      .prepare(
+        `SELECT (page_count - freelist_count) * page_size AS n
+         FROM pragma_page_count(), pragma_freelist_count(), pragma_page_size()`,
+      )
+      .get() as { n: number };
+    return row.n;
+  }
+
+  /** How much there is of everything, for the metrics. */
+  countAll() {
+    const row = this.#db
+      .prepare(
+        `SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM messages) AS waiting,
+           (SELECT min(queued_at) FROM messages) AS oldest`,
+      )
+      .get() as { users: number; waiting: number; oldest: number | null };
+    const age = row.oldest === null ? 0 : Math.max(0, Date.now() - row.oldest) / 1000;
+    return {
+      users: row.users,
+      waiting_messages: row.waiting,
+      oldest_message_seconds: age,
+    };
+  }
+
+  /**
+   * Deletes some of what is too old: messages, challenges and logins. Returns how many messages
+   * that were, and whether there may be more.
+   */
+  deleteExpired(sessionIdleMs: number): { messages: number; hasMore: boolean } {
+    const now = Date.now();
+    this.#db.prepare('DELETE FROM login_challenges WHERE expires_at <= ?').run(now);
+    this.#db
+      .prepare('DELETE FROM sessions WHERE expires_at <= ? OR last_used_at <= ?')
+      .run(now, now - sessionIdleMs);
+    const { changes } = this.#db
+      .prepare(
+        `DELETE FROM messages WHERE seq IN (
+           SELECT seq FROM messages WHERE queued_at <= ? ORDER BY queued_at LIMIT ?)`,
+      )
+      .run(now - this.#config.messageLifetimeMs, CLEANUP_BATCH);
+    return { messages: Number(changes), hasMore: changes === CLEANUP_BATCH };
   }
 
   checkHealth(): void {
@@ -168,6 +224,12 @@ export class Store {
   }
 
   #insertPrekeys(userId: number, prekeys: OneTimePrekey[]): void {
+    const { last } = this.#db
+      .prepare('SELECT coalesce(max(key_id), 0) AS last FROM one_time_prekeys WHERE user_id = ?')
+      .get(userId) as { last: number };
+    if (prekeys.some(({ keyId }) => keyId <= last)) {
+      throw new PrekeyRejectedError('Prekey IDs have to go up');
+    }
     const insert = this.#db.prepare(
       `INSERT INTO one_time_prekeys (user_id, key_id, public_key) VALUES (?, ?, ?)
        ON CONFLICT DO NOTHING`,
@@ -177,6 +239,13 @@ export class Store {
         throw new PrekeyRejectedError('Prekey was already uploaded');
       }
     }
+    // The last one always stays, so an ID never comes back, however long ago it was used.
+    this.#db
+      .prepare(
+        `DELETE FROM one_time_prekeys WHERE user_id = ?1 AND issued = 1 AND key_id <= (
+           SELECT max(key_id) FROM one_time_prekeys WHERE user_id = ?1) - ?2`,
+      )
+      .run(userId, LIMITS.rememberedPrekeys);
   }
 
   countPrekeys(userId: number): number {
@@ -358,17 +427,36 @@ export class Store {
     return row !== undefined;
   }
 
-  /** Queues a message and returns its ID, or undefined if the sender has too many waiting. */
-  queueMessage(senderId: number, recipientId: number, payload: Bytes): string | undefined {
+  /** Queues a message, or returns undefined if the sender or everyone has too much waiting. */
+  queueMessage(
+    senderId: number,
+    recipientId: number,
+    payload: Bytes,
+  ): { id: string; expiresAt: number } | undefined {
+    if (this.isFull) return undefined;
+    const waiting = this.#db
+      .prepare(
+        `SELECT count(*) AS toAll, total(recipient_id = ?2) AS toOne,
+           total(length(payload)) AS bytes
+         FROM messages WHERE sender_id = ?1`,
+      )
+      .get(senderId, recipientId) as { toAll: number; toOne: number; bytes: number };
+    if (
+      waiting.toOne >= LIMITS.queuedPerPair ||
+      waiting.toAll >= LIMITS.queuedPerSender ||
+      waiting.bytes + payload.length > LIMITS.queuedBytesPerSender
+    ) {
+      return undefined;
+    }
     const id = randomUUID();
-    const { changes } = this.#db
+    const now = Date.now();
+    this.#db
       .prepare(
         `INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at)
-         SELECT ?1, ?2, ?3, ?4, ?5
-         WHERE (SELECT count(*) FROM messages WHERE recipient_id = ?3 AND sender_id = ?2) < ?6`,
+         VALUES (?, ?, ?, ?, ?)`,
       )
-      .run(id, senderId, recipientId, payload, Date.now(), LIMITS.queuedPerSender);
-    return changes === 0 ? undefined : id;
+      .run(id, senderId, recipientId, payload, now);
+    return { id, expiresAt: now + this.#config.messageLifetimeMs };
   }
 
   /** Reads a user's waiting messages, oldest first, starting after a position. */
@@ -377,9 +465,14 @@ export class Store {
       .prepare(
         `SELECT seq, messages.id AS id, username AS "from", payload, queued_at AS queuedAt
          FROM messages JOIN users ON users.id = sender_id
-         WHERE recipient_id = ? AND seq > ? ORDER BY seq LIMIT ?`,
+         WHERE recipient_id = ? AND seq > ? AND queued_at > ? ORDER BY seq LIMIT ?`,
       )
-      .all(recipientId, afterSeq, limit) as unknown as QueuedMessage[];
+      .all(
+        recipientId,
+        afterSeq,
+        Date.now() - this.#config.messageLifetimeMs,
+        limit,
+      ) as unknown as QueuedMessage[];
   }
 
   /** Deletes a delivered message and returns whether it existed. Only its recipient can do this. */

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { defineConfig } from '@playwright/test';
 
 const PORT = 3100;
+const browser = process.env['TEST_BROWSER'] as 'firefox' | 'webkit' | undefined;
 /** Also given to the key swap demo, which one test runs. */
 export const SERVER_ENV = {
   SERVER_PORT: String(PORT),
@@ -17,8 +18,9 @@ export default defineConfig({
   forbidOnly: Boolean(process.env['CI']),
   use: {
     baseURL: `http://localhost:${String(PORT)}`,
-    // Uses the installed Chrome, so no separate browser download is needed.
-    channel: 'chrome',
+    // Uses the installed Chrome, so no separate browser download is needed. The checks on GitHub
+    // also run in Firefox and WebKit, the engine of Safari.
+    ...(browser ? { browserName: browser } : { channel: 'chrome' }),
     trace: 'retain-on-failure',
   },
   webServer: {

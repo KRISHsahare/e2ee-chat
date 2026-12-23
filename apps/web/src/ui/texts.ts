@@ -49,6 +49,7 @@ export function preview({ lastMessage, person }: ConversationSummary, us: string
   if (status === 'unsupported') return 'Needs a newer version of the app';
   if (isDeleted) return 'Message deleted';
   if (status === 'received') return from === undefined ? text : `${from}: ${text}`;
+  if (lastMessage.isUndelivered) return `Not delivered: ${text}`;
   return status === 'failed' ? `Not sent: ${text}` : `You: ${text}`;
 }
 
@@ -110,7 +111,7 @@ export function describeSecurityEvent({ kind, user = '', count = 1 }: SecurityEv
     case 'messages-missing':
       return {
         title: `${countOf(count, 'message')} from ${user} did not arrive`,
-        text: 'Later ones did. The server may be holding messages back. Ask what you missed.',
+        text: 'Later ones did. They may have waited on the server for too long, or it holds them back. Ask what you missed.',
       };
     case 'replay-refused':
       return {

@@ -85,20 +85,37 @@ export const MIGRATIONS = [
     username TEXT PRIMARY KEY
   ) STRICT, WITHOUT ROWID;
 `,
+  `
+  -- For the quotas, which are checked for every message, and for deleting old messages.
+  CREATE INDEX messages_by_sender ON messages (sender_id, recipient_id, length(payload));
+  CREATE INDEX messages_by_time ON messages (queued_at);
+`,
 ];
+
+/** Everything stops while this server waits for another process, so it must not wait for long. */
+const LOCK_TIMEOUT_MS = 200;
+const SQLITE_BUSY = 5;
+
+/** Whether another process was using the database for too long. Trying again later may work. */
+export const isBusy = (error: unknown): boolean =>
+  error instanceof Error &&
+  'errcode' in error &&
+  typeof error.errcode === 'number' &&
+  (error.errcode & 0xff) === SQLITE_BUSY;
 
 /** Opens the SQLite database, creating its folder and updating its tables if needed. */
 export function openDatabase(path: string): DatabaseSync {
   if (path !== ':memory:') {
     mkdirSync(dirname(path), { recursive: true });
   }
-  // Waits if another process is writing, such as the key swap demo. The default is to fail at once.
+  // Nobody is connected yet, so there is time to wait for another process.
   const db = new DatabaseSync(path, { timeout: 5000 });
   // By default SQLite leaves deleted rows readable in the file. These settings overwrite them
   // and avoid a write-ahead log, which would keep copies of deleted messages.
   db.exec('PRAGMA journal_mode = TRUNCATE; PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON;');
   try {
     migrate(db);
+    db.exec(`PRAGMA busy_timeout = ${String(LOCK_TIMEOUT_MS)}`);
   } catch (error) {
     db.close();
     throw error;
