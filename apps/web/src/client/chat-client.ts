@@ -19,21 +19,34 @@ import {
 } from '@e2ee-chat/crypto';
 import { Api } from './api.ts';
 import { Connection, type IncomingMessage } from './connection.ts';
+import { decodeContent, encodeContent } from './content.ts';
 import { fromBase64, fromHex, toHex } from './encoding.ts';
-import { ApiError, IdentityChangedError, SendError, UnknownSessionError } from './errors.ts';
+import {
+  ApiError,
+  ConnectionLostError,
+  IdentityChangedError,
+  RefusedError,
+  SendError,
+  UnknownSessionError,
+} from './errors.ts';
 import {
   type Account,
   type ChatMessage,
+  type ConversationSummary,
   KeyStore,
   type NewPrekey,
   type OneTimePrekey,
+  type OutboxEntry,
+  type Problem,
   type Session,
   checkIdentity,
 } from './key-store.ts';
 
 const SIGNED_PREKEY_ID = 1;
-/** The server's limit for one encrypted message, from docs/API.md. */
-const MAX_PAYLOAD_BYTES = 32 * 1024;
+/** The server accepts 32 KiB. This leaves room for the header, the IV and the tag. */
+const MAX_CONTENT_BYTES = 31 * 1024;
+const MAX_RECONNECT_DELAY_MS = 30_000;
+const RETRY_DELAY_MS = 10_000;
 
 /** Problems with the message itself. Trying again would fail in the same way. */
 const PERMANENT_ERRORS = [
@@ -45,24 +58,31 @@ const PERMANENT_ERRORS = [
   UnknownSessionError,
 ];
 
+export type ConnectionStatus =
+  | 'offline'
+  | 'connecting'
+  | 'online'
+  /** The server does not accept this account. Trying again will not help. */
+  | 'refused';
+
 export interface ChatClientOptions {
   username: string;
   /** For example "https://chat.example", without a slash at the end. */
   serverUrl: string;
-  /** Called once for each new message, after it has been saved. */
-  onMessage?: (message: ChatMessage) => void;
   /** Called for problems that no method call reports, such as a message that cannot be read. */
   onError?: (error: Error) => void;
   /** How many one-time prekeys to keep on the server, and when to upload more. At most 100. */
   prekeys?: { full: number; low: number };
+  /** The first wait before reconnecting. It doubles each time, up to 30 seconds. */
+  reconnectDelayMs?: number;
   /** Replaced in tests, because Node.js does not handle cookies. */
   fetch?: typeof fetch;
   createSocket?: (url: string) => WebSocket;
 }
 
 /**
- * One user on one device. It creates and stores keys, starts encrypted sessions, and sends and
- * receives messages. The protocol is described in docs/PROTOCOL.md.
+ * One user on one device. It creates and stores keys, starts encrypted sessions, sends and
+ * receives messages, and reconnects when needed. Use only one per user at a time. The protocol is described in docs/PROTOCOL.md.
  */
 export class ChatClient {
   readonly username: string;
@@ -74,6 +94,17 @@ export class ChatClient {
   /** Our best guess of how many one-time prekeys the server has left. */
   #prekeysOnServer = 0;
   #lastTask: Promise<unknown> = Promise.resolve();
+  readonly #listeners = new Set<() => void>();
+  #revision = 0;
+  #status: ConnectionStatus = 'offline';
+  #isRunning = false;
+  /** False when we have no session, or do not know. */
+  #isLoggedIn = false;
+  #reconnectLoop: Promise<void> = Promise.resolve();
+  #retryNow: () => void = () => undefined;
+  #outboxLoop: Promise<void> | undefined;
+  #hasOutboxWork = false;
+  #outboxTimer: ReturnType<typeof setTimeout> | undefined;
 
   private constructor(options: ChatClientOptions, store: KeyStore) {
     this.username = options.username;
@@ -125,14 +156,123 @@ export class ChatClient {
     const challenge = await this.#api.requestChallenge(this.username);
     const signature = await sign(signingPrivateKey, 'loginChallenge', challenge);
     this.#prekeysOnServer = await this.#api.logIn(this.username, challenge, signature);
+    this.#isLoggedIn = true;
     await this.#refillPrekeys();
   }
 
-  /** Connects, and starts receiving messages, including any that arrived while offline. */
-  async connect(): Promise<void> {
+  /** Calls the listener after any change. Returns a function that stops it. */
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  };
+
+  /** Goes up with every change to messages or status. */
+  get revision(): number {
+    return this.#revision;
+  }
+
+  get status(): ConnectionStatus {
+    return this.#status;
+  }
+
+  /** Connects, and stays connected until close() is called. */
+  start(): void {
+    if (this.#isRunning) return;
+    this.#isRunning = true;
+    this.#reconnectLoop = this.#stayConnected();
+  }
+
+  /** Checks the connection at once, for example when the computer wakes up. */
+  wake(): void {
+    this.#retryNow();
+    this.#connection?.checkAlive();
+  }
+
+  /** Whether a user with exactly this name exists. */
+  async userExists(username: string): Promise<boolean> {
+    return this.#api.userExists(username);
+  }
+
+  /**
+   * Saves a message and sends it as soon as possible, even if that is after a restart. Its
+   * status shows how far it got.
+   */
+  async send(to: string, text: string): Promise<ChatMessage> {
+    if (to === this.username) throw new SendError('You cannot message yourself');
+    const content = encodeContent({ type: 'text', text });
+    if (new TextEncoder().encode(content).length > MAX_CONTENT_BYTES) {
+      throw new SendError('The message is too long');
+    }
+    const message = await this.#store.addOutgoing(to, text);
+    this.#changed();
+    this.#sendOutbox();
+    return message;
+  }
+
+  async conversations(): Promise<ConversationSummary[]> {
+    return this.#store.conversations();
+  }
+
+  /** The newest messages with one user, oldest first. */
+  async messages(peer: string, limit = 100): Promise<ChatMessage[]> {
+    return this.#store.messages(peer, limit);
+  }
+
+  async markRead(peer: string): Promise<void> {
+    if (await this.#store.markRead(peer)) this.#changed();
+  }
+
+  /** Disconnects after finishing the messages already received. */
+  async close(): Promise<void> {
+    this.#isRunning = false;
+    clearTimeout(this.#outboxTimer);
+    this.#connection?.close();
+    this.#retryNow();
+    await Promise.all([this.#reconnectLoop, this.#outboxLoop]);
+    await this.#lastTask;
+    this.#store.close();
+  }
+
+  #changed(): void {
+    this.#revision += 1;
+    for (const listener of this.#listeners) listener();
+  }
+
+  #setStatus(status: ConnectionStatus): void {
+    if (this.#status === status) return;
+    this.#status = status;
+    this.#changed();
+  }
+
+  async #stayConnected(): Promise<void> {
+    let failures = 0;
+    while (this.#isRunning) {
+      this.#setStatus('connecting');
+      try {
+        if (!this.#isLoggedIn) await this.logIn();
+        this.#connection = await this.#connect();
+        failures = 0;
+        this.#setStatus('online');
+        this.#sendOutbox();
+        await this.#connection.closed;
+      } catch (error) {
+        if (error instanceof ApiError && ['unknown_user', 'login_failed'].includes(error.code)) {
+          this.#setStatus('refused');
+          return;
+        }
+        // Browsers do not say why a WebSocket failed. The session may have expired.
+        this.#isLoggedIn = false;
+      }
+      this.#setStatus('offline');
+      failures += 1;
+      await this.#waitToReconnect(failures);
+    }
+  }
+
+  async #connect(): Promise<Connection> {
     const url = `${this.#options.serverUrl.replace(/^http/, 'ws')}/ws`;
     const socket = this.#options.createSocket?.(url) ?? new WebSocket(url);
-    this.#connection = await Connection.open(socket, {
+    const connection = await Connection.open(socket, {
       onMessage: (message) => {
         void this.#oneAtATime(() => this.#receive(message));
       },
@@ -140,52 +280,106 @@ export class ChatClient {
         this.#options.onError?.(error);
       },
     });
+    // close() may have been called while we were connecting.
+    if (!this.#isRunning) connection.close();
+    return connection;
+  }
+
+  /** Waits longer after each failure, with some randomness so clients do not all return at once. */
+  async #waitToReconnect(failures: number): Promise<void> {
+    if (!this.#isRunning) return;
+    const first = this.#options.reconnectDelayMs ?? 1000;
+    const delay = Math.min(first * 2 ** (failures - 1), MAX_RECONNECT_DELAY_MS);
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, delay * (0.5 + Math.random() / 2));
+      this.#retryNow = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+  }
+
+  /** Starts sending what is in the outbox, or makes sure a run in progress sees new entries. */
+  #sendOutbox(): void {
+    this.#hasOutboxWork = true;
+    this.#outboxLoop ??= this.#runOutbox();
+  }
+
+  async #runOutbox(): Promise<void> {
+    while (this.#hasOutboxWork && this.#isRunning) {
+      this.#hasOutboxWork = false;
+      try {
+        await this.#sendOutboxOnce();
+      } catch (error) {
+        this.#report(error);
+        this.#retryOutboxLater();
+      }
+    }
+    this.#outboxLoop = undefined;
   }
 
   /**
-   * Encrypts and sends a message, starting a session first if needed. Resolves once the server
-   * has saved it. If this throws, the message may still arrive.
+   * Sends one entry at a time, waiting for each confirmation, so messages arrive in order. An
+   * entry leaves the outbox only when confirmed. If the answer is lost, the same message is sent
+   * again, and the recipient ignores the copy because it has the same ID.
    */
-  async send(to: string, text: string): Promise<ChatMessage> {
-    if (to === this.username) throw new SendError('You cannot message yourself');
-    // Messages must be handed to the socket in order, but can be confirmed at the same time.
-    const { message, confirmed } = await this.#oneAtATime(async () => {
-      if (!this.#connection?.isOpen) throw new SendError('Not connected');
-      const session = (await this.#store.sendingSession(to)) ?? (await this.#startSession(to));
-      const recipient = await this.#store.contact(to);
-      if (!recipient) throw new UnknownSessionError(`No identity is saved for ${to}`);
-      const { identity } = await this.#account();
-      const reference: SessionReference = session.handshake
-        ? { type: 'handshake', handshake: session.handshake }
-        : { type: 'session', sessionId: fromHex(session.id) };
-      const payload = await sealMessage(
-        session.messageKey,
-        { senderId: this.username, recipientId: to, sender: identity, recipient },
-        reference,
-        text,
-      );
-      if (payload.length > MAX_PAYLOAD_BYTES) throw new SendError('The message is too long');
-      const { messageId, sentAt } = readUnverifiedHeader(payload);
-      return {
-        message: { peer: to, id: toHex(messageId), direction: 'sent' as const, text, sentAt },
-        confirmed: this.#connection.send(to, payload),
-      };
-    });
-    await confirmed;
-    await this.#store.saveSent(message);
-    return message;
+  async #sendOutboxOnce(): Promise<void> {
+    const blockedPeers = new Set<string>();
+    if (!this.#connection?.isOpen) return;
+    for (const entry of await this.#store.outbox()) {
+      if (blockedPeers.has(entry.peer)) continue;
+      try {
+        const payload = entry.payload ?? (await this.#oneAtATime(() => this.#seal(entry)));
+        await this.#connection.send(entry.peer, payload);
+        await this.#store.markSent(entry);
+        this.#changed();
+      } catch (error) {
+        const problem = permanentProblem(error);
+        if (problem) {
+          await this.#store.markFailed(entry, problem);
+          this.#changed();
+          this.#report(error);
+        } else if (error instanceof ConnectionLostError) {
+          return; // Continues after reconnecting.
+        } else {
+          this.#retryOutboxLater();
+          // A full queue only concerns this recipient. Anything else concerns every message.
+          if (!(error instanceof RefusedError && error.code === 'queue_full')) return;
+          blockedPeers.add(entry.peer);
+        }
+      }
+    }
   }
 
-  /** The saved conversation with one user. */
-  async messages(peer: string): Promise<ChatMessage[]> {
-    return this.#store.messages(peer);
+  #retryOutboxLater(): void {
+    clearTimeout(this.#outboxTimer);
+    this.#outboxTimer = setTimeout(() => {
+      this.#sendOutbox();
+    }, RETRY_DELAY_MS);
   }
 
-  /** Disconnects after finishing the messages already received. */
-  async close(): Promise<void> {
-    this.#connection?.close();
-    await this.#lastTask;
-    this.#store.close();
+  /** Encrypts an outbox entry, starting a session first if needed. */
+  async #seal({ peer, content, ...rest }: OutboxEntry) {
+    const session = (await this.#store.sendingSession(peer)) ?? (await this.#startSession(peer));
+    const recipient = await this.#store.contact(peer);
+    if (!recipient) throw new UnknownSessionError(`No identity is saved for ${peer}`);
+    const { identity } = await this.#account();
+    const reference: SessionReference = session.handshake
+      ? { type: 'handshake', handshake: session.handshake }
+      : { type: 'session', sessionId: fromHex(session.id) };
+    const payload = await sealMessage(
+      session.messageKey,
+      { senderId: this.username, recipientId: peer, sender: identity, recipient },
+      reference,
+      encodeContent(content),
+    );
+    const { messageId } = readUnverifiedHeader(payload);
+    await this.#store.saveSealed({ peer, content, ...rest }, payload, toHex(messageId));
+    return payload;
+  }
+
+  #report(error: unknown): void {
+    this.#options.onError?.(error instanceof Error ? error : new Error(String(error)));
   }
 
   async #createAccount(): Promise<Account> {
@@ -257,21 +451,27 @@ export class ChatClient {
   /** Decrypts, saves and then acknowledges one message. Never throws. */
   async #receive({ id, from, payload }: IncomingMessage): Promise<void> {
     try {
-      const { message, isNew, usedPrekey } = await this.#openAndSave(from, payload);
+      const { usedPrekey } = await this.#openAndSave(from, payload);
       this.#connection?.acknowledge(id);
-      if (!isNew) return;
-      this.#options.onMessage?.(message);
+      this.#changed();
+      this.#sendOutbox(); // Tells the sender that the message arrived.
       if (usedPrekey) {
         this.#prekeysOnServer = Math.max(0, this.#prekeysOnServer - 1);
         await this.#refillPrekeys();
       }
     } catch (error) {
-      // A message that can never be read is dropped, or it would block the queue for good.
+      this.#report(error);
+      // A message that can never be read is acknowledged, or it would block the queue for good.
       // After other errors, such as a full disk, the server keeps it and sends it again.
-      if (PERMANENT_ERRORS.some((type) => error instanceof type)) {
+      if (!PERMANENT_ERRORS.some((type) => error instanceof type)) return;
+      const problem = error instanceof IdentityChangedError ? 'identity_changed' : 'unreadable';
+      try {
+        await this.#store.saveUnreadable(from, id, problem);
         this.#connection?.acknowledge(id);
+        this.#changed();
+      } catch (storeError) {
+        this.#report(storeError);
       }
-      this.#options.onError?.(error instanceof Error ? error : new Error(String(error)));
     }
   }
 
@@ -314,18 +514,18 @@ export class ChatClient {
       { senderId: from, recipientId: this.username, sender, recipient: account.identity },
       payload,
     );
-    const message: ChatMessage = {
+    const message = {
       peer: from,
       id: toHex(header.messageId),
-      direction: 'received',
-      text,
-      sentAt: header.sentAt,
+      // The sender's clock may be wrong, but a message cannot come from the future.
+      sentAt: Math.min(header.sentAt, Date.now()),
+      content: decodeContent(text),
     };
     // The sender has the session, so our own messages no longer need the handshake.
     const session: Session = { peer: from, id: sessionId, messageKey, handshake: null };
     const usedPrekeyId = known.session ? null : (handshake?.oneTimePrekeyId ?? null);
-    const isNew = await this.#store.saveReceived(message, session, sender, usedPrekeyId);
-    return { message, isNew, usedPrekey: usedPrekeyId !== null };
+    await this.#store.saveReceived(message, session, sender, usedPrekeyId);
+    return { usedPrekey: usedPrekeyId !== null };
   }
 
   /** Runs tasks that read and change sessions in order, never overlapping. */
@@ -334,6 +534,17 @@ export class ChatClient {
     this.#lastTask = result.catch(() => undefined);
     return result;
   }
+}
+
+/** Why a message can never be sent, or null if trying again may help. */
+function permanentProblem(error: unknown): Problem | null {
+  if (error instanceof IdentityChangedError) return 'identity_changed';
+  if (error instanceof InvalidSignatureError || error instanceof InvalidPublicKeyError) {
+    return 'invalid_keys';
+  }
+  const isUnknownUser =
+    (error instanceof ApiError || error instanceof RefusedError) && error.code === 'unknown_user';
+  return isUnknownUser ? 'unknown_user' : null;
 }
 
 async function generatePrekeys(count: number): Promise<NewPrekey[]> {

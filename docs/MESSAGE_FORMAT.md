@@ -50,6 +50,18 @@ The header is **readable but not changeable**: the server can see it, but changi
 decryption fail. The four keys in the AAD are not sent. If the two sides disagree about any of them,
 decryption fails.
 
+## Content
+
+The encrypted text is JSON, in one of these forms:
+
+| Content                               | Meaning                                                        |
+| ------------------------------------- | -------------------------------------------------------------- |
+| `{ "type": "text", "text": "Hi" }`    | A message to show, always as plain text                        |
+| `{ "type": "receipt", "ids": [...] }` | The sender of this has saved the messages with these IDs (hex) |
+
+Anything else is treated as unreadable. The server cannot see the type, but it may guess it from the size
+and timing.
+
 ## What a receiver must do
 
 - Reject unknown versions and types. Never guess.

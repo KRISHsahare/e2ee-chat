@@ -3,8 +3,7 @@
 > **This is an educational project and has not been audited.** Do not rely on it to protect real
 > secrets. If you need secure messaging, use an established, reviewed app such as Signal.
 
-This document describes the intended design. The encryption, the server and the client layer in
-`apps/web/src/client` exist, but the web page does not use them yet. How it works is described in
+This document describes what the app protects and what it does not. How it works is described in
 [PROTOCOL.md](PROTOCOL.md).
 
 ## What we protect
@@ -22,7 +21,7 @@ and decrypted on the recipient's device. The server only stores and forwards cip
 
 - **Users must verify each other's keys.** The server distributes public keys, so a hacked server
   could hand out its own key and sit in the middle of a conversation. Encryption alone does not stop
-  this; users need a way to compare keys outside the app. The client remembers the first keys it sees
+  this; users need a way to compare keys outside the app. **The app cannot show keys for comparison yet.** The client remembers the first keys it sees
   for each user and refuses to continue if they change, but it cannot tell whether the first ones were
   genuine.
 - **The client code must be genuine.** See "Malicious JavaScript" below.
@@ -46,7 +45,23 @@ messages and steal keys. Encryption between devices cannot help once a device is
 
 Private keys are stored as non-extractable keys, so a script cannot copy them. It can still **use**
 them while it runs in the page, and someone who copies the browser's files may be able to recover
-them. Received and sent messages are stored on the device without extra encryption.
+them. The message history is stored in the browser **without extra encryption**. It is never uploaded.
+Clearing the browser's data deletes the account and history, and they cannot be recovered.
+
+### Injected JavaScript
+
+A script hidden in a message could read everything and use the keys, which would defeat the encryption.
+Several layers prevent this:
+
+- Messages are shown as plain text only. Links and formatting are deliberately not supported, and ESLint
+  refuses code that turns text into HTML.
+- The Content Security Policy blocks everything except scripts, styles, images and connections from the
+  app's own server. It also blocks inline scripts, `eval`, framing by other sites, and, in browsers with
+  Trusted Types, the functions that turn text into HTML.
+- The app loads nothing from other servers.
+
+During development the policy is weaker, because Vite needs inline scripts. This does not stop altered
+code from the server itself, as described next, or browser extensions.
 
 ### Malicious JavaScript from the server
 

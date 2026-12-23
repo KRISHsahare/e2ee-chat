@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Two users (development only)</title>
+    <link rel="stylesheet" href="/src/index.css" />
+  </head>
+  <body>
+    <main class="notice-screen">
+      <h1>Two users on one computer</h1>
+      <p>
+        Each button opens a window with its own address. The browser keeps keys, messages and logins
+        apart for each address, so the two windows act like two separate people.
+      </p>
+      <button type="button" class="button" data-user="first">Open the first user</button>
+      <button type="button" class="button" data-user="second">Open the second user</button>
+      <p class="hint">This page exists only during development. It is not part of the build.</p>
+    </main>
+    <script type="module" src="./two-users.ts"></script>
+  </body>
+</html>

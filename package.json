@@ -14,8 +14,11 @@
   ],
   "scripts": {
     "dev": "concurrently --kill-others --names server,web --prefix-colors blue,green \"npm run dev -w @e2ee-chat/server\" \"npm run dev -w @e2ee-chat/web\"",
+    "start": "npm run start -w @e2ee-chat/server",
     "test": "vitest run",
     "test:watch": "vitest",
+    "screenshots": "npm run build --workspaces && node apps/web/e2e/screenshots.ts",
+    "test:e2e": "npm run build --workspaces && npm run test:e2e -w @e2ee-chat/web",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "npm run typecheck --workspaces",
@@ -25,6 +28,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^24.0.0",
     "concurrently": "^10.1.0",
     "eslint": "^10.17.0",

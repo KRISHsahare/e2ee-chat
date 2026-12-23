@@ -11,9 +11,25 @@ export class ApiError extends Error {
   }
 }
 
-/** The message could not be sent, or the server did not confirm it. */
+/** The text cannot be sent as it is. */
 export class SendError extends Error {
   override name = 'SendError';
+}
+
+/** The connection closed before the server answered. */
+export class ConnectionLostError extends Error {
+  override name = 'ConnectionLostError';
+}
+
+/** The server refused a WebSocket message. The codes are listed in docs/API.md. */
+export class RefusedError extends Error {
+  override name = 'RefusedError';
+  readonly code: string;
+
+  constructor(code: string) {
+    super(`The server refused a message: ${code}`);
+    this.code = code;
+  }
 }
 
 /**

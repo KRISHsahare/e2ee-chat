@@ -4,6 +4,7 @@ import { type Config, LIMITS } from './config.ts';
 import type { Log } from './log.ts';
 import { areValidPublicKeys, isValidRegistration, verifySignature } from './public-keys.ts';
 import { RateLimiter } from './rate-limiter.ts';
+import { securityHeaders } from './security-headers.ts';
 import { readSession, sessionCookieName, sessionCookieOptions } from './session-cookie.ts';
 import { PrekeyRejectedError, type Session, type Store } from './store.ts';
 import {
@@ -30,18 +31,21 @@ export interface HttpApiOptions {
   store: Store;
   config: Config;
   log: Log;
+  /** Folder with the built web page, if this server should host it. */
+  webRoot: string | undefined;
   /** Called after logout, to close the session's open connections. */
   onLogout: (session: Session) => void;
 }
 
 /** The HTTP API, documented in docs/API.md. */
-export function createHttpApi({ store, config, log, onLogout }: HttpApiOptions): Express {
+export function createHttpApi({ store, config, log, webRoot, onLogout }: HttpApiOptions): Express {
   const app = express();
   app.disable('x-powered-by');
 
   const limiters = {
     register: new RateLimiter(config.rateLimits.register),
     login: new RateLimiter(config.rateLimits.login),
+    lookup: new RateLimiter(config.rateLimits.lookup),
     bundle: new RateLimiter(config.rateLimits.bundle),
     prekeyUpload: new RateLimiter(config.rateLimits.prekeyUpload),
   };
@@ -58,6 +62,12 @@ export function createHttpApi({ store, config, log, onLogout }: HttpApiOptions):
     if (!session) throw new ApiError(401, 'not_logged_in');
     return session;
   };
+
+  const headers = new Headers(securityHeaders());
+  app.use((_req, res, next) => {
+    res.setHeaders(headers);
+    next();
+  });
 
   app.get('/health', (_req, res) => {
     try {
@@ -138,6 +148,15 @@ export function createHttpApi({ store, config, log, onLogout }: HttpApiOptions):
     res.status(201).json({ oneTimePrekeysRemaining: store.countPrekeys(session.userId) });
   });
 
+  // Only exact names, so nobody can list all users.
+  app.get('/api/users/:username', (req, res) => {
+    const session = requireSession(req);
+    limit('lookup', session.userId);
+    const user = store.findUser(parse(usernameSchema, req.params.username));
+    if (!user) throw new ApiError(404, 'unknown_user');
+    res.json({ username: user.username });
+  });
+
   // POST, not GET, because every call uses up a one-time prekey.
   app.post('/api/users/:username/bundle', (req, res) => {
     const session = requireSession(req);
@@ -161,6 +180,8 @@ export function createHttpApi({ store, config, log, onLogout }: HttpApiOptions):
       },
     });
   });
+
+  if (webRoot) app.use(express.static(webRoot));
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'not_found' });

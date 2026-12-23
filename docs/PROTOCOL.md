@@ -96,15 +96,46 @@ those messages include the handshake.
 
 The other session is kept, because messages that use it may still be on their way.
 
+## Sending and delivery
+
+A message goes through these states:
+
+| State             | Meaning                                                            |
+| ----------------- | ------------------------------------------------------------------ |
+| Sending           | Saved on this device, and not yet confirmed by the server          |
+| Sent              | The server has it                                                  |
+| Delivered         | The recipient's device has decrypted and saved it                  |
+| Not sent          | It can never be sent, for example because the user's keys changed  |
+| Could not decrypt | Something arrived that this device cannot read. Shown to recipient |
+
+**Nothing is lost.** The text is saved in an outbox before anything else happens, and leaves it only when
+the server confirms. The server keeps its copy until the recipient has saved the message.
+
+**Nothing is shown twice.** The encrypted message is saved before it is sent. If the connection breaks
+before the answer, the same bytes are sent again after reconnecting. The recipient recognises the
+message ID and ignores the copy.
+
+**Delivered is confirmed by the recipient, not the server.** After saving a message, the recipient sends
+an encrypted receipt through the same outbox. The server cannot forge one, but it can hold one back. A
+receipt means that the message reached the device, not that someone read it. Receipts are not confirmed
+themselves.
+
+**Reconnecting** is automatic, with a wait that grows after each failure and some randomness. The client
+also tries at once when the browser comes online or the page becomes visible. It sends a `ping` every 25
+seconds and reconnects if no answer comes within 10. If the server no longer knows the account, it stops
+trying and says so.
+
+Only one browser tab can use an account at a time. Two would both answer the same messages.
+
 ## Errors
 
-- **The message can never be read** (changed, unknown session, wrong keys): it is acknowledged, dropped
-  and reported through `onError`. Otherwise it would come back at every connection and block the queue.
+- **The message can never be read** (changed, unknown session, wrong keys): it is acknowledged
+  and shown as "Could not decrypt". Otherwise it would come back at every connection and block the queue.
+  The sender is not told, so for them it stays at "Sent".
 - **Anything else** (such as a full disk): it is not acknowledged, and the server sends it again later.
 - **The same message arrives twice**: message IDs are saved with the messages, so the second is
   acknowledged and ignored.
-- **Sending fails without an answer**: the message may or may not have been saved by the server. Sending
-  it again creates a new message, so the recipient could see it twice.
+- **Sending fails without an answer**: the same encrypted message is sent again, as described above.
 
 ## Differences from Signal's X3DH
 

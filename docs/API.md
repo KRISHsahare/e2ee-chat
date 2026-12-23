@@ -12,6 +12,9 @@ plaintext, and no endpoint has a field for either.
 - Unknown fields are refused, not ignored.
 - Errors look like `{ "error": "code" }`.
 
+The server also hosts the built web page from `apps/web/dist`. Every response has a strict Content
+Security Policy, which is explained in [THREAT_MODEL.md](THREAT_MODEL.md).
+
 ## Signatures
 
 A signature covers a label, one zero byte, and then the data. `sign` in `packages/crypto` adds the
@@ -67,9 +70,14 @@ HTTPS.
 
 Ends the session and closes its WebSocket connections. Returns `204`.
 
-## Prekeys
+## Users and prekeys
 
-Both endpoints require login, and return `401 not_logged_in` without it.
+These endpoints require login, and return `401 not_logged_in` without it.
+
+### `GET /api/users/:username`
+
+Checks whether a user exists. Only exact names work, so nobody can list all users. Returns
+`200 { "username" }`. Error: `404 unknown_user`.
 
 ### `POST /api/users/:username/bundle`
 
@@ -111,6 +119,7 @@ too many connections. All messages are JSON text.
 | -------------------------------------------- | ------------------------------------------------------------------------------- |
 | `{ "type": "send", "ref", "to", "payload" }` | Queue an encrypted payload. `ref` is any 1–64 characters, returned in the reply |
 | `{ "type": "ack", "id" }`                    | The message is safely stored, so the server can delete it                       |
+| `{ "type": "ping" }`                         | Asks for a `pong`, to find out whether the connection still works               |
 
 There is no sender field. The server takes the sender from the session and refuses messages that try
 to name one.
@@ -122,9 +131,10 @@ to name one.
 | `{ "type": "queued", "ref", "id" }`                          | The message is saved in the queue |
 | `{ "type": "message", "id", "from", "payload", "queuedAt" }` | A message for you                 |
 | `{ "type": "error", "ref"?, "error" }`                       | A request failed                  |
+| `{ "type": "pong" }`                                         | The answer to `ping`              |
 
 Errors: `invalid_message`, `unknown_user`, `queue_full`, `rate_limited`, `internal_error`. The `ref`
-is only present once the message has been understood.
+is only present when a `send` message was understood.
 
 The server closes the connection with code `4001` when the session ends, and `1009` when a frame is
 too large.
@@ -150,9 +160,13 @@ too large.
 | Registrations per IP address          | 20 per hour    |
 | Login requests per IP address         | 30 per minute  |
 | WebSocket connections per IP address  | 30 per minute  |
+| User lookups per user                 | 60 per minute  |
 | Bundles per user                      | 30 per minute  |
 | Prekey uploads per user               | 10 per minute  |
 | WebSocket messages per user           | 240 per minute |
+
+Acknowledging a waiting message does not count as a WebSocket message, so a long queue can always be
+emptied.
 
 Going over a rate limit returns `429 rate_limited`. Counters are held in memory. Behind a reverse
 proxy, all users share one IP address, so the per-IP limits need changing before deployment.

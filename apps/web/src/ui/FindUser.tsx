@@ -1,0 +1,64 @@
+import { type SubmitEvent, useId, useState } from 'react';
+import type { ChatClient } from '../client/chat-client.ts';
+import { ApiError } from '../client/errors.ts';
+import { peerLink } from './hooks.ts';
+import { USERNAME_RULE, cleanUsername, isUsername } from './usernames.ts';
+
+export function FindUser({ client }: { client: ChatClient }) {
+  const [input, setInput] = useState('');
+  const [message, setMessage] = useState<string | null>(null);
+  const messageId = useId();
+
+  const search = async (event: SubmitEvent) => {
+    event.preventDefault();
+    const username = cleanUsername(input);
+    if (!isUsername(username)) {
+      setMessage(`${USERNAME_RULE}.`);
+    } else if (username === client.username) {
+      setMessage('That is your own username.');
+    } else {
+      setMessage(null);
+      try {
+        if (await client.userExists(username)) {
+          setInput('');
+          location.hash = peerLink(username);
+        } else {
+          setMessage(`Nobody is called ${username}. Check the spelling.`);
+        }
+      } catch (error) {
+        const isLimited = error instanceof ApiError && error.status === 429;
+        setMessage(
+          isLimited ? 'Too many searches. Wait a minute.' : 'The search failed. Try again.',
+        );
+      }
+    }
+  };
+
+  return (
+    <form role="search" className="find-user" onSubmit={(event) => void search(event)}>
+      <label htmlFor="find-user">Find someone by username</label>
+      <div className="find-user-row">
+        <input
+          id="find-user"
+          type="search"
+          value={input}
+          onChange={(event) => {
+            setInput(event.target.value);
+            setMessage(null);
+          }}
+          placeholder="Exact username"
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          aria-describedby={messageId}
+        />
+        <button type="submit" className="button">
+          Find
+        </button>
+      </div>
+      <p id={messageId} className="error" role="alert">
+        {message}
+      </p>
+    </form>
+  );
+}

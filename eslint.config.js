@@ -16,6 +16,17 @@ export default defineConfig([
   {
     files: ['apps/web/**/*.{ts,tsx}'],
     extends: [reactHooks.configs.flat.recommended],
+    rules: {
+      // Turning text into HTML could let a message run scripts, which would defeat the encryption.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "JSXAttribute[name.name='dangerouslySetInnerHTML'], MemberExpression[property.name=/^(innerHTML|outerHTML|insertAdjacentHTML)$/]",
+          message: 'Show text as text. Never turn it into HTML.',
+        },
+      ],
+    },
   },
   {
     // packages/crypto must stay pure: no UI, network, storage or Node-only code.

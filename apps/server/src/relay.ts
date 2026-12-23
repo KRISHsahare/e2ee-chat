@@ -146,23 +146,30 @@ export class Relay {
     const { socket, session } = connection;
     // After close() is called, messages can still arrive until the other side confirms.
     if (socket.readyState !== WebSocket.OPEN) return;
-    if (!this.#messageLimiter.allow(String(session.userId))) {
-      reply(socket, { type: 'error', error: 'rate_limited' });
-      return;
-    }
     const message = isBinary ? undefined : parseSocketMessage(data);
-    if (!message) {
-      reply(socket, { type: 'error', error: 'invalid_message' });
-      return;
-    }
 
-    if (message.type === 'ack') {
-      this.#store.deleteMessage(session.userId, message.id);
+    // Acknowledging a real message is always allowed. Otherwise a long queue could hit the rate
+    // limit, and delivery would stop.
+    if (message?.type === 'ack' && this.#store.deleteMessage(session.userId, message.id)) {
       for (const other of this.#connections.get(session.userId) ?? []) {
         if (other.unacknowledged.delete(message.id)) this.#deliver(other);
       }
       return;
     }
+    if (!this.#messageLimiter.allow(String(session.userId))) {
+      const reference = message?.type === 'send' ? { ref: message.ref } : {};
+      reply(socket, { type: 'error', ...reference, error: 'rate_limited' });
+      return;
+    }
+    if (!message) {
+      reply(socket, { type: 'error', error: 'invalid_message' });
+      return;
+    }
+    if (message.type === 'ping') {
+      reply(socket, { type: 'pong' });
+      return;
+    }
+    if (message.type === 'ack') return;
 
     const { ref } = message;
     const recipient = this.#store.findUser(message.to);

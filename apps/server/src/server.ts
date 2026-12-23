@@ -17,10 +17,17 @@ export interface ChatServerOptions {
   db: DatabaseSync;
   config?: Partial<Config>;
   log?: Log;
+  /** Folder with the built web page, if this server should host it. */
+  webRoot?: string;
 }
 
 /** Connects the HTTP API and the WebSocket relay to one server. */
-export function createChatServer({ db, config, log = consoleLog }: ChatServerOptions): ChatServer {
+export function createChatServer({
+  db,
+  config,
+  log = consoleLog,
+  webRoot,
+}: ChatServerOptions): ChatServer {
   const fullConfig = { ...DEFAULT_CONFIG, ...config };
   const store = new Store(db);
   const relay = new Relay({ store, config: fullConfig, log });
@@ -29,6 +36,7 @@ export function createChatServer({ db, config, log = consoleLog }: ChatServerOpt
       store,
       config: fullConfig,
       log,
+      webRoot,
       onLogout: (session) => {
         relay.closeSession(session);
       },

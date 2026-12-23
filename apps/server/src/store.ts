@@ -228,9 +228,12 @@ export class Store {
       .all(recipientId, afterSeq, limit) as unknown as QueuedMessage[];
   }
 
-  /** Deletes a delivered message. Only its recipient can do this. */
-  deleteMessage(recipientId: number, id: string): void {
-    this.#db.prepare('DELETE FROM messages WHERE id = ? AND recipient_id = ?').run(id, recipientId);
+  /** Deletes a delivered message and returns whether it existed. Only its recipient can do this. */
+  deleteMessage(recipientId: number, id: string): boolean {
+    const { changes } = this.#db
+      .prepare('DELETE FROM messages WHERE id = ? AND recipient_id = ?')
+      .run(id, recipientId);
+    return changes === 1;
   }
 }
 

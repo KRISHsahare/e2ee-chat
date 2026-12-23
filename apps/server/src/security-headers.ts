@@ -1,0 +1,33 @@
+/**
+ * Headers for every response. Injected JavaScript could read messages and use the keys, which
+ * would defeat the encryption, so the page may only run scripts that this server hosts.
+ *
+ * apps/web/vite.config.ts uses the same policy. There, Vite adds small inline scripts and styles
+ * for development, which are allowed by a nonce.
+ */
+export function contentSecurityPolicy(developmentNonce?: string): string {
+  const inline = developmentNonce ? ` 'nonce-${developmentNonce}'` : '';
+  const directives = [
+    "default-src 'none'",
+    `script-src 'self'${inline}`,
+    `style-src 'self'${inline}`,
+    "connect-src 'self'",
+    "img-src 'self'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ];
+  // Blocks APIs that turn text into HTML. Vite's error screen needs them in development.
+  if (!developmentNonce)
+    directives.push("require-trusted-types-for 'script'", "trusted-types 'none'");
+  return directives.join('; ');
+}
+
+export function securityHeaders(developmentNonce?: string): Record<string, string> {
+  return {
+    'Content-Security-Policy': contentSecurityPolicy(developmentNonce),
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Referrer-Policy': 'no-referrer',
+    'X-Content-Type-Options': 'nosniff',
+  };
+}

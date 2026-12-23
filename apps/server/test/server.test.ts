@@ -426,7 +426,50 @@ describe('messages', () => {
   });
 });
 
+describe('user lookup', () => {
+  it('finds exact names only, without using up a prekey', async () => {
+    const alice = await Client.start(address, 'alice');
+    await Client.start(address, 'bob');
+    const lookup = async (name: string, cookie = alice.cookie) =>
+      (await fetch(`http://${address}/api/users/${name}`, { headers: { Cookie: cookie } })).status;
+    expect(await lookup('bob')).toBe(200);
+    expect(await lookup('bo')).toBe(400);
+    expect(await lookup('bobb')).toBe(404);
+    expect(await lookup('bob', '')).toBe(401);
+    expect((await alice.fetchBundle('bob')).oneTimePrekey).not.toBeNull();
+  });
+});
+
+describe('web page', () => {
+  it('is served with a strict security policy', async () => {
+    const policy = (await fetch(`http://${address}/health`)).headers.get('content-security-policy');
+    expect(policy).toContain("default-src 'none'");
+    expect(policy).toContain("script-src 'self';");
+    expect(policy).toContain("trusted-types 'none'");
+    expect(policy).not.toMatch(/unsafe|nonce|\*|https?:/);
+  });
+});
+
 describe('rate limits', () => {
+  it('never apply to acknowledging real messages', async () => {
+    const alice = await Client.start(address, 'alice');
+    const bob = await Client.start(address, 'bob');
+    await alice.connect();
+    for (let i = 0; i < 5; i++) await alice.send('bob', randomPayload());
+    await bob.connect();
+    for (let i = 0; i < DEFAULT_CONFIG.rateLimits.socketMessage.max; i++) {
+      bob.sendRaw({ type: 'ping' });
+    }
+    const replies = [];
+    for (let i = 0; i < DEFAULT_CONFIG.rateLimits.socketMessage.max + 5; i++) {
+      replies.push(await bob.next());
+    }
+    for (const message of replies.filter(({ type }) => type === 'message')) bob.ack(message);
+    bob.sendRaw({ type: 'ping' });
+    expect((await bob.next()).error).toBe('rate_limited');
+    expect(count('messages')).toBe(0);
+  });
+
   const one = { max: 1, windowMs: 60_000 };
 
   it('limit HTTP requests', async () => {
@@ -462,7 +505,7 @@ describe('rate limits', () => {
     expect((await alice.send('alice', randomPayload())).type).toBe('queued');
     await alice.next();
     alice.sendRaw({ type: 'send', ref: '2', to: 'alice', payload: 'AAAA' });
-    expect(await alice.next()).toEqual({ type: 'error', error: 'rate_limited' });
+    expect(await alice.next()).toEqual({ type: 'error', ref: '2', error: 'rate_limited' });
     await expect(alice.connect()).rejects.toThrow('429');
   });
 });

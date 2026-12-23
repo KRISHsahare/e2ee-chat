@@ -72,6 +72,17 @@ export class Api {
     return response.oneTimePrekeysRemaining;
   }
 
+  /** Whether a user with exactly this name exists. */
+  async userExists(username: string): Promise<boolean> {
+    try {
+      await this.#request('GET', `/api/users/${encodeURIComponent(username)}`);
+      return true;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return false;
+      throw error;
+    }
+  }
+
   /** Fetches a user's public keys. This uses up one of their one-time prekeys. */
   async fetchBundle(username: string): Promise<PrekeyBundle> {
     const path = `/api/users/${encodeURIComponent(username)}/bundle`;
@@ -96,8 +107,12 @@ export class Api {
   }
 
   async #post(path: string, body?: unknown): Promise<unknown> {
+    return this.#request('POST', path, body);
+  }
+
+  async #request(method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> {
     const response = await this.#fetch(`${this.#baseUrl}${path}`, {
-      method: 'POST',
+      method,
       ...(body === undefined
         ? {}
         : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),

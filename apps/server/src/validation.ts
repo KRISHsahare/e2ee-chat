@@ -65,4 +65,5 @@ export const socketMessageSchema = z.discriminatedUnion('type', [
     payload: base64(1, LIMITS.payloadBytes),
   }),
   z.strictObject({ type: z.literal('ack'), id: z.uuid() }),
+  z.strictObject({ type: z.literal('ping') }),
 ]);

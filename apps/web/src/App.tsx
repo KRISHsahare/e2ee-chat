@@ -1,28 +1,44 @@
-import { PROTOCOL_VERSION } from '@e2ee-chat/crypto';
-import { useEffect, useState } from 'react';
-import { checkHealth } from './health.ts';
+import { useSyncExternalStore } from 'react';
+import type { Session } from './session.ts';
+import { ChatScreen } from './ui/ChatScreen.tsx';
+import { SignUpScreen } from './ui/SignUpScreen.tsx';
 
-type ServerStatus = 'checking' | 'online' | 'offline';
+export function App({ session }: { session: Session }) {
+  const state = useSyncExternalStore(session.subscribe, session.state);
 
-export function App() {
-  const [status, setStatus] = useState<ServerStatus>('checking');
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void checkHealth(controller.signal).then((healthy) => {
-      if (!controller.signal.aborted) setStatus(healthy ? 'online' : 'offline');
-    });
-    return () => {
-      controller.abort();
-    };
-  }, []);
-
-  return (
-    <main>
-      <h1>E2EE Chat</h1>
-      <p>Educational project. Not audited. The chat page is not built yet.</p>
-      <p role="status">Server: {status}</p>
-      <p>Protocol version: {PROTOCOL_VERSION}</p>
-    </main>
-  );
+  switch (state.name) {
+    case 'loading':
+      return null;
+    case 'signed-out':
+      return (
+        <SignUpScreen
+          lostUsername={state.lostUsername}
+          onSignUp={(username) => session.signUp(username)}
+        />
+      );
+    case 'open-elsewhere':
+      return (
+        <main className="notice-screen">
+          <h1>This chat is open in another tab</h1>
+          <p>
+            Only one tab can use the account {state.username} at a time. If you continue here, the
+            other tab will stop.
+          </p>
+          <button
+            type="button"
+            className="button"
+            onClick={() => void session.takeOver(state.username)}
+          >
+            Use this tab
+          </button>
+        </main>
+      );
+    case 'ready':
+      return (
+        <ChatScreen
+          client={state.client}
+          onDeleteAccount={() => void session.deleteLocalAccount(state.client)}
+        />
+      );
+  }
 }

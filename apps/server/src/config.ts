@@ -30,6 +30,7 @@ export interface Config {
     login: RateLimit;
     connect: RateLimit;
     /** Per logged-in user. */
+    lookup: RateLimit;
     bundle: RateLimit;
     prekeyUpload: RateLimit;
     socketMessage: RateLimit;
@@ -44,6 +45,7 @@ export const DEFAULT_CONFIG: Config = {
     register: { max: 20, windowMs: 60 * MINUTE },
     login: { max: 30, windowMs: MINUTE },
     connect: { max: 30, windowMs: MINUTE },
+    lookup: { max: 60, windowMs: MINUTE },
     bundle: { max: 30, windowMs: MINUTE },
     prekeyUpload: { max: 10, windowMs: MINUTE },
     socketMessage: { max: 240, windowMs: MINUTE },
