@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type { Session } from './session.ts';
 import { ChatScreen } from './ui/ChatScreen.tsx';
 import { forgetDrafts } from './ui/Composer.tsx';
+import { Notice, ReloadNotice } from './ui/Notice.tsx';
 import { SignUpScreen } from './ui/SignUpScreen.tsx';
 
 export function App({ session }: { session: Session }) {
@@ -9,7 +10,13 @@ export function App({ session }: { session: Session }) {
 
   switch (state.name) {
     case 'loading':
-      return null;
+      return (
+        <main className="notice-screen loading">
+          <p>Opening your chats</p>
+        </main>
+      );
+    case 'failed':
+      return <ReloadNotice />;
     case 'signed-out':
       return (
         <SignUpScreen
@@ -19,8 +26,7 @@ export function App({ session }: { session: Session }) {
       );
     case 'open-elsewhere':
       return (
-        <main className="notice-screen">
-          <h1>This chat is open in another tab</h1>
+        <Notice title="This chat is open in another tab">
           <p>
             Only one tab can use the account {state.username} at a time. If you continue here, the
             other tab will stop.
@@ -32,7 +38,7 @@ export function App({ session }: { session: Session }) {
           >
             Use this tab
           </button>
-        </main>
+        </Notice>
       );
     case 'ready':
       return (
@@ -40,6 +46,7 @@ export function App({ session }: { session: Session }) {
           client={state.client}
           onDeleteAccount={() => {
             forgetDrafts();
+            location.hash = '';
             void session.deleteLocalAccount(state.client);
           }}
         />

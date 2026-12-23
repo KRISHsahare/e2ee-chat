@@ -1,5 +1,7 @@
 import { useRef } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
+import { Icon } from './Icon.tsx';
 
 interface KeyChangeWarningProps {
   client: ChatClient;
@@ -13,7 +15,10 @@ export function KeyChangeWarning({ client, peer, onCompare }: KeyChangeWarningPr
 
   return (
     <section className="key-change" role="alert">
-      <h3>The keys for {peer} have changed</h3>
+      <h3>
+        <Icon name="shieldAlert" />
+        The keys for {peer} have changed
+      </h3>
       <p>
         Someone may be pretending to be {peer} to read your messages. You cannot send anything until
         you accept the new keys.
@@ -34,25 +39,18 @@ export function KeyChangeWarning({ client, peer, onCompare }: KeyChangeWarningPr
           Accept new keys
         </button>
       </div>
-      <dialog ref={dialog} aria-labelledby="accept-title">
-        <h2 id="accept-title">Did you compare the new number with {peer}?</h2>
+      <ConfirmDialog
+        dialog={dialog}
+        title={`Did you compare the new number with ${peer}?`}
+        cancel="Do not accept"
+        confirm="Accept the keys"
+        onConfirm={() => void client.acceptNewKeys(peer)}
+      >
         <p>
           If the keys belong to someone else, that person can read everything you send from now on.
           You cannot go back to the old keys.
         </p>
-        <div className="dialog-actions">
-          <button type="button" className="button is-quiet" onClick={() => dialog.current?.close()}>
-            Do not accept
-          </button>
-          <button
-            type="button"
-            className="button is-danger"
-            onClick={() => void client.acceptNewKeys(peer)}
-          >
-            Accept the keys
-          </button>
-        </div>
-      </dialog>
+      </ConfirmDialog>
     </section>
   );
 }

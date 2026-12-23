@@ -42,7 +42,7 @@ createRoot(root).render(
           browser.
         </p>
         <p>
-          <a href="/">Open the chat</a>
+          <a href="/">Open AEGIS</a>
         </p>
       </header>
       <ServerView chat={serverChat} first={firstDelivery} />

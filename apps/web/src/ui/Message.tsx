@@ -5,39 +5,46 @@ import {
   type Problem,
   isIncoming,
 } from '../client/key-store.ts';
+import { Icon, type IconName } from './Icon.tsx';
 import { formatTime } from './format.ts';
 
-const STATUS_TEXT: Record<MessageStatus, string | null> = {
-  sending: 'Sending',
-  sent: 'Sent',
-  delivered: 'Delivered',
-  failed: 'Not sent',
-  received: null,
-  unsupported: null,
-  unreadable: 'Could not decrypt',
+const STATUS: Partial<Record<MessageStatus, { text: string; icon: IconName }>> = {
+  sending: { text: 'Sending', icon: 'clock' },
+  sent: { text: 'Sent', icon: 'check' },
+  delivered: { text: 'Delivered', icon: 'checks' },
+  failed: { text: 'Not sent', icon: 'alert' },
+  unreadable: { text: 'Could not decrypt', icon: 'alert' },
 };
+const BLOCKED = { text: 'Blocked, the keys changed', icon: 'shieldAlert' } as const;
 
 interface MessageProps {
   message: ChatMessage;
   startsGroup: boolean;
+  /** Left out while sending is blocked. */
+  onSendAgain?: ((seq: number) => void) | undefined;
 }
 
-/** One entry in the transcript. The text is always plain text: React escapes it, and links and
- * formatting are deliberately not supported. */
+/** One message. The text is always plain text: React escapes it, and links and formatting are
+ * deliberately not supported. */
 export const Message = memo(
-  function Message({ message, startsGroup }: MessageProps) {
-    const { peer, status, text, sentAt, problem } = message;
+  function Message({ message, startsGroup, onSendAgain }: MessageProps) {
+    const { seq, peer, status, text, sentAt, problem } = message;
     const isTheirs = isIncoming(message);
-    const statusText = STATUS_TEXT[status];
+    const isBlocked = status === 'unreadable' && problem === 'identity_changed';
+    const shown = isBlocked ? BLOCKED : STATUS[status];
+    const classes = [
+      'message',
+      `is-${status}`,
+      isTheirs ? 'from-peer' : 'from-us',
+      startsGroup ? 'starts-group' : '',
+    ];
 
     return (
-      <article className={`message is-${status} ${isTheirs ? 'from-peer' : 'from-us'}`}>
-        <h4 className={startsGroup ? 'message-author' : 'visually-hidden'}>
-          {isTheirs ? peer : 'You'}
-        </h4>
+      <article className={classes.join(' ')}>
+        <h4 className="visually-hidden">{isTheirs ? peer : 'You'}</h4>
         <div className="message-body">
           {status === 'unreadable' ? (
-            <p className="message-problem">{problem && explain(problem, peer)}</p>
+            <p>{problem && explain(problem, peer)}</p>
           ) : status === 'unsupported' ? (
             <p>
               <em>This message needs a newer version of the app, so it cannot be shown.</em>
@@ -47,20 +54,39 @@ export const Message = memo(
               {text}
             </p>
           )}
-          {status === 'failed' && problem && (
-            <p className="message-problem">{explain(problem, peer)}</p>
-          )}
+          <p className="message-meta">
+            <time dateTime={new Date(sentAt).toISOString()}>{formatTime(sentAt)}</time>
+            {shown && (
+              <span className="message-status" title={shown.text}>
+                <Icon name={shown.icon} />
+                <span className="message-status-text">{shown.text}</span>
+              </span>
+            )}
+          </p>
         </div>
-        <p className="message-meta">
-          <time dateTime={new Date(sentAt).toISOString()}>{formatTime(sentAt)}</time>
-          {statusText && <span className="message-status">{statusText}</span>}
-        </p>
+        {status === 'failed' && problem && (
+          <p className="message-problem">
+            {explain(problem, peer)}{' '}
+            {onSendAgain && (
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  onSendAgain(seq);
+                }}
+              >
+                Send again
+              </button>
+            )}
+          </p>
+        )}
       </article>
     );
   },
   // Messages are loaded again after every change, as new but mostly equal objects.
   (before, after) =>
     before.startsGroup === after.startsGroup &&
+    before.onSendAgain === after.onSendAgain &&
     before.message.seq === after.message.seq &&
     before.message.status === after.message.status,
 );

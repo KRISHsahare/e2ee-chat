@@ -8,10 +8,12 @@ import { USERNAME_RULE, cleanUsername } from './usernames.ts';
 export function FindUser({ client }: { client: ChatClient }) {
   const [input, setInput] = useState('');
   const [message, setMessage] = useState<string | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
   const messageId = useId();
 
   const search = async (event: SubmitEvent) => {
     event.preventDefault();
+    if (isBusy) return;
     const username = cleanUsername(input);
     if (!isUsername(username)) {
       setMessage(`${USERNAME_RULE}.`);
@@ -19,6 +21,7 @@ export function FindUser({ client }: { client: ChatClient }) {
       setMessage('That is your own username.');
     } else {
       setMessage(null);
+      setIsBusy(true);
       try {
         if (await client.userExists(username)) {
           setInput('');
@@ -32,6 +35,7 @@ export function FindUser({ client }: { client: ChatClient }) {
           isLimited ? 'Too many searches. Wait a minute.' : 'The search failed. Try again.',
         );
       }
+      setIsBusy(false);
     }
   };
 
@@ -52,8 +56,9 @@ export function FindUser({ client }: { client: ChatClient }) {
           autoCapitalize="none"
           spellCheck={false}
           aria-describedby={messageId}
+          aria-invalid={message !== null}
         />
-        <button type="submit" className="button">
+        <button type="submit" className="button" aria-disabled={isBusy}>
           Find
         </button>
       </div>

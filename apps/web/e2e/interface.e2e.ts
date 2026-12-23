@@ -1,0 +1,231 @@
+/** Every control outside the message flow, on wide screens and on phones. */
+import AxeBuilder from '@axe-core/playwright';
+import { type BrowserContextOptions, type Page, expect, test } from '@playwright/test';
+import { message, openChat, send, signUp } from './helpers.ts';
+
+const PHONE: BrowserContextOptions = {
+  viewport: { width: 320, height: 640 },
+  isMobile: true,
+  hasTouch: true,
+};
+
+/** Runs the automatic accessibility rules, and checks that nothing scrolls sideways. */
+async function check(page: Page, screen: string): Promise<void> {
+  // Colours are wrong while something fades in.
+  await page.evaluate(() => Promise.all(document.getAnimations().map(({ finished }) => finished)));
+  // On phones the list of chats fills the screen. It is a navigation landmark, not the main one.
+  const { violations } = await new AxeBuilder({ page }).disableRules('landmark-one-main').analyze();
+  const found = violations.map(({ id, nodes }) => [id, nodes.map(({ html }) => html)]);
+  expect(found, screen).toEqual([]);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(overflow, `${screen} scrolls sideways`).toBeLessThanOrEqual(0);
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  for (const [size, options] of [
+    ['wide', {}],
+    ['phone', PHONE],
+  ] as const) {
+    test(`every screen is accessible (${colorScheme}, ${size})`, async ({ browser }) => {
+      test.setTimeout(60_000);
+      const names = [`eva_${colorScheme}_${size}`, `max_${colorScheme}_${size}`] as const;
+      const settings = { ...options, colorScheme };
+      const start = await (await browser.newContext(settings)).newPage();
+      await start.goto('/');
+      await start.getByLabel('Choose a username').fill('x');
+      await start.keyboard.press('Enter');
+      await expect(start.getByRole('alert')).toContainText('does not fit');
+      await check(start, 'sign-up with an error');
+      await start.goto('/lab.html');
+      await start.getByRole('button', { name: 'Deliver the message' }).click();
+      await check(start, 'lab');
+
+      const eva = await signUp(browser, names[0], settings);
+      const max = await signUp(browser, names[1]);
+      await check(eva, 'no chats');
+      await openChat(max, names[0]);
+      await send(max, 'Hello Eva');
+      await expect(eva.getByRole('link', { name: /Hello Eva/ })).toBeVisible();
+      await check(eva, 'a chat in the list');
+      await eva.getByRole('link', { name: /Hello Eva/ }).click();
+      await eva.getByLabel(/^Message to/).fill('Hello Max');
+      await eva.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(message(eva, 'Hello Max')).toContainText('Delivered');
+      await check(eva, 'conversation');
+      await eva.getByRole('button', { name: 'Check safety number' }).click();
+      await check(eva, 'safety number');
+      await eva.getByRole('button', { name: 'Mark as verified' }).click();
+      if (size === 'phone') await eva.getByRole('link', { name: 'Details' }).click();
+      await expect(eva.getByText('Compared by you')).toBeVisible();
+      await check(eva, 'details');
+      await eva.goto('/#settings');
+      await check(eva, 'settings');
+      await eva.getByRole('button', { name: 'Delete account' }).click();
+      await check(eva, 'dialog');
+    });
+  }
+}
+
+test('settings: theme, copying the username and deleting the account', async ({ browser }) => {
+  const page = await signUp(browser, 'olga', {
+    colorScheme: 'light',
+    permissions: ['clipboard-read', 'clipboard-write'],
+  });
+  await page.getByRole('button', { name: 'Copy my username' }).click();
+  await expect(page.getByText('Copied')).toBeVisible();
+  await page.getByRole('link', { name: 'Settings' }).click();
+  const scheme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+  await page.getByLabel('Dark').check();
+  expect(await scheme()).toBe('dark');
+  await page.reload();
+  await expect(page.getByLabel('Dark')).toBeChecked();
+  expect(await scheme()).toBe('dark');
+  await page.getByRole('button', { name: 'Copy username' }).click();
+  await expect(page.getByText('Copied')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('olga');
+
+  const remove = page.getByRole('button', { name: 'Delete account' });
+  await remove.click();
+  await page.getByRole('button', { name: 'Keep it' }).click();
+  await expect(page.getByRole('status')).toHaveText('Connected');
+  await remove.click();
+  await page.getByRole('button', { name: 'Delete keys and messages' }).click();
+  await expect(page.getByLabel('Choose a username')).toBeVisible();
+  const databases = await page.evaluate(() => indexedDB.databases());
+  expect(databases).toEqual([]);
+  await page.reload();
+  await expect(page.getByLabel('Choose a username')).toBeVisible();
+});
+
+test('a user called settings can be written to', async ({ browser }) => {
+  const [paula] = await Promise.all([signUp(browser, 'paula'), signUp(browser, 'settings')]);
+  await openChat(paula, 'settings');
+  await send(paula, 'Unusual name');
+  await expect(message(paula, 'Unusual name')).toContainText('Delivered');
+});
+
+test('details: undo the verification and delete the chat', async ({ browser }) => {
+  const [quinn, rosa] = await Promise.all([signUp(browser, 'quinn'), signUp(browser, 'rosa')]);
+  await openChat(quinn, 'rosa');
+  await expect(quinn.getByRole('button', { name: 'Delete chat' })).toHaveCount(0);
+  await send(quinn, 'Hi Rosa');
+  await quinn.getByRole('button', { name: 'Compare numbers' }).click();
+  await quinn.getByRole('button', { name: 'Mark as verified' }).click();
+  await expect(quinn.getByText('Encrypted for rosa only')).toBeVisible();
+  await quinn.getByRole('button', { name: 'Undo verification' }).click();
+  await expect(quinn.getByText('you have not checked that the keys are rosa’s')).toBeVisible();
+
+  await quinn.getByLabel('Message to rosa').fill('An unsent draft');
+  await quinn.getByRole('button', { name: 'Delete chat' }).click();
+  await quinn.getByRole('button', { name: 'Keep the chat' }).click();
+  await expect(message(quinn, 'Hi Rosa')).toBeVisible();
+  await quinn.getByRole('button', { name: 'Delete chat' }).click();
+  await quinn.getByRole('dialog').getByRole('button', { name: 'Delete chat' }).click();
+  await expect(quinn.getByRole('heading', { name: 'Start your first chat' })).toBeVisible();
+  await expect(quinn.getByRole('link', { name: /rosa/ })).toHaveCount(0);
+  await quinn.reload();
+  await openChat(quinn, 'rosa');
+  await expect(quinn.getByRole('article')).toHaveCount(0);
+  await expect(quinn.getByLabel('Message to rosa')).toHaveValue('');
+  await rosa.getByRole('link', { name: /quinn/ }).click();
+  await send(rosa, 'Still here');
+  await expect(message(quinn, 'Still here')).toBeVisible();
+});
+
+test('a failed message is explained and can be sent again', async ({ browser }) => {
+  const sam = await signUp(browser, 'sam');
+  await sam.goto('/#/tina');
+  await send(sam, 'Are you new here?');
+  await expect(message(sam, 'Are you new here?')).toContainText('tina does not have an account');
+  const tina = await signUp(browser, 'tina');
+  await sam.getByRole('button', { name: 'Send again' }).click();
+  await expect(message(sam, 'Are you new here?')).toContainText('Delivered');
+  await expect(sam.getByRole('article')).toHaveCount(1);
+  await expect(tina.getByRole('link', { name: /Are you new here\?/ })).toBeVisible();
+});
+
+test('new messages in other chats are signalled', async ({ browser }) => {
+  const [uma, vera, will] = await Promise.all([
+    signUp(browser, 'uma', PHONE),
+    signUp(browser, 'vera'),
+    signUp(browser, 'will'),
+  ]);
+  await openChat(uma, 'will');
+  await openChat(vera, 'uma');
+  await send(vera, 'Over here');
+  await expect(uma).toHaveTitle('(1) AEGIS');
+  await expect(uma.getByText('New message from vera')).toBeAttached();
+  const back = uma.getByRole('link', { name: 'Back to the chats 1 unread in other chats' });
+  await expect(back).toBeVisible();
+
+  // Behind the details, a message in the open chat stays unread.
+  await uma.getByRole('link', { name: 'Details' }).click();
+  await expect(uma.getByRole('heading', { name: 'Details' })).toBeFocused();
+  await openChat(will, 'uma');
+  await send(will, 'Hidden for now');
+  await expect(uma).toHaveTitle('(2) AEGIS');
+  await uma.getByRole('link', { name: 'Back to the chat', exact: true }).click();
+  await expect(uma).toHaveTitle('(1) AEGIS');
+  await expect(uma.getByRole('heading', { name: 'will', level: 2 })).toBeFocused();
+  await back.click();
+  await expect(uma.getByRole('link', { name: /will/ })).toBeFocused();
+  await uma.getByRole('link', { name: /vera/ }).click();
+  await expect(uma).toHaveTitle('AEGIS');
+});
+
+test('phones: Enter starts a new line, and an open chat shows that it is offline', async ({
+  browser,
+}) => {
+  const [yara, zoe] = await Promise.all([signUp(browser, 'yara', PHONE), signUp(browser, 'zoe')]);
+  await openChat(yara, 'zoe');
+  const input = yara.getByLabel('Message to zoe');
+  await input.fill('One');
+  await input.press('Enter');
+  await input.pressSequentially('Two');
+  await expect(input).toHaveValue('One\nTwo');
+  await expect(yara.getByRole('article')).toHaveCount(0);
+  await yara.getByRole('button', { name: 'Send', exact: true }).tap();
+  await expect(yara.getByRole('article')).toContainText('Delivered');
+  await zoe.getByRole('link', { name: /yara/ }).click();
+
+  yara.removeAllListeners('console');
+  await yara.route('**/api/**', (route) => route.abort());
+  await yara.goto('/#/zoe');
+  await yara.reload();
+  await expect(yara.locator('.connection-pill')).toContainText('Offline');
+  await expect(yara.locator('.connection-pill p')).toBeVisible();
+  await input.fill('Later');
+  await yara.getByRole('button', { name: 'Send', exact: true }).tap();
+  await expect(message(yara, 'Later')).toContainText('Sending');
+  await yara.unroute('**/api/**');
+  await expect(message(yara, 'Later')).toContainText('Delivered', { timeout: 15_000 });
+  await expect(yara.locator('.connection-pill p')).toHaveCount(0);
+});
+
+test('a browser that cannot store anything gets an explanation', async ({ browser }) => {
+  const page = await signUp(browser, 'nora');
+  page.removeAllListeners('console');
+  await page.addInitScript(() => {
+    indexedDB.open = () => {
+      throw new DOMException('No storage', 'InvalidStateError');
+    };
+  });
+  await page.reload();
+  await expect(page.getByRole('heading')).toHaveText('The app could not continue');
+  await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
+});
+
+test('an account that the server does not know leads to the settings', async ({ browser }) => {
+  const page = await signUp(browser, 'kira');
+  page.removeAllListeners('console');
+  await page.route('**/api/login/challenge', (route) =>
+    route.fulfill({ status: 200, json: { challenge: btoa('x'.repeat(32)) } }),
+  );
+  await page.route('**/api/login', (route) =>
+    route.fulfill({ status: 401, json: { error: 'login_failed' } }),
+  );
+  await page.reload();
+  await expect(page.getByRole('status')).toHaveText('The server does not know this account');
+  await page.getByRole('link', { name: 'delete the account in the settings' }).click();
+  await expect(page.getByRole('button', { name: 'Delete account' })).toBeVisible();
+});

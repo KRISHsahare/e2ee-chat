@@ -93,7 +93,9 @@ This has limits:
 - **The first messages are weaker without a one-time prekey.** Messages sent before the first reply can then
   be decrypted by someone who later steals the recipient's long-term keys, because the signed prekey is
   never replaced.
-- **Deleted may not mean erased.** The app deletes keys from the browser's database, but cannot make sure
+- **Deleting a chat deletes your copy only.** The other user keeps theirs. Your browser also keeps the keys, the
+  verification and the IDs of the messages, so that the chat can continue and repeats are still recognised.
+- **Deleted may not mean erased.** The app deletes keys and messages from the browser's database, but cannot make sure
   that the browser or the disk keeps no old copy.
 
 ### Known weaknesses

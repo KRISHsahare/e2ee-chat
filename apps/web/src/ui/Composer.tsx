@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type SubmitEvent, useEffect, useRef, useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
 import { SendError } from '../client/errors.ts';
+import { Icon } from './Icon.tsx';
 
 /** Unsent text for each conversation, while the page is open. */
 const drafts = new Map<string, string>();
@@ -9,6 +10,11 @@ const drafts = new Map<string, string>();
 export const forgetDrafts = () => {
   drafts.clear();
 };
+
+export const forgetDraft = (peer: string) => drafts.delete(peer);
+
+/** On-screen keyboards have no Shift and Enter, so there Enter has to start a new line. */
+const hasKeyboard = () => matchMedia('(pointer: fine)').matches;
 
 interface ComposerProps {
   client: ChatClient;
@@ -23,7 +29,7 @@ export function Composer({ client, peer, onSent }: ComposerProps) {
 
   // On touch screens this would open the keyboard over the conversation.
   useEffect(() => {
-    if (matchMedia('(pointer: fine)').matches) input.current?.focus();
+    if (hasKeyboard()) input.current?.focus();
   }, []);
 
   const update = (value: string) => {
@@ -57,7 +63,8 @@ export function Composer({ client, peer, onSent }: ComposerProps) {
 
   const onKeyDown = (event: KeyboardEvent) => {
     // While composing, for example in Japanese, Enter accepts a word.
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    const isPlainEnter = event.key === 'Enter' && !event.shiftKey;
+    if (isPlainEnter && !event.nativeEvent.isComposing && hasKeyboard()) {
       event.preventDefault();
       void send();
     }
@@ -65,7 +72,9 @@ export function Composer({ client, peer, onSent }: ComposerProps) {
 
   return (
     <form className="composer" onSubmit={submit}>
-      <label htmlFor="message">Message to {peer}</label>
+      <label htmlFor="message" className="visually-hidden">
+        Message to {peer}
+      </label>
       <textarea
         ref={input}
         id="message"
@@ -75,11 +84,13 @@ export function Composer({ client, peer, onSent }: ComposerProps) {
           update(event.target.value);
         }}
         onKeyDown={onKeyDown}
+        placeholder="Write a message"
         dir="auto"
         aria-describedby="composer-hint composer-error"
       />
-      <button type="submit" className="button">
-        Send
+      <button type="submit" className="button send">
+        <Icon name="send" />
+        <span className="visually-hidden">Send</span>
       </button>
       <p id="composer-hint" className="hint">
         Enter sends. Shift and Enter starts a new line.

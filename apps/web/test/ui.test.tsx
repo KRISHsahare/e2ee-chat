@@ -1,8 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
+import type { ChatMessage } from '../src/client/key-store.ts';
 import { isUsername } from '../src/client/username.ts';
 import { Message } from '../src/ui/Message.tsx';
 import { SignUpScreen } from '../src/ui/SignUpScreen.tsx';
+import { parseRoute } from '../src/ui/hooks.ts';
 import { cleanUsername } from '../src/ui/usernames.ts';
 
 const onSignUp = () => Promise.resolve();
@@ -42,4 +44,41 @@ it('shows message text as plain text', () => {
   );
   expect(html).toContain('&lt;img src=x onerror=alert(1)&gt; https://example.com');
   expect(html).not.toMatch(/<img|<a /);
+});
+
+const failed: ChatMessage = {
+  seq: 1,
+  peer: 'bob',
+  id: null,
+  status: 'failed',
+  text: 'Hello',
+  sentAt: 0,
+  problem: 'unknown_user',
+};
+
+it('offers to send a failed message again, unless sending is blocked', () => {
+  const withAction = renderToStaticMarkup(
+    <Message startsGroup message={failed} onSendAgain={() => undefined} />,
+  );
+  expect(withAction).toContain('Send again');
+  const blocked = renderToStaticMarkup(<Message startsGroup message={failed} />);
+  expect(blocked).toContain('Not sent');
+  expect(blocked).not.toContain('Send again');
+});
+
+it('says that a message was blocked, not that it could not be decrypted', () => {
+  const message: ChatMessage = { ...failed, status: 'unreadable', problem: 'identity_changed' };
+  const html = renderToStaticMarkup(<Message startsGroup message={message} />);
+  expect(html).toContain('Blocked, the keys changed');
+  expect(html).not.toContain('Could not decrypt');
+});
+
+it('reads the open screen from the address', () => {
+  expect(parseRoute('')).toEqual({ name: 'home' });
+  expect(parseRoute('#settings')).toEqual({ name: 'settings' });
+  expect(parseRoute('#/settings')).toEqual({ name: 'chat', peer: 'settings', showsDetails: false });
+  expect(parseRoute('#/bob/details')).toEqual({ name: 'chat', peer: 'bob', showsDetails: true });
+  for (const hash of ['#/Bob', '#/bob/other', '#/../bob', '#/bo b']) {
+    expect(parseRoute(hash)).toEqual({ name: 'home' });
+  }
 });

@@ -66,7 +66,7 @@ export function ServerView({ chat, first }: { chat: SampleChat; first: Delivery 
       <div className="views">
         <div>
           <h3>Alice and Bob see</h3>
-          <p className="plaintext" data-testid="plaintext">
+          <p className="plaintext" data-testid="plaintext" aria-live="polite">
             {text}
           </p>
         </div>

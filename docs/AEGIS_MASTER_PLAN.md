@@ -1,6 +1,6 @@
 # AEGIS master plan
 
-Status: **phase 0 is built.** Everything after it is a proposal, and each phase needs its own approval.
+Status: **phases 0 and 1 are built.** Everything after it is a proposal, and each phase needs its own approval.
 Audited commit: `38b61f9`, 23 December 2026. Sections 3 and 4 describe the code as it was then.
 
 > AEGIS stays an educational, unaudited project until an independent review says otherwise. No phase below changes
@@ -176,8 +176,9 @@ and native `dialog` and form controls already work under the strict security pol
 
 - Dark first, with the light theme kept at equal quality.
 - Three columns on wide screens (chats, conversation, details), two on tablets, one on phones.
-- Routes in the address hash, as today: `#/name`, `#/settings`, `#/security`.
-- Fonts hosted by the app itself, because the policy allows no other servers.
+- Routes in the address hash, as today: `#/name` and `#settings`. App screens have no slash, because `#/settings` is the chat
+  with a user called settings.
+- Fonts of the operating system. Hosted ones would need a package and a looser security policy, for little gain.
 - Motion under 200 ms, on opacity and transform only, and none with reduced motion.
 
 ### Message content
@@ -491,9 +492,13 @@ Done when:
 - The header claims "for ben only" only after the numbers were compared, and accepting new keys needs a second step.
 - Random input never crashes the parsers.
 
-### Phase 1: Design system and messaging UI (L)
+### Phase 1: Design system and messaging UI (L), done
 
 AEGIS name and look, tokens, three-column layout, settings page, U3 to U11, sending again, deleting a chat locally.
+
+The name changed only where people see it. Deleting a chat keeps the keys and the verification, because the other user still has the
+session. Measured in Chrome with 5,001 messages shown: drawing a new message takes about 21 ms (28 ms before), showing them all takes
+5.7 s for 50 presses of "Show earlier messages" (7.8 s before), and scrolling stays at 60 frames per second, as before.
 
 Done when: the brief's main flows work by keyboard and at 320 px, axe finds no serious problem on any screen in both themes, every
 control does something, and 5,000 messages in one chat stay smooth (measured before and after).

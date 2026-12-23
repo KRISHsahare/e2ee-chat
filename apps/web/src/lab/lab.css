@@ -1,4 +1,4 @@
-/* The Security Lab. Shared parts, such as colours and buttons, are in ../index.css. */
+/* The Security Lab. Shared parts, such as colours and buttons, are in ../styles. */
 
 body {
   background: var(--surface);
@@ -10,16 +10,12 @@ body {
   padding: clamp(1.5rem, 5vw, 4rem) clamp(1rem, 4vw, 3rem);
 }
 
-.lab a {
-  color: inherit;
-  text-underline-offset: 0.2em;
-}
-
 .lab-header {
   max-inline-size: 40rem;
 }
 
 .lab-header h1 {
+  margin-block-start: var(--space-6);
   font-size: clamp(2.25rem, 1.4rem + 3.5vw, 4rem);
   line-height: 1.05;
   letter-spacing: -0.02em;
@@ -27,14 +23,16 @@ body {
 
 .lab-header p {
   margin-block-start: 1rem;
-  font-size: 1.125rem;
+  font-size: var(--text-lg);
 }
 
 .demo {
   display: grid;
+  border-block-start: 1px solid var(--line);
+  padding-block-start: var(--space-6);
   grid-template-columns: minmax(0, 19rem) minmax(0, 1fr);
   gap: 1.5rem clamp(2rem, 5vw, 4.5rem);
-  margin-block-start: clamp(3.5rem, 8vw, 6rem);
+  margin-block-start: clamp(2.5rem, 6vw, 4.5rem);
 }
 
 .demo-text {
@@ -42,7 +40,7 @@ body {
 }
 
 .demo-text h2 {
-  font-size: 1.75rem;
+  font-size: var(--text-2xl);
   letter-spacing: -0.01em;
 }
 
@@ -57,12 +55,12 @@ body {
   gap: 1rem;
 }
 
-.demo-work > :not(button) {
+.demo-work > :not(button, .visually-hidden) {
   inline-size: 100%;
 }
 
 .demo-work h3 {
-  font-size: 1.125rem;
+  font-size: var(--text-lg);
 }
 
 .demo-work h3:not(:first-child) {
@@ -70,8 +68,8 @@ body {
 }
 
 .bytes {
-  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  font-size: 0.875rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
@@ -104,7 +102,7 @@ body {
   inline-size: fit-content;
   margin-block-start: 0.75rem;
   padding: 0.25rem 0.75rem;
-  border-radius: 0.25rem;
+  border-radius: var(--radius-sm);
   background: var(--marker);
   color: var(--marker-ink);
   overflow-wrap: anywhere;
@@ -123,7 +121,7 @@ body {
 }
 
 .record dt {
-  font-size: 0.9375rem;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
@@ -140,7 +138,7 @@ body {
   margin-block-start: 0.5rem;
   padding: 0.75rem;
   border: 0;
-  border-radius: 0.375rem;
+  border-radius: var(--radius-md);
   background: var(--page);
 }
 
@@ -156,10 +154,10 @@ body {
   min-block-size: 2.5rem;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 0.25rem;
+  border-radius: var(--radius-sm);
   background: var(--page);
-  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  font-size: 0.9375rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -176,7 +174,7 @@ body {
 .outcome {
   padding: 0.75rem 1rem;
   border: 1px solid var(--control-line);
-  border-radius: 0.375rem;
+  border-radius: var(--radius-md);
 }
 
 .outcome p {
@@ -227,13 +225,13 @@ body {
 
 .route > div {
   padding: 0.75rem;
-  border-radius: 0.375rem;
+  border-radius: var(--radius-md);
   background: var(--page);
 }
 
 .route dt {
   color: var(--ink-soft);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
 .route .is-exposed dd {
@@ -277,7 +275,7 @@ tbody th {
 
 mark {
   padding: 0.125rem 0.375rem;
-  border-radius: 0.25rem;
+  border-radius: var(--radius-sm);
   background: var(--marker);
   color: var(--marker-ink);
 }
@@ -301,7 +299,7 @@ mark {
   }
 
   .numbers .digits {
-    font-size: 1.125rem;
+    font-size: var(--text-lg);
   }
 
   th,

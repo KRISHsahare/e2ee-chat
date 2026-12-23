@@ -11,6 +11,8 @@ export type SessionState =
   /** lostUsername is set when the browser has deleted this user's keys. */
   | { name: 'signed-out'; lostUsername: string | null }
   | { name: 'open-elsewhere'; username: string }
+  /** The browser's storage could not be opened. */
+  | { name: 'failed' }
   | { name: 'ready'; client: ChatClient };
 
 /**
@@ -31,6 +33,15 @@ export class Session {
 
   /** Opens the account saved in this browser, if there is one. */
   async start(): Promise<void> {
+    try {
+      await this.#openSaved();
+    } catch (error) {
+      console.error(error);
+      this.#setState({ name: 'failed' });
+    }
+  }
+
+  async #openSaved(): Promise<void> {
     const username = localStorage.getItem(USERNAME_KEY);
     if (username === null) {
       this.#setState({ name: 'signed-out', lostUsername: null });
@@ -53,8 +64,12 @@ export class Session {
       await this.#open(username);
     } catch (error) {
       // The other tab has a newer version of the app, and has updated the data for it.
-      if (!(error instanceof DOMException && error.name === 'VersionError')) throw error;
-      location.reload();
+      if (error instanceof DOMException && error.name === 'VersionError') {
+        location.reload();
+        return;
+      }
+      console.error(error);
+      this.#setState({ name: 'failed' });
     }
   }
 

@@ -1,0 +1,8 @@
+/* The chat itself. Shared parts are in ../index.css. */
+@import './sign-up.css';
+@import './layout.css';
+@import './sidebar.css';
+@import './conversation.css';
+@import './message.css';
+@import './details.css';
+@import './settings.css';

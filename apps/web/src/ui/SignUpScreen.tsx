@@ -1,6 +1,7 @@
 import { type SubmitEvent, useId, useRef, useState } from 'react';
 import { ApiError } from '../client/errors.ts';
 import { isUsername } from '../client/username.ts';
+import { Brand } from './Brand.tsx';
 import { USERNAME_RULE, cleanUsername } from './usernames.ts';
 
 interface SignUpScreenProps {
@@ -42,6 +43,7 @@ export function SignUpScreen({ lostUsername, onSignUp }: SignUpScreenProps) {
   return (
     <main className="sign-up">
       <div className="sign-up-intro">
+        <Brand />
         <h1>Messages only the two of you can read</h1>
         <p>
           Your browser encrypts each message before it leaves. The server passes it on without being

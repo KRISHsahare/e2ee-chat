@@ -1,4 +1,4 @@
-# E2EE Chat
+# AEGIS
 
 **A web chat where the server passes on messages it cannot read, with a lab where you can attack the encryption yourself.**
 
@@ -11,9 +11,9 @@
 
 ![A conversation between two people, with a delivery state beside each message](docs/images/chat-light.png)
 
-| Sign-up                                                                           | Dark theme                                                  | Phone                                                    |
-| --------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------- |
-| ![Sign-up page with a warning about losing browser data](docs/images/sign-up.png) | ![The same conversation in dark](docs/images/chat-dark.png) | ![A conversation on a phone](docs/images/phone-dark.png) |
+| Sign-up                                                                           | Dark theme                                                  | Settings                                                                                                 | Phone                                                    |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| ![Sign-up page with a warning about losing browser data](docs/images/sign-up.png) | ![The same conversation in dark](docs/images/chat-dark.png) | ![Settings with the username, the theme and what the encryption does not hide](docs/images/settings.png) | ![A conversation on a phone](docs/images/phone-dark.png) |
 
 ## Features
 
@@ -23,7 +23,8 @@
 - **Offline delivery:** messages wait on the server, encrypted, until the other person is back
 - **Delivery states**, reconnection, and sending again without duplicates
 - **No passwords:** you log in by signing a challenge with a key that stays in your browser
-- **Light and dark themes**, for phones and desktops, usable with the keyboard alone
+- **Control over your copy:** send a failed message again, or delete a chat from your browser
+- **Light and dark themes**, for phones, tablets and desktops, usable with the keyboard alone
 
 **Your account and messages exist only in your browser. Clearing its data deletes both, and there is no
 backup.**
@@ -124,6 +125,7 @@ cannot reach real accounts.
 - `apps/web`: React and Vite
   - `src/client`: the chat client, without UI
   - `src/ui`: the screens
+  - `src/styles`: the design system, with every colour, size and duration in `tokens.css`
   - `src/lab`: the Security Lab
   - `e2e`: browser tests and the screenshot script
 

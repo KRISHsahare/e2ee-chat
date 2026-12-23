@@ -116,6 +116,7 @@ export class ChatClient {
   #lastTask: Promise<unknown> = Promise.resolve();
   readonly #listeners = new Set<() => void>();
   #revision = 0;
+  readonly #revisions = new Map<string, number>();
   #status: ConnectionStatus = 'offline';
   #isRunning = false;
   /** False when we have no session, or do not know. */
@@ -186,9 +187,14 @@ export class ChatClient {
     return () => this.#listeners.delete(listener);
   };
 
-  /** Goes up with every change to messages or status. */
+  /** Goes up with every change to any conversation. */
   get revision(): number {
     return this.#revision;
+  }
+
+  /** Goes up with every change to the messages or keys of one user. */
+  revisionOf(peer: string): number {
+    return this.#revisions.get(peer) ?? 0;
   }
 
   get status(): ConnectionStatus {
@@ -224,9 +230,25 @@ export class ChatClient {
       throw new SendError('The message is too long');
     }
     const message = await this.#store.addOutgoing(to, text);
-    this.#changed();
+    this.#changed(to);
     this.#sendOutbox();
     return message;
+  }
+
+  /** Sends a failed message again, as a new one. Does nothing if it has not failed. */
+  async sendAgain(peer: string, seq: number): Promise<void> {
+    if (!(await this.#store.replaceFailed(peer, seq))) return;
+    this.#changed(peer);
+    this.#sendOutbox();
+  }
+
+  /**
+   * Deletes the messages with one user from this device, and does not send those still waiting.
+   * What we know about their keys stays, or the server could swap them without us noticing.
+   */
+  async deleteConversation(peer: string): Promise<void> {
+    await this.#oneAtATime(() => this.#store.deleteConversation(peer));
+    this.#changed(peer);
   }
 
   async conversations(): Promise<ConversationSummary[]> {
@@ -239,7 +261,7 @@ export class ChatClient {
   }
 
   async markRead(peer: string): Promise<void> {
-    if (await this.#store.markRead(peer)) this.#changed();
+    if (await this.#store.markRead(peer)) this.#changed(peer);
   }
 
   /** What we know about a user's keys. Undefined until the first message with them. */
@@ -258,16 +280,16 @@ export class ChatClient {
     };
   }
 
-  /** Records that the user compared the safety number. */
-  async markVerified(peer: string): Promise<void> {
-    await this.#store.markVerified(peer);
-    this.#changed();
+  /** Records whether the user has compared the safety number. */
+  async markVerified(peer: string, isVerified = true): Promise<void> {
+    await this.#store.markVerified(peer, isVerified);
+    this.#changed(peer);
   }
 
   /** Allows sending again, using the new keys. They are not verified yet. */
   async acceptNewKeys(peer: string): Promise<void> {
     await this.#oneAtATime(() => this.#store.acceptNewIdentity(peer));
-    this.#changed();
+    this.#changed(peer);
   }
 
   /** Disconnects after finishing the messages already received. */
@@ -281,15 +303,21 @@ export class ChatClient {
     this.#store.close();
   }
 
-  #changed(): void {
+  /** Something about one user changed. */
+  #changed(peer: string): void {
     this.#revision += 1;
+    this.#revisions.set(peer, this.revisionOf(peer) + 1);
+    this.#notify();
+  }
+
+  #notify(): void {
     for (const listener of this.#listeners) listener();
   }
 
   #setStatus(status: ConnectionStatus): void {
     if (this.#status === status) return;
     this.#status = status;
-    this.#changed();
+    this.#notify();
   }
 
   async #stayConnected(): Promise<void> {
@@ -388,7 +416,7 @@ export class ChatClient {
         if (!payload) continue;
         await this.#connection.send(entry.peer, payload);
         await this.#store.markSent(entry);
-        this.#changed();
+        if (entry.messageSeq !== null) this.#changed(entry.peer); // Receipts are not shown.
       } catch (error) {
         const problem = permanentProblem(error);
         if (problem) {
@@ -396,7 +424,7 @@ export class ChatClient {
             await this.#store.blockChangedIdentity(entry.peer, error.newIdentity);
           }
           await this.#store.markFailed(entry, problem);
-          this.#changed();
+          this.#changed(entry.peer);
           this.#report(error);
         } else if (error instanceof ConnectionLostError) {
           return; // Continues after reconnecting.
@@ -522,7 +550,7 @@ export class ChatClient {
     try {
       await this.#openAndSave(from, payload);
       this.#connection?.acknowledge(id);
-      this.#changed();
+      this.#changed(from);
       this.#sendOutbox(); // Tells the sender that the message arrived.
     } catch (error) {
       this.#report(error);
@@ -536,7 +564,7 @@ export class ChatClient {
         }
         await this.#store.saveUnreadable(from, id, problem);
         this.#connection?.acknowledge(id);
-        this.#changed();
+        this.#changed(from);
         this.#sendOutbox(); // Marks waiting messages as not sent if the peer is blocked now.
       } catch (storeError) {
         this.#report(storeError);

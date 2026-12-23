@@ -141,7 +141,10 @@ interface Schema extends DBSchema {
   outbox: { key: number; value: OutboxEntry };
   /** Received messages that we have not yet told the sender about. */
   receipts: { key: [string, string]; value: { peer: string; id: string } };
-  /** Receipts that others sent us. Text messages are recognised by their ID in `messages`. */
+  /**
+   * Receipts that others sent us, and messages the user deleted. Other messages are recognised by
+   * their ID in `messages`.
+   */
   handledReceipts: { key: [string, string]; value: { peer: string; id: string } };
   /** The one KeyStore that may write. */
   owner: { key: string; value: string };
@@ -275,11 +278,11 @@ export class KeyStore {
     return this.#db.get('contacts', username);
   }
 
-  async markVerified(username: string): Promise<void> {
+  async markVerified(username: string, isVerified: boolean): Promise<void> {
     const tx = await this.#write();
     const contact = await tx.objectStore('contacts').get(username);
     if (contact && !contact.newIdentity) {
-      await tx.objectStore('contacts').put({ ...contact, isVerified: true });
+      await tx.objectStore('contacts').put({ ...contact, isVerified });
     }
     await tx.done;
   }
@@ -417,25 +420,46 @@ export class KeyStore {
   /** Saves our message and puts it in the outbox. Refuses while the peer's new keys are blocked. */
   async addOutgoing(peer: string, text: string): Promise<ChatMessage> {
     const tx = await this.#write();
-    checkNotBlocked(await tx.objectStore('contacts').get(peer));
-    const message: Omit<ChatMessage, 'seq'> = {
-      peer,
-      id: null,
-      status: 'sending',
-      text,
-      sentAt: Date.now(),
-      problem: null,
-    };
-    const seq = await tx.objectStore('messages').add(message as ChatMessage);
-    const conversations = tx.objectStore('conversations');
-    const unread = (await conversations.get(peer))?.unread ?? 0;
-    await conversations.put({ peer, unread, lastSeq: seq });
-    const content: Content = { type: 'text', text };
-    await tx
-      .objectStore('outbox')
-      .add({ peer, content, payload: null, messageSeq: seq } as unknown as OutboxEntry);
+    const message = await addToOutbox(tx, peer, text);
     await tx.done;
-    return { ...message, seq };
+    return message;
+  }
+
+  /**
+   * Replaces a failed message by a new one with the same text. Returns false if there is no such
+   * message. Refuses while the peer's new keys are blocked.
+   */
+  async replaceFailed(peer: string, seq: number): Promise<boolean> {
+    const tx = await this.#write();
+    const messages = tx.objectStore('messages');
+    const failed = await messages.get(seq);
+    const isFailed = failed?.peer === peer && failed.status === 'failed';
+    if (isFailed) {
+      await addToOutbox(tx, peer, failed.text);
+      await messages.delete(seq);
+    }
+    await tx.done;
+    return isFailed;
+  }
+
+  /** Deletes all messages with one user, but not their keys. */
+  async deleteConversation(peer: string): Promise<void> {
+    const tx = await this.#write();
+    const messages = tx.objectStore('messages');
+    for (const { seq, id, status } of await messages.index('byPeer').getAll(allOf(peer))) {
+      // Remembered, so that it is still recognised if the server repeats it.
+      if (id !== null && isIncoming({ status })) {
+        await tx.objectStore('handledReceipts').put({ peer, id });
+      }
+      await messages.delete(seq);
+    }
+    for (const entry of await tx.objectStore('outbox').getAll()) {
+      if (entry.peer === peer && entry.messageSeq !== null) {
+        await tx.objectStore('outbox').delete(entry.seq);
+      }
+    }
+    await tx.objectStore('conversations').delete(peer);
+    await tx.done;
   }
 
   /** Moves waiting receipts into the outbox, then returns everything there, oldest first. */
@@ -515,15 +539,10 @@ export class KeyStore {
 
   /** The newest messages with one user, oldest first. */
   async messages(peer: string, limit: number): Promise<ChatMessage[]> {
-    const messages: ChatMessage[] = [];
-    const range = IDBKeyRange.bound([peer, 0], [peer, Infinity]);
     const index = this.#db.transaction('messages').store.index('byPeer');
-    let cursor = await index.openCursor(range, 'prev');
-    while (cursor && messages.length < limit) {
-      messages.push(cursor.value);
-      cursor = await cursor.continue();
-    }
-    return messages.reverse();
+    let first = await index.openKeyCursor(allOf(peer), 'prev');
+    if (limit > 1) first = (await first?.advance(limit - 1)) ?? null;
+    return index.getAll(allOf(peer, first?.primaryKey));
   }
 
   async markRead(peer: string): Promise<boolean> {
@@ -572,6 +591,31 @@ function createFirstStores(db: IDBPDatabase<Schema>): void {
   db.createObjectStore('conversations', { keyPath: 'peer' });
   db.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
   db.createObjectStore('receipts', { keyPath: ['peer', 'id'] });
+}
+
+/** The position of every message with one user. */
+const allOf = (peer: string, first = 0) => IDBKeyRange.bound([peer, first], [peer, Infinity]);
+
+/** Saves our message and puts it in the outbox. Throws while the peer's new keys are blocked. */
+async function addToOutbox(tx: WriteTransaction, peer: string, text: string): Promise<ChatMessage> {
+  checkNotBlocked(await tx.objectStore('contacts').get(peer));
+  const message: Omit<ChatMessage, 'seq'> = {
+    peer,
+    id: null,
+    status: 'sending',
+    text,
+    sentAt: Date.now(),
+    problem: null,
+  };
+  const seq = await tx.objectStore('messages').add(message as ChatMessage);
+  const conversations = tx.objectStore('conversations');
+  const unread = (await conversations.get(peer))?.unread ?? 0;
+  await conversations.put({ peer, unread, lastSeq: seq });
+  const content: Content = { type: 'text', text };
+  await tx
+    .objectStore('outbox')
+    .add({ peer, content, payload: null, messageSeq: seq } as unknown as OutboxEntry);
+  return { ...message, seq };
 }
 
 /** Adds a message from someone else. Returns false if it is already there. */

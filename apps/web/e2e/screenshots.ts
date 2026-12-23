@@ -19,11 +19,20 @@ await once(server.http, 'listening');
 const url = `http://localhost:${String((server.http.address() as AddressInfo).port)}`;
 allowedOrigins.push(url);
 
-const desktop = { width: 1200, height: 760 };
-const phone = { width: 390, height: 780 };
+const desktop = { width: 1280, height: 760 };
+const phone = { viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true };
 
-async function open(browser: Browser, colorScheme: 'light' | 'dark', viewport = desktop) {
-  const context = await browser.newContext({ colorScheme, viewport, locale: 'en-GB' });
+async function open(
+  browser: Browser,
+  colorScheme: 'light' | 'dark',
+  options: object = { viewport: desktop },
+) {
+  const context = await browser.newContext({
+    colorScheme,
+    ...options,
+    locale: 'en-GB',
+    reducedMotion: 'reduce', // Nothing is caught halfway through a transition.
+  });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   await page.goto(url);
@@ -47,7 +56,7 @@ const article = (page: Page, text: string) => page.getByRole('article').filter({
 async function say(page: Page, peer: string, text: string) {
   if (!page.url().endsWith(`#/${peer}`)) await openChat(page, peer);
   await page.getByLabel(`Message to ${peer}`).fill(text);
-  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await article(page, text).waitFor();
 }
 
@@ -65,7 +74,7 @@ try {
   const lena = await open(browser, 'dark');
   await signUp(lena, 'lena');
   await say(lena, 'maya', 'The train tickets are booked, seats 41 and 42.');
-  await maya.getByText('The train tickets').waitFor();
+  await maya.getByRole('link', { name: /The train tickets/ }).waitFor();
 
   const conversation = [
     [tom, 'maya', 'Did you find the spare key?'],
@@ -88,8 +97,11 @@ try {
   await say(maya, 'tom', 'And tell Ana she is invited too.');
   await maya.getByText('Sent', { exact: true }).waitFor();
   await shoot(maya, 'chat-light');
-  await maya.getByLabel('Dark').check();
+  await maya.emulateMedia({ colorScheme: 'dark' });
   await shoot(maya, 'chat-dark');
+  await maya.getByRole('link', { name: 'Settings' }).click();
+  await maya.getByRole('heading', { name: 'Settings' }).waitFor();
+  await shoot(maya, 'settings');
 
   const lab = await open(browser, 'light');
   await lab.goto(`${url}/lab.html`);

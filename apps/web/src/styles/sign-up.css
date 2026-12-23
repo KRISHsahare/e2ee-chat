@@ -1,0 +1,50 @@
+.sign-up {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(2rem, 6vw, 6rem);
+  max-inline-size: 76rem;
+  min-block-size: 100dvh;
+  margin-inline: auto;
+  padding: clamp(1.25rem, 4vw, 3rem);
+}
+
+.sign-up h1 {
+  max-inline-size: 8em;
+  margin-block-start: clamp(1.25rem, 6vh, 4rem);
+  font-size: clamp(2.25rem, 1.2rem + 3.6vw, 4.25rem);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+}
+
+.sign-up-intro > p:not(.brand) {
+  max-inline-size: 32em;
+  margin-block-start: 1.25rem;
+  font-size: var(--text-lg);
+}
+
+.sign-up-form {
+  display: grid;
+  gap: var(--space-2);
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+}
+
+.sign-up-form .warning {
+  margin-block: var(--space-3);
+}
+
+@media (width < 48rem) {
+  .sign-up {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: var(--space-5);
+  }
+
+  .sign-up-intro > p:not(.brand) {
+    margin-block-start: var(--space-3);
+    font-size: var(--text-md);
+  }
+}

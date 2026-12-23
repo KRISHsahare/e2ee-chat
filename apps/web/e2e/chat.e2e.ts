@@ -1,42 +1,10 @@
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { type Browser, type Page, expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { openDatabase } from '../../server/src/database.ts';
 import { SERVER_ENV } from '../playwright.config.ts';
-
-/** Opens a new, separate browser profile and signs up. */
-async function signUp(browser: Browser, username: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  // Any script error or security policy violation fails the test.
-  page.on('pageerror', (error) => {
-    throw error;
-  });
-  page.on('console', (message) => {
-    // The browser also logs answers such as 404, which are normal when searching for a user.
-    const isHttpStatus = message.text().startsWith('Failed to load resource');
-    if (message.type() === 'error' && !isHttpStatus)
-      throw new Error(`${username}: ${message.text()}`);
-  });
-  await page.goto('/');
-  await page.getByLabel('Choose a username').fill(username);
-  await page.getByRole('button', { name: 'Create account' }).click();
-  await expect(page.getByRole('status')).toHaveText('Connected');
-  return page;
-}
-
-async function openChat(page: Page, peer: string): Promise<void> {
-  await page.getByLabel('Find someone by username').fill(peer);
-  await page.getByRole('button', { name: 'Find' }).click();
-  await expect(page.getByRole('heading', { name: peer, level: 2 })).toBeVisible();
-}
-
-async function send(page: Page, text: string): Promise<void> {
-  await page.getByLabel(/^Message to/).fill(text);
-  await page.keyboard.press('Enter');
-}
-
-const message = (page: Page, text: string) => page.getByRole('article').filter({ hasText: text });
+import { message, openChat, send, signUp } from './helpers.ts';
 
 test('two users sign up, chat, reload and still see their history', async ({ browser }) => {
   const [alice, bob] = await Promise.all([signUp(browser, 'alice'), signUp(browser, 'bob')]);
@@ -124,7 +92,7 @@ test('HTML in a message is shown as text, and the page blocks injected scripts',
     });
   });
   expect(results).toEqual(['blocked', 'blocked', 'blocked']);
-  await expect(frank).toHaveTitle('E2EE Chat');
+  await expect(frank).toHaveTitle('AEGIS');
 });
 
 test('works with the keyboard alone', async ({ browser }) => {
