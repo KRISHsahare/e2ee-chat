@@ -1,0 +1,65 @@
+import js from '@eslint/js';
+import reactHooks from 'eslint-plugin-react-hooks';
+import { defineConfig, globalIgnores } from 'eslint/config';
+import tseslint from 'typescript-eslint';
+
+export default defineConfig([
+  globalIgnores(['**/dist/', '**/coverage/', '**/data/']),
+  js.configs.recommended,
+  {
+    files: ['**/*.{ts,tsx}'],
+    extends: [tseslint.configs.strictTypeChecked],
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+    },
+  },
+  {
+    files: ['apps/web/**/*.{ts,tsx}'],
+    extends: [reactHooks.configs.flat.recommended],
+  },
+  {
+    // packages/crypto must stay pure: no UI, network, storage or Node-only code.
+    files: ['packages/crypto/src/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        'fetch',
+        'WebSocket',
+        'XMLHttpRequest',
+        'EventSource',
+        'window',
+        'document',
+        'navigator',
+        'localStorage',
+        'sessionStorage',
+        'indexedDB',
+      ],
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['node:*', 'react', 'react-dom', 'express', 'ws', '@e2ee-chat/*'],
+              message: 'packages/crypto must not depend on UI, network or platform code.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // The server only relays ciphertext, so it has no reason to use the crypto library.
+    files: ['apps/server/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: '@e2ee-chat/crypto', message: 'The server must never encrypt or decrypt.' },
+          ],
+        },
+      ],
+    },
+  },
+]);
