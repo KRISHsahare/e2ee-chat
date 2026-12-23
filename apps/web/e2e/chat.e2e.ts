@@ -174,6 +174,14 @@ test('a swapped key removes the verified mark and blocks sending', async ({ brow
     { env: { ...process.env, ...SERVER_ENV } },
   );
 
+  // The attacker logged in, so Milo's own app looks again and finds keys that are not his.
+  await milo.getByRole('button', { name: 'Close' }).click();
+  await milo.getByRole('link', { name: /^Security/ }).click();
+  await expect(milo.getByRole('region', { name: 'What happened' })).toContainText(
+    'The server has other keys for your account',
+  );
+  await expect(milo.getByRole('region', { name: 'Your keys' })).toContainText('Not your keys');
+
   await expect(lara.getByRole('alert')).toContainText('The keys for milo have changed');
   await expect(lara.getByRole('button', { name: 'Verified' })).toHaveCount(0);
   await expect(lara.getByLabel('Message to milo')).toHaveCount(0);

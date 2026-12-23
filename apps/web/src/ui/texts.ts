@@ -122,6 +122,11 @@ export function describeSecurityEvent({ kind, user = '', count = 1 }: SecurityEv
         title: 'There is another login to your account',
         text: 'It can be your own from before a crash. If not, someone has your keys. Check the logins.',
       };
+    case 'own-keys-replaced':
+      return {
+        title: 'The server has other keys for your account',
+        text: 'Whoever starts a chat with you may reach someone else. Warn your contacts outside this app, and do not use this account for anything private.',
+      };
     case 'wrong-passphrase':
       return {
         title:

@@ -34,18 +34,19 @@ and decrypted on the recipient's device. The server only stores and forwards cip
 Phase 3 added the following. The design is in [PROTOCOL.md](PROTOCOL.md), and the tests are listed in
 [PHASE_3_SECURITY_PLAN.md](PHASE_3_SECURITY_PLAN.md#5-results). Each line has limits, which follow below.
 
-| Threat                                        | Protection                                                                                               |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| A copied disk or browser profile              | Messages are encrypted with a key that needs the passphrase, if one is set                               |
-| Someone at an unattended browser              | The app locks after a time without use, and with every reload. Failed attempts are shown                 |
-| Keys stolen now, used later                   | Signed prekeys are replaced every week and deleted 30 days later. Keys of skipped messages expire too    |
-| The server offers an old or changed prekey    | The signature covers ID and date. Old ones, and lower IDs than before, are refused                       |
-| The server repeats messages                   | Used keys are gone, and IDs of messages and ended sessions are remembered                                |
-| The server drops, delays or reorders messages | Gaps are shown to the recipient and the sender, and late messages are marked                             |
-| The server swaps keys                         | The app compares safety numbers, remembers when, and lists who was never compared                        |
-| A stolen cookie                               | Logins end after 2 hours without use. The user can see and end them. Deleting the account needs the keys |
-| An attack goes unnoticed                      | Security events are recorded, and shown until they were seen                                             |
-| The browser's data is lost                    | An encrypted backup without private keys                                                                 |
+| Threat                                            | Protection                                                                                               |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| A copied disk or browser profile                  | Messages are encrypted with a key that needs the passphrase, if one is set                               |
+| Someone at an unattended browser                  | The app locks after a time without use, and with every reload. Failed attempts are shown                 |
+| Keys stolen now, used later                       | Signed prekeys are replaced every week and deleted 30 days later. Keys of skipped messages expire too    |
+| The server offers an old or changed prekey        | The signature covers ID and date. Old ones, and lower IDs than before, are refused                       |
+| The server repeats messages                       | Used keys are gone, and IDs of messages and ended sessions are remembered                                |
+| The server drops, delays or reorders messages     | Gaps are shown to the recipient and the sender, and late messages are marked                             |
+| The server swaps keys                             | The app compares safety numbers, remembers when, and lists who was never compared                        |
+| Someone changes our keys in the server's database | The app compares them with its own at every login and every hour, and warns                              |
+| A stolen cookie                                   | Logins end after 2 hours without use. The user can see and end them. Deleting the account needs the keys |
+| An attack goes unnoticed                          | Security events are recorded, and shown until they were seen                                             |
+| The browser's data is lost                        | An encrypted backup without private keys                                                                 |
 
 ## What we do not protect
 
@@ -149,6 +150,8 @@ the contents of messages.
   is offline. No app can tell these apart without another channel.
 - **It can invent messages that cannot be read,** from any valid username. They appear as "Could not decrypt", and never
   contain text.
+- **It can show us our real keys and give others false ones.** The app checks its own keys regularly, but the server knows who is asking. Only
+  comparing safety numbers finds this.
 - **It can hide a login** from the list, because it makes that list.
 - **It can keep what it promised to delete,** such as the data of a deleted account.
 - **It can hold back one-time prekeys** by claiming that none are left. New conversations then start with the weaker

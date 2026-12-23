@@ -146,6 +146,8 @@ export interface KeyState {
   oneTimePrekeysOnServer: number;
   sessions: number;
   skippedKeys: number;
+  /** Whether the server gave us our own keys when we last asked. Null before that. */
+  onServer: { isOurs: boolean; checkedAt: number } | null;
 }
 
 export interface ChatClientOptions {
@@ -187,6 +189,7 @@ export class ChatClient {
   #revision = 0;
   readonly #revisions = new Map<string, number>();
   #status: ConnectionStatus = 'offline';
+  #keysOnServer: KeyState['onServer'] = null;
   #isRunning = false;
   /** False when we have no session, or do not know. */
   #isLoggedIn = false;
@@ -249,9 +252,17 @@ export class ChatClient {
     await this.#store.rememberLogin(login.sessionId);
     await this.#oneAtATime(() => this.#renewKeys(login));
     await this.#refillPrekeys();
-    await this.#checkLogins().catch((error: unknown) => {
-      this.#report(error); // Not worth losing the connection for. The next login checks again.
-    });
+    await this.#checkAccount();
+  }
+
+  /** Looks for signs that someone else uses our account, or took its place. Never throws. */
+  async #checkAccount(): Promise<void> {
+    for (const check of [() => this.#checkLogins(), () => this.#checkOwnKeys()]) {
+      // Not worth losing the connection for. The next login checks again.
+      await check().catch((error: unknown) => {
+        this.#report(error);
+      });
+    }
   }
 
   /** Only proves who we are. Works while the app is locked. */
@@ -298,6 +309,23 @@ export class ChatClient {
       await this.#record('other-login');
     }
     await this.#store.forgetLogins(new Set(logins.map(({ id }) => id)));
+  }
+
+  /**
+   * Compares the keys that the server gives others with ours. It knows who is asking, so this finds
+   * a changed database or a careless attacker, but not a server that lies to others only.
+   */
+  async #checkOwnKeys(): Promise<void> {
+    const { identity, signedPrekey, previousPrekeys } = await this.#account();
+    // An older one of ours is not an attack. Its replacement may not have arrived yet.
+    const ours = [signedPrekey, ...previousPrekeys];
+    await this.#noteOwnKeys(await this.#api.offersOurKeys(this.username, identity, ours));
+  }
+
+  async #noteOwnKeys(isOurs: boolean): Promise<void> {
+    this.#keysOnServer = { isOurs, checkedAt: Date.now() };
+    this.#changed();
+    if (!isOurs) await this.#record('own-keys-replaced');
   }
 
   /** Writes a security event down, and tells the user at once if it is important. */
@@ -365,6 +393,7 @@ export class ChatClient {
       signedPrekeyCreatedAt: signedPrekey.createdAt,
       previousPrekeys: previousPrekeys.length,
       oneTimePrekeysOnServer: this.#prekeysOnServer,
+      onServer: this.#keysOnServer,
     };
   }
 
@@ -462,9 +491,11 @@ export class ChatClient {
     this.#isRunning = true;
     this.#upkeepTimer = setInterval(() => {
       if (!this.#connection?.isOpen) return;
-      void this.#oneAtATime(() => this.#renewKeys()).catch((error: unknown) => {
-        this.#report(error);
-      });
+      void this.#oneAtATime(() => this.#renewKeys())
+        .then(() => this.#checkOwnKeys())
+        .catch((error: unknown) => {
+          this.#report(error);
+        });
     }, UPKEEP_INTERVAL_MS);
     this.#reconnectLoop = this.#stayConnected();
   }
@@ -931,18 +962,31 @@ export class ChatClient {
 
   async #stayConnected(): Promise<void> {
     let failures = 0;
+    let isRepeated = false;
     while (this.#isRunning) {
       this.#setStatus('connecting');
       try {
         if (!this.#isLoggedIn) await this.logIn();
         this.#connection = await this.#connect();
         failures = 0;
+        isRepeated = false;
         this.#setStatus('online');
         void this.#sendBlocks();
         this.#sendOutbox();
         await this.#connection.closed;
       } catch (error) {
         if (error instanceof ApiError && ['unknown_user', 'login_failed'].includes(error.code)) {
+          if (error.code === 'login_failed') {
+            // Once can be a challenge that expired, for example while the computer slept. Twice
+            // means that the server checks our signature with a key that is not ours.
+            if (!isRepeated) {
+              isRepeated = true;
+              continue;
+            }
+            await this.#noteOwnKeys(false).catch((problem: unknown) => {
+              this.#report(problem);
+            });
+          }
           this.#setStatus('refused');
           return;
         }
@@ -969,9 +1013,7 @@ export class ChatClient {
         });
       },
       onLogin: () => {
-        void this.#checkLogins().catch((error: unknown) => {
-          this.#report(error); // The next login checks again.
-        });
+        void this.#checkAccount();
       },
       onTyping: (from) => {
         void this.#receiveTyping(from).catch((error: unknown) => {

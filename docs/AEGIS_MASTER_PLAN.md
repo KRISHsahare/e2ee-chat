@@ -1,9 +1,10 @@
 # AEGIS master plan
 
-Status: **phases 0, 1 and "Advanced messaging" are built.** Everything else is a proposal, and each phase needs its own approval.
+Status: **phases 0, 1, 3 and 6 are built, and phase 4 and the groups of phase 8 for the most part.** Everything else is a proposal, and each phase needs its own
+approval. Not built: phase 2 (server hardening), disappearing messages and padding from phase 4, phase 5 (files), phase 7 (multi-device), and the lab and release parts of phase 8.
 
 **Changed order.** After phase 1, the owner chose to build messaging next and called it phase 2. It is most of [phase 4](#phase-4-richer-messaging-l-mostly-done) below, and
-the groups of phase 8. The numbers in this document stay as they were, so its phase 2 (server hardening) is **not** built. Groups
+the groups of phase 8. The numbers in this document stay as they were, so its phase 2 (server hardening) is **not** built. The owner's phase 3 is phases 3 and 6 below. Groups
 came before multi-device, against the advice in section 1: phase 7 now has to extend groups to several devices as well.
 
 Audited commit: `38b61f9`, 23 December 2026. Sections 3 and 4 describe the code as it was then.
@@ -517,12 +518,12 @@ names, Compose example with HTTPS. CI: Dependabot, code scanning, image scan, Fi
 Done when: two users behind one proxy have separate limits, messages expire after the set time and the sender's own app marks them as not delivered, a load test with documented
 numbers exists, and a test proves that metrics and logs contain no usernames.
 
-### Phase 3: Key lifecycle and Security Centre (L), done except the own-key check
+### Phase 3: Key lifecycle and Security Centre (L), done
 
 A8, A10, A16, A19, own-key check.
 
-Built together with phase 6, and described in [PHASE_3_SECURITY_PLAN.md](PHASE_3_SECURITY_PLAN.md). Not built: **the own-key check**. The app compares the ID of its
-signed prekey at login, but not the keys that others get. `GET /api/users/:username/identity` was left out with it.
+Built together with phase 6, and described in [PHASE_3_SECURITY_PLAN.md](PHASE_3_SECURITY_PLAN.md). The own-key check came last. It also reports a swapped
+signing key, which makes the login fail.
 
 Done when: prekeys rotate, and messages made with the previous one still open; an outdated signed prekey is refused; ending another login
 closes its connection at once; deleting an account removes its data from the server; every value in the Security Centre comes from real state.
@@ -584,37 +585,37 @@ Order of work. P0 blocks everything after it, P1 is needed for the vision, P2 im
 
 | #   | Priority | Issue                                                          | Finding             | Phase | Size | Depends on    |
 | --- | -------- | -------------------------------------------------------------- | ------------------- | ----- | ---- | ------------- |
-| 1   | P0       | Make browser database upgrades repeatable, and handle old tabs | A1                  | 0     | S    |               |
-| 2   | P0       | Keep unknown content types instead of failing                  | A2                  | 0     | S    | 1             |
-| 3   | P0       | Check everything that arrives from the server                  | A3, A17             | 0     | S    |               |
-| 4   | P0       | Server reports remaining prekeys, client refills while online  | A4                  | 0     | S    |               |
-| 5   | P0       | Detect and show missing messages                               | A5                  | 0     | M    | 1             |
-| 6   | P0       | Honest header, and a second step for accepting keys            | U1, U2              | 0     | S    |               |
-| 7   | P0       | Server database migrations                                     | A14                 | 0     | S    |               |
-| 8   | P0       | Random-input tests for parsers                                 |                     | 0     | S    | 2, 3          |
-| 9   | P0       | Add the new findings to the threat model                       | A3, A4, A8–A10, A16 | 0     | S    |               |
-| 10  | P0       | Clear drafts with the account, and repair the secrets check    | A18, A23            | 0     | S    |               |
-| 11  | P1       | Design tokens and component styles, AEGIS name                 |                     | 1     | M    | 6             |
-| 12  | P1       | Three-column layout and settings page                          | U9                  | 1     | M    | 11            |
-| 13  | P1       | Remaining interface findings                                   | U3–U8, U10          | 1     | M    | 11            |
-| 14  | P1       | Load only what changed                                         | U11                 | 1     | M    | 11            |
-| 15  | P1       | Automatic accessibility tests                                  |                     | 1     | S    | 11            |
+| 1   | Done     | Make browser database upgrades repeatable, and handle old tabs | A1                  | 0     | S    |               |
+| 2   | Done     | Keep unknown content types instead of failing                  | A2                  | 0     | S    | 1             |
+| 3   | Done     | Check everything that arrives from the server                  | A3, A17             | 0     | S    |               |
+| 4   | Done     | Server reports remaining prekeys, client refills while online  | A4                  | 0     | S    |               |
+| 5   | Done     | Detect and show missing messages                               | A5                  | 0     | M    | 1             |
+| 6   | Done     | Honest header, and a second step for accepting keys            | U1, U2              | 0     | S    |               |
+| 7   | Done     | Server database migrations                                     | A14                 | 0     | S    |               |
+| 8   | Done     | Random-input tests for parsers                                 |                     | 0     | S    | 2, 3          |
+| 9   | Done     | Add the new findings to the threat model                       | A3, A4, A8–A10, A16 | 0     | S    |               |
+| 10  | Done     | Clear drafts with the account, and repair the secrets check    | A18, A23            | 0     | S    |               |
+| 11  | Done     | Design tokens and component styles, AEGIS name                 |                     | 1     | M    | 6             |
+| 12  | Done     | Three-column layout and settings page                          | U9                  | 1     | M    | 11            |
+| 13  | Done     | Remaining interface findings                                   | U3–U8, U10          | 1     | M    | 11            |
+| 14  | Done     | Load only what changed                                         | U11                 | 1     | M    | 11            |
+| 15  | Done     | Automatic accessibility tests                                  |                     | 1     | S    | 11            |
 | 16  | P1       | Limits that work behind a proxy                                | A12, A21, A22       | 2     | M    |               |
 | 17  | P1       | Retention and total quotas                                     | A13                 | 2     | M    | 2, 7          |
 | 18  | P1       | Shutdown, metrics, lock time and load test                     | A15                 | 2     | M    |               |
 | 19  | P2       | CI: scans, Dependabot, branch protection, Firefox and WebKit   |                     | 2     | S    |               |
-| 20  | P1       | Rotate signed prekeys with a dated signature                   | A8                  | 3     | M    | 1, 7          |
-| 21  | P1       | List and end logins, delete the account                        | A10                 | 3     | M    | 7             |
-| 22  | P1       | Limit sessions and skipped keys                                | A16, A19            | 3     | S    | 1             |
-| 23  | P1       | Security Centre                                                |                     | 3     | L    | 5, 12, 20, 21 |
-| 24  | P2       | Regular check of the user's own keys                           | A9                  | 3     | S    | 20            |
+| 20  | Done     | Rotate signed prekeys with a dated signature                   | A8                  | 3     | M    | 1, 7          |
+| 21  | Done     | List and end logins, delete the account                        | A10                 | 3     | M    | 7             |
+| 22  | Done     | Limit sessions and skipped keys                                | A16, A19            | 3     | S    | 1             |
+| 23  | Done     | Security Centre                                                |                     | 3     | L    | 5, 12, 20, 21 |
+| 24  | Done     | Regular check of the user's own keys                           | A9                  | 3     | S    | 20            |
 | 25  | Done     | Replies, reactions, deleting                                   |                     | 4     | M    | 2, 12         |
 | 26  | Done     | Message requests and blocking                                  | A11                 | 4     | M    | 7, 12         |
 | 27  | P1       | Disappearing messages                                          |                     | 4     | M    | 25            |
 | 28  | P2       | Padding. Search, display names and notifications are done      | A20                 | 4     | M    | 25            |
 | 29  | P1       | Encrypted files                                                |                     | 5     | L    | 2, 17         |
-| 30  | P1       | Vault with passphrase and lock                                 | A6                  | 6     | L    | 1, 23         |
-| 31  | P1       | Encrypted backup and restore                                   |                     | 6     | M    | 30            |
+| 30  | Done     | Vault with passphrase and lock                                 | A6                  | 6     | L    | 1, 23         |
+| 31  | Done     | Encrypted backup and restore                                   |                     | 6     | M    | 30            |
 | 32  | P1       | Library trial and decision                                     |                     | Gate  | M    | 20            |
 | 33  | P1       | Device list, format 4, delivery for each device                | A24                 | 7     | XL   | 20, 21, 32    |
 | 34  | P1       | Linking and removing devices                                   |                     | 7     | L    | 23, 33        |

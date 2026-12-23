@@ -36,13 +36,16 @@ export interface SessionSummary {
   lastUsedAt: number;
 }
 
-export interface KeyBundle {
+export interface PublicKeys {
   userId: number;
   username: string;
   identityKey: Bytes;
   identityKeySignature: Bytes;
   signingKey: Bytes;
   signedPrekey: { keyId: number; createdAt: number | null; publicKey: Bytes; signature: Bytes };
+}
+
+export interface KeyBundle extends PublicKeys {
   /** Null when the user has none left. */
   oneTimePrekey: OneTimePrekey | null;
 }
@@ -189,34 +192,35 @@ export class Store {
    */
   takeKeyBundle(username: string, withOneTimePrekey: boolean): KeyBundle | undefined {
     return transaction(this.#db, () => {
-      const user = this.#db
-        .prepare(
-          `SELECT id, identity_key AS identityKey, identity_key_signature AS identityKeySignature,
-             signing_key AS signingKey, signed_prekey_id AS keyId, signed_prekey AS publicKey,
-             signed_prekey_signature AS signature, signed_prekey_created_at AS createdAt
-           FROM users WHERE username = ?`,
-        )
-        .get(username) as
-        | (Omit<KeyBundle, 'userId' | 'signedPrekey' | 'oneTimePrekey'> &
-            KeyBundle['signedPrekey'] &
-            User)
-        | undefined;
-      if (!user) return undefined;
-
-      const oneTimePrekey = withOneTimePrekey ? this.#takePrekey(user.id) : undefined;
-
-      const { identityKey, identityKeySignature, signingKey } = user;
-      const { keyId, createdAt, publicKey, signature } = user;
-      return {
-        userId: user.id,
-        username,
-        identityKey,
-        identityKeySignature,
-        signingKey,
-        signedPrekey: { keyId, createdAt, publicKey, signature },
-        oneTimePrekey: oneTimePrekey ?? null,
-      };
+      const keys = this.publicKeys(username);
+      if (!keys) return undefined;
+      const oneTimePrekey = withOneTimePrekey ? this.#takePrekey(keys.userId) : undefined;
+      return { ...keys, oneTimePrekey: oneTimePrekey ?? null };
     });
+  }
+
+  /** The keys that stay the same for everyone who asks. */
+  publicKeys(username: string): PublicKeys | undefined {
+    const user = this.#db
+      .prepare(
+        `SELECT id, identity_key AS identityKey, identity_key_signature AS identityKeySignature,
+           signing_key AS signingKey, signed_prekey_id AS keyId, signed_prekey AS publicKey,
+           signed_prekey_signature AS signature, signed_prekey_created_at AS createdAt
+         FROM users WHERE username = ?`,
+      )
+      .get(username) as
+      (Omit<PublicKeys, 'userId' | 'signedPrekey'> & PublicKeys['signedPrekey'] & User) | undefined;
+    if (!user) return undefined;
+    const { identityKey, identityKeySignature, signingKey } = user;
+    const { keyId, createdAt, publicKey, signature } = user;
+    return {
+      userId: user.id,
+      username,
+      identityKey,
+      identityKeySignature,
+      signingKey,
+      signedPrekey: { keyId, createdAt, publicKey, signature },
+    };
   }
 
   #takePrekey(userId: number): OneTimePrekey | undefined {

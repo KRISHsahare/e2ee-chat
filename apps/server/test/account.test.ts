@@ -177,6 +177,24 @@ describe('a new signed prekey', () => {
   });
 });
 
+it('the keys that others get can be looked up without using a prekey', async () => {
+  const [alice, bob] = [await Client.start(address, 'alice'), await Client.start(address, 'bob')];
+  const keysOf = (name: string, client: Client) =>
+    client.request('GET', `/api/users/${name}/identity`);
+  const before = rows('one_time_prekeys');
+  const keys = (await (await keysOf('alice', alice)).json()) as Record<string, unknown>;
+  expect(rows('one_time_prekeys')).toEqual(before);
+  const { oneTimePrekey, ...bundle } = await bob.fetchBundle('alice');
+  expect(oneTimePrekey).not.toBeNull();
+  expect(keys).toEqual(bundle);
+
+  expect(await status(keysOf('nobody', alice))).toBe(404);
+  expect(await status(alice.request('PUT', '/api/blocks/bob'))).toBe(204);
+  expect(await status(keysOf('alice', bob))).toBe(403);
+  bob.cookie = '';
+  expect(await status(keysOf('alice', bob))).toBe(401);
+});
+
 describe('deleting an account', () => {
   const confirm = async (client: Client) => {
     const { challenge, signature } = await client.signChallenge(

@@ -133,6 +133,11 @@ These endpoints require login, and return `401 not_logged_in` without it.
 Checks whether a user exists. Only exact names work, so nobody can list all users. Returns
 `200 { "username" }`. Error: `404 unknown_user`.
 
+### `GET /api/users/:username/identity`
+
+Returns the same as a bundle, without `oneTimePrekey`, and uses up nothing. The app asks for its own user, to see which keys others are
+given. Errors: `404 unknown_user`, `403 blocked`.
+
 ### `POST /api/users/:username/bundle`
 
 Returns a user's public keys. This is a `POST` because each call uses up a one-time prekey.
@@ -252,7 +257,7 @@ too large.
 | Registrations per IP address           | 20 per hour    |
 | Login requests per IP address          | 30 per minute  |
 | WebSocket connections per IP address   | 30 per minute  |
-| User lookups per user                  | 60 per minute  |
+| User and identity lookups per user     | 60 per minute  |
 | Bundles per user                       | 30 per minute  |
 | One-time prekeys of one user, per user | 10 per hour    |
 | Prekey uploads per user                | 10 per minute  |

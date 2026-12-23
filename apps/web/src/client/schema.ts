@@ -297,6 +297,8 @@ export type SecurityEventKind =
   /** A first message for a session that has already ended. */
   | 'replay-refused'
   | 'other-login'
+  /** The server gives others keys for us that are not ours. */
+  | 'own-keys-replaced'
   | 'wrong-passphrase'
   | 'vault-on'
   | 'vault-off'
@@ -323,6 +325,7 @@ export const IMPORTANT_EVENTS: SecurityEventKind[] = [
   'messages-missing',
   'replay-refused',
   'other-login',
+  'own-keys-replaced',
   'wrong-passphrase',
 ];
 

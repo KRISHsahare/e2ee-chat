@@ -184,6 +184,11 @@ The files are [security.test.ts](../apps/web/test/security.test.ts), [account.te
 - Deleting an account asks the server first. If that fails, the user can delete the browser's copy alone. Before, only the copy was ever deleted.
 - The server database is at version 3, and the browser database at its next version too. Everybody is logged in again once, automatically.
 
+### Added afterwards
+
+The master plan had one more item for this phase: the app compares the keys that the server gives others with its own, see
+[PROTOCOL.md](PROTOCOL.md#checking-our-own-keys). The tests change each of the public keys, signatures and dates in the server's database.
+
 ### What it costs
 
 - A message needs as many writes to the disk as before.

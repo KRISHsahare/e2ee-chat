@@ -304,6 +304,17 @@ twice, and copied keys would let two devices act as one user.
   backup, because every account has other safety numbers.
 - **Groups** come back as history. Taking part needs a new invitation, because the account's keys are not those in the group.
 
+## Checking our own keys
+
+At every login, every hour, and when someone else logs in to the account, the app asks the server for its own user's public keys and compares them with
+the ones on the device. Any difference is recorded and shown. An older signed prekey of ours is not a difference, because its replacement may not have
+arrived yet.
+
+If the signing key was swapped, the login itself fails. The app tries a second time, in case the challenge had only expired, and then reports the same.
+
+**This does not prove that others get the right keys.** The server knows who is asking and could lie to everyone else. It finds a changed database, or an
+attacker who did not think of it. Only comparing safety numbers finds the rest.
+
 ## Logins and deleting an account
 
 - The app compares the server's list of logins with its own, and reports any other. The user can end one, or all others.

@@ -265,12 +265,20 @@ function Logins({ client }: { client: ChatClient }) {
 function Keys({ client }: { client: ChatClient }) {
   const keys = useKeyState(client);
   if (!keys) return null;
-  const { signedPrekeyCreatedAt, previousPrekeys, oneTimePrekeysOnServer } = keys;
+  const { signedPrekeyCreatedAt, previousPrekeys, oneTimePrekeysOnServer, onServer } = keys;
   return (
     <section aria-labelledby="keys-title">
       <h3 id="keys-title">Your keys</h3>
       <p>They look after themselves. Old ones are deleted, so that nobody can use them later.</p>
       <dl className="facts">
+        <dt>On the server</dt>
+        <dd>
+          {onServer === null
+            ? 'Not checked yet.'
+            : onServer.isOurs
+              ? `Your real keys, checked ${formatMoment(onServer.checkedAt)}.`
+              : 'Not your keys. Whoever starts a chat with you may reach someone else.'}
+        </dd>
         <dt>Key for new chats</dt>
         <dd>
           {signedPrekeyCreatedAt === null
@@ -303,6 +311,10 @@ function Keys({ client }: { client: ChatClient }) {
           </>
         )}
       </dl>
+      <p className="hint">
+        The server knows who is asking, so a dishonest one could still give others something else.
+        Only comparing safety numbers shows that.
+      </p>
     </section>
   );
 }

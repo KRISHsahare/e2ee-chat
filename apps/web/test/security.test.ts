@@ -397,6 +397,87 @@ describe('sessions', () => {
   });
 });
 
+describe('our own keys on the server', () => {
+  const importantOf = async (user: TestUser) =>
+    (await kindsOf(user)).filter((kind) => kind !== 'vault-on');
+  const column = (name: string) =>
+    (db.prepare(`SELECT ${name} AS v FROM users WHERE username = 'alice'`).get() as { v: never }).v;
+  const set = (name: string, value: unknown) =>
+    db.prepare(`UPDATE users SET ${name} = ? WHERE username = 'alice'`).run(value as Uint8Array);
+
+  it('are compared at every login, and any difference is reported', async () => {
+    let alice = await online('alice');
+    expect((await alice.client.keyState()).onServer).toMatchObject({ isOurs: true });
+    expect(await importantOf(alice)).toEqual([]);
+    const other = await exportPublicKey((await generateEcdhKeyPair()).publicKey);
+    const attacks: [string, unknown][] = [
+      ['identity_key', other],
+      ['identity_key_signature', new Uint8Array(64)],
+      ['signed_prekey', other],
+      ['signed_prekey_signature', new Uint8Array(64)],
+      ['signed_prekey_created_at', 5],
+    ];
+    for (const [name, value] of attacks) {
+      const genuine = column(name);
+      set(name, value);
+      alice = await reopen(alice);
+      expect((await alice.client.keyState()).onServer, name).toMatchObject({ isOurs: false });
+      expect(
+        alice.notices.map(({ event }) => event?.kind),
+        name,
+      ).toEqual(['own-keys-replaced']);
+      await alice.client.markEventsSeen();
+      set(name, genuine);
+    }
+    alice = await reopen(alice);
+    expect((await alice.client.keyState()).onServer).toMatchObject({ isOurs: true });
+    expect(alice.notices).toEqual([]);
+  });
+
+  it('are reported when a swap makes our login fail, but not for one failure', async () => {
+    const alice = await online('alice');
+    const bob = await online('bob');
+    await alice.client.close();
+    const genuine = column('signing_key');
+    const [{ v }] = db
+      .prepare("SELECT signing_key AS v FROM users WHERE username = 'bob'")
+      .all() as [{ v: Uint8Array }];
+    set('signing_key', v);
+    const swapped = await open('alice');
+    swapped.client.start();
+    await eventually(() => {
+      expect(swapped.client.status).toBe('refused');
+    });
+    expect(await importantOf(swapped)).toEqual(['own-keys-replaced']);
+    expect((await swapped.client.keyState()).onServer).toMatchObject({ isOurs: false });
+    await swapped.client.markEventsSeen();
+    await swapped.client.close();
+    set('signing_key', genuine);
+
+    // The challenge is gone before it is used, as after a long sleep.
+    db.exec(`CREATE TABLE lost (once INTEGER); INSERT INTO lost VALUES (1);
+      CREATE TRIGGER lose AFTER INSERT ON login_challenges WHEN (SELECT count(*) FROM lost) > 0
+      BEGIN DELETE FROM login_challenges; DELETE FROM lost; END`);
+    const again = await connect(await open('alice'));
+    expect(db.prepare('SELECT * FROM lost').all()).toEqual([]);
+    expect(again.notices).toEqual([]);
+    expect(bob.notices).toEqual([]);
+  });
+
+  it('may be an older one of ours, while a new one could not be uploaded', async () => {
+    const alice = await online('alice');
+    await alice.client.close();
+    later(8 * DAY);
+    db.exec(`CREATE TRIGGER refuse BEFORE UPDATE OF signed_prekey ON users
+      BEGIN SELECT RAISE(ABORT, 'no'); END`);
+    const again = await connect(await open('alice'));
+    expect((await accountOf('alice')).signedPrekey.keyId).toBe(2);
+    expect(column('signed_prekey_id')).toBe(1);
+    expect((await again.client.keyState()).onServer).toMatchObject({ isOurs: true });
+    expect(await importantOf(again)).toEqual([]);
+  });
+});
+
 describe('order and gaps', () => {
   /** Alice writes, Bob is offline, and the server plays with what is waiting. */
   async function waiting(...texts: string[]) {

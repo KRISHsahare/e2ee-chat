@@ -129,6 +129,30 @@ export class Api {
     }
   }
 
+  /** Whether the server gives others exactly our identity, with one of our signed prekeys. */
+  async offersOurKeys(
+    username: string,
+    identity: SignedIdentity,
+    prekeys: SignedPrekey[],
+  ): Promise<boolean> {
+    const path = `/api/users/${encodeURIComponent(username)}/identity`;
+    // Compared as text, so that nonsense counts as different instead of failing.
+    const offered = (await this.#request('GET', path)) as Partial<BundleResponse>;
+    const prekey = offered.signedPrekey;
+    return (
+      offered.identityKey === toBase64(identity.identityKey) &&
+      offered.identityKeySignature === toBase64(identity.identityKeySignature) &&
+      offered.signingKey === toBase64(identity.signingKey) &&
+      prekeys.some(
+        ({ keyId, createdAt, publicKey, signature }) =>
+          prekey?.keyId === keyId &&
+          prekey.createdAt === createdAt &&
+          prekey.publicKey === toBase64(publicKey) &&
+          prekey.signature === toBase64(signature),
+      )
+    );
+  }
+
   /** Fetches a user's public keys. This uses up one of their one-time prekeys. */
   async fetchBundle(username: string): Promise<PrekeyBundle> {
     const path = `/api/users/${encodeURIComponent(username)}/bundle`;

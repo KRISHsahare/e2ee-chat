@@ -12,7 +12,7 @@ import { RateLimiter } from './rate-limiter.ts';
 import type { Relay } from './relay.ts';
 import { securityHeaders } from './security-headers.ts';
 import { readSession, sessionCookieName, sessionCookieOptions } from './session-cookie.ts';
-import { PrekeyRejectedError, type Session, type Store } from './store.ts';
+import { PrekeyRejectedError, type PublicKeys, type Session, type Store } from './store.ts';
 import {
   accountDeletionSchema,
   challengeRequestSchema,
@@ -251,6 +251,16 @@ export function createHttpApi({ store, config, log, webRoot, relay }: HttpApiOpt
     res.json({ username: user.username });
   });
 
+  // Uses up no prekey. Apps ask for their own keys, to see what others are given.
+  app.get('/api/users/:username/identity', (req, res) => {
+    const session = requireSession(req);
+    limit('lookup', session.userId);
+    const keys = store.publicKeys(parse(usernameSchema, req.params.username));
+    if (!keys) throw new ApiError(404, 'unknown_user');
+    if (store.isBlockedBetween(session.userId, keys.userId)) throw new ApiError(403, 'blocked');
+    res.json(encodeKeys(keys));
+  });
+
   // POST, not GET, because every call uses up a one-time prekey.
   app.post('/api/users/:username/bundle', (req, res) => {
     const session = requireSession(req);
@@ -263,19 +273,10 @@ export function createHttpApi({ store, config, log, webRoot, relay }: HttpApiOpt
     const withOneTimePrekey = limiters.oneTimePrekey.allow(`${String(session.userId)}/${username}`);
     const bundle = store.takeKeyBundle(username, withOneTimePrekey);
     if (!bundle) throw new ApiError(404, 'unknown_user');
-    const { signedPrekey, oneTimePrekey } = bundle;
+    const { oneTimePrekey } = bundle;
     if (withOneTimePrekey) relay.reportPrekeys(bundle.userId);
     res.json({
-      username: bundle.username,
-      identityKey: toBase64(bundle.identityKey),
-      identityKeySignature: toBase64(bundle.identityKeySignature),
-      signingKey: toBase64(bundle.signingKey),
-      signedPrekey: {
-        keyId: signedPrekey.keyId,
-        createdAt: signedPrekey.createdAt,
-        publicKey: toBase64(signedPrekey.publicKey),
-        signature: toBase64(signedPrekey.signature),
-      },
+      ...encodeKeys(bundle),
       oneTimePrekey: oneTimePrekey && {
         keyId: oneTimePrekey.keyId,
         publicKey: toBase64(oneTimePrekey.publicKey),
@@ -344,4 +345,19 @@ function describeError(error: unknown): { status: number; code: string } {
 
 function toBase64(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString('base64');
+}
+
+function encodeKeys({ username, signedPrekey, ...identity }: PublicKeys) {
+  return {
+    username,
+    identityKey: toBase64(identity.identityKey),
+    identityKeySignature: toBase64(identity.identityKeySignature),
+    signingKey: toBase64(identity.signingKey),
+    signedPrekey: {
+      keyId: signedPrekey.keyId,
+      createdAt: signedPrekey.createdAt,
+      publicKey: toBase64(signedPrekey.publicKey),
+      signature: toBase64(signedPrekey.signature),
+    },
+  };
 }
