@@ -10,7 +10,7 @@
 # browser that you use: the server tells it to use only HTTPS for that name from then on.
 services:
   chat:
-    # Only the proxy can reach it. The metrics stay inside the container.
+    # Only the proxy can reach it. It does not pass on the metrics.
     ports: !reset []
     environment:
       ALLOWED_ORIGINS: https://${DOMAIN:?Set DOMAIN to the name of the server}
@@ -45,6 +45,8 @@ networks:
     ipam:
       config:
         - subnet: 172.30.77.0/24
+          # Other containers get addresses from here, so that none takes the one of the proxy.
+          ip_range: 172.30.77.128/25
 
 volumes:
   proxy-data:

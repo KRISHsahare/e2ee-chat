@@ -34,6 +34,7 @@ export function readEnvironment(env: Environment) {
     databasePath,
     filesPath: env['FILES_PATH'] ?? join(dirname(databasePath), 'files'),
     metricsPort: env['METRICS_PORT'] ? numberFrom(env, 'METRICS_PORT', 0, 1, 65_535) : undefined,
+    metricsHost: env['METRICS_HOST'] ?? '127.0.0.1',
     config,
   };
 }

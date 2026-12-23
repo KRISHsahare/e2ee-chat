@@ -245,7 +245,7 @@ the contents of messages.
 - **Someone with many accounts can still fill it.** The limits for the database and the files then protect the disk, but nobody can send or upload until
   something is deleted.
 - **After 30 days a message is lost** if nobody collected it. The sender's app says so.
-- **Whoever can reach the metrics** learns how busy the server is, but no names. They are off at first, and only for the same computer.
+- **Whoever can reach the metrics** learns how busy the server is, but no names. They are off at first, and then only for the same computer or the containers beside it.
 - **A backup of the server holds all the metadata, and is not encrypted.** It has no message text, private key or login. Whoever copies it learns who has messages waiting from
   whom at that time. It also keeps messages and accounts that were deleted later, as long as it exists.
 - **Going back to a backup undoes deletions.** Deleted accounts and lifted blocks return. Accounts made after the backup are gone, and someone else can take their names.

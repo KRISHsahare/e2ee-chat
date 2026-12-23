@@ -395,16 +395,18 @@ describe('settings from outside', () => {
       port: 3001,
       host: '127.0.0.1',
       metricsPort: undefined,
+      metricsHost: '127.0.0.1',
       config: { trustedProxies: [], messageLifetimeMs: 30 * DAY_MS },
     });
   });
 
   it('are read, and refused if they make no sense', () => {
-    const { config, metricsPort } = readEnvironment({
+    const { config, metricsPort, metricsHost } = readEnvironment({
       ALLOWED_ORIGINS: 'https://a.example, https://b.example',
       TRUSTED_PROXIES: '10.0.0.2',
       MESSAGE_DAYS: '7',
       METRICS_PORT: '9100',
+      METRICS_HOST: '0.0.0.0',
     });
     expect(config).toMatchObject({
       allowedOrigins: ['https://a.example', 'https://b.example'],
@@ -412,6 +414,7 @@ describe('settings from outside', () => {
       messageLifetimeMs: 7 * DAY_MS,
     });
     expect(metricsPort).toBe(9100);
+    expect(metricsHost).toBe('0.0.0.0');
     for (const env of [
       { MESSAGE_DAYS: '0' },
       { MESSAGE_DAYS: '31' },

@@ -1,10 +1,10 @@
 # AEGIS final audit
 
-The state on 23 December 2026, after the owner's phase 7. The authors of the code wrote this, so it is **not an independent audit**. Nobody outside the project has reviewed the
+The state on 24 December 2026, after the owner's phase 7. The authors of the code wrote this, so it is **not an independent audit**. Nobody outside the project has reviewed the
 protocol or the code, and AEGIS should not be used for real secrets.
 
-**In short:** the app is complete for one device per user, all tests pass on one Windows computer with Chrome, and it can be installed from a clean copy. Nobody has run it on a public server yet. The
-Docker images with the latest settings were not built, because the computer's disk was full.
+**In short:** the app is complete for one device per user, all tests pass on one Windows computer with Chrome, and it can be installed from a clean copy. The Docker setup
+with HTTPS, backups and monitoring works on that computer too. Nobody has run it on a public server yet.
 
 ## 1. Completed features
 
@@ -49,7 +49,14 @@ On Windows 11 with Node.js 24.22 and Chrome, on the final code:
 **A clean deployment** was tried: a copy of the repository's files in an empty folder, `npm ci`, build, and a second folder with only the production packages, as in the `Dockerfile`. Chrome used it over
 HTTPS and WSS with a test certificate. The cookie was `__Host-`, `Secure`, `HttpOnly` and `SameSite=Strict`, and the account worked after a restore from a backup.
 
-**Not tried:** the Docker images with the new settings, Prometheus with the alert rules, the new CI steps, a real domain, Firefox, Safari, real phones, real microphones, and screen readers. CI has jobs for Docker, Prometheus,
+**The Docker setup** was tried on 24 December, with Chrome through Caddy, a backup, going back to it, a crash and an alert. It showed two mistakes, which are fixed:
+
+- **The HTTPS setup did not start.** The chat container could take the address that is reserved for the proxy. Docker now gives out other addresses.
+- **Prometheus lost the server after each restart of it,** because it used the network of that container. It now has a network of its own.
+
+[DEPLOYMENT.md](DEPLOYMENT.md#what-was-tried) lists what was tried.
+
+**Not tried:** the scan of the Docker image, the new jobs on GitHub, a real domain, Firefox, Safari, real phones, real microphones, and screen readers. CI has jobs for Docker, Prometheus,
 Firefox and WebKit, which run after the next push.
 
 ## 4. Performance results
@@ -128,7 +135,7 @@ For showing the project to others, start with the Security Lab at `/lab.html`, t
 | ------------------------------------------------------------------ | --------------- | ----------------------------------------------------------------------------- |
 | Someone uses AEGIS for real secrets                                | Possible        | Keep the warnings in the README, on the sign-up page and in every release     |
 | A mistake in the protocol or its code that the authors did not see | Possible        | An independent review before any claim of security                            |
-| The Docker setup or a new CI step fails at first                   | Possible        | Push, look at the run, and fix it before showing it                           |
+| A new CI step fails on GitHub at first                             | Possible        | Push, look at the run, and fix it before showing it                           |
 | The disk of the server breaks                                      | Low, but costly | Copy the backups to another place, and practise going back                    |
 | A vulnerability in a dependency or base image                      | Certain in time | Dependabot, `npm audit` and the image scan report them. Someone has to update |
 | Browsers behave differently                                        | Possible        | The Firefox and WebKit jobs, then a real iPhone and Android phone             |

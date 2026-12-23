@@ -124,7 +124,9 @@ function describeError(error: unknown, username: string): string {
   if (error instanceof ApiError) {
     if (error.code === 'username_taken') return `${username} is taken. Choose another username.`;
     if (error.code === 'server_full') return 'This server has no room for new accounts.';
-    if (error.status === 429) return 'Too many sign-ups from this network. Try again in an hour.';
+    if (error.status === 429) {
+      return 'Too many attempts from this network. Try again later. It can take up to an hour.';
+    }
   }
   return 'The account could not be created. Check your connection and try again.';
 }

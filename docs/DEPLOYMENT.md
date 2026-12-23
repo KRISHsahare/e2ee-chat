@@ -30,7 +30,7 @@ flowchart LR
     P -- "HTTP, inside only" --> C["chat<br/>Node.js: page, API, WebSocket"]
     C --> V[("chat-data<br/>SQLite and<br/>encrypted files")]
     P --> PV[("proxy-data<br/>certificates")]
-    M["prometheus<br/>optional"] -- "127.0.0.1 only" --> C
+    M["prometheus<br/>optional"] -- "own network" --> C
     M --> MV[("prometheus-data")]
     J["cron: deploy/backup.sh"] --> V
     J --> B[("backups/")]
@@ -83,7 +83,8 @@ All are optional environment variables. A wrong value stops the start with a mes
 | `MAX_DATABASE_MB` | `1024`                                                    | Above it, new messages and accounts are refused                |
 | `FILES_PATH`      | `files`, beside the database                              | The folder for encrypted files                                 |
 | `MAX_FILES_MB`    | `4096`                                                    | Above it, uploads are refused                                  |
-| `METRICS_PORT`    | Off                                                       | Numbers for Prometheus, only for the same computer             |
+| `METRICS_PORT`    | Off                                                       | Numbers for Prometheus                                         |
+| `METRICS_HOST`    | `127.0.0.1`                                               | The address for these numbers. Never make it public            |
 
 With Docker, set `DOMAIN`, `MESSAGE_DAYS`, `MAX_DATABASE_MB` and `MAX_FILES_MB` in `.env`. The compose files set the others.
 
@@ -214,9 +215,10 @@ Errors in browsers are not reported to the server. That would tell it more about
 
 ## What was tried
 
-On 23 December 2026, on one Windows computer:
+On 23 and 24 December 2026, on one Windows computer with Docker Desktop:
 
-- **Tried:** a clean install and build from the repository's files with the same steps as in the `Dockerfile`, a start with only the production packages, real Chrome over HTTPS and WSS
-  through a proxy with a certificate made for the test, and backup, check and restore with that server. All compose files are valid together. `backup.sh` ran with a stand-in for Docker.
-- **Not tried:** building and running the Docker images, because the computer's disk was full. A real domain with a certificate from Let's Encrypt. Prometheus with these alert rules. CI
-  now builds the image, goes back to a backup and asks Prometheus for a number, but **these new steps have not run yet**.
+- **Tried with Docker:** building the image, and the production setup from `.env.example` with HTTPS and monitoring. Chrome used it through Caddy over HTTPS and WSS. `backup.sh` ran while two people
+  were chatting, and their chat went on after going back to that backup. The server came back by itself after its process was killed. Prometheus loaded all rules, and the alert for a
+  server that is down fired. Someone who invents addresses did not escape the login limit. The Docker steps of CI passed when run by hand, except the scan of the image.
+- **Tried without Docker:** a clean install and build with the same steps as in the `Dockerfile`, and a start with only the production packages.
+- **Not tried:** a real domain with a certificate from Let's Encrypt (Caddy made its own for the test), a real Linux server, cron, and the scan of the image.

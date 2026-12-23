@@ -7,9 +7,9 @@ services:
   chat:
     environment:
       METRICS_PORT: 9100
-    ports:
-      # Prometheus uses the network of this container, so its page has to be opened here.
-      - '127.0.0.1:9090:9090'
+      # For the other containers. The port is not published, and the proxy does not pass it on.
+      METRICS_HOST: 0.0.0.0
+    networks: [monitoring]
 
   prometheus:
     image: prom/prometheus:v3.5.0
@@ -17,19 +17,19 @@ services:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=30d
-    network_mode: service:chat
+    ports: ['127.0.0.1:9090:9090']
+    networks: [monitoring]
     volumes:
       - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./deploy/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
-    depends_on:
-      chat:
-        condition: service_healthy
-        restart: true
     read_only: true
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
     restart: unless-stopped
+
+networks:
+  monitoring:
 
 volumes:
   prometheus-data:

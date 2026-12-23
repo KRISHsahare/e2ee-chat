@@ -19,8 +19,7 @@ There is no separate report on the owner's phase 4. The step at that place was s
 
 ## Still to be tried
 
-- The Docker images with the new settings, and the monitoring. The computer's disk was full, so they were not built here. CI does it after the next push.
-- The HTTPS example, on a real domain.
+- The HTTPS setup on a real domain. With Docker on one computer it works, also the backups and the monitoring.
 - The new jobs on GitHub: code scanning, the scan of the image, a backup and restore in Docker, Prometheus, Firefox and WebKit. They run after the next push.
 - Safari, real phones, real microphones and screen readers.
 - Branch protection for `main`, which is a setting on GitHub that only the owner can change.

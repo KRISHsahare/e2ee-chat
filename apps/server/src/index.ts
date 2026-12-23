@@ -14,7 +14,9 @@ const fail = (error: unknown) => {
 };
 process.on('uncaughtException', fail);
 
-const { port, host, metricsPort, config, databasePath, filesPath } = readEnvironment(process.env);
+const { port, host, metricsPort, metricsHost, config, databasePath, filesPath } = readEnvironment(
+  process.env,
+);
 const db = openDatabase(databasePath);
 const server = createChatServer({
   db,
@@ -28,7 +30,7 @@ server.http.listen(port, host, () => {
   consoleLog('server_started', { address: `http://localhost:${String(port)}` });
 });
 
-// Not part of the public server, and only for programs on this computer or in this container.
+// Not part of the public server. Without METRICS_HOST, only programs on this computer reach it.
 const metrics = createServer((request, response) => {
   if (request.method !== 'GET' || request.url !== '/metrics') {
     response.writeHead(404).end();
@@ -37,7 +39,7 @@ const metrics = createServer((request, response) => {
   response.setHeader('Content-Type', 'text/plain; version=0.0.4');
   response.end(server.metrics());
 });
-if (metricsPort !== undefined) metrics.listen(metricsPort, '127.0.0.1');
+if (metricsPort !== undefined) metrics.listen(metricsPort, metricsHost);
 
 let isStopping = false;
 const stop = () => {

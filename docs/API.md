@@ -333,8 +333,8 @@ precompressed files come from the build, so nothing secret is ever compressed to
 
 ## Metrics
 
-With `METRICS_PORT`, a second server answers `GET /metrics` in the text format of Prometheus, only for programs on the same computer or in the
-same container. It has numbers of users online, connections, files, events, answers, times and free space, but no name, address, key or token.
+With `METRICS_PORT`, a second server answers `GET /metrics` in the text format of Prometheus, only for programs on the same computer, unless
+`METRICS_HOST` is set. With `compose.monitoring.yaml`, other containers of this setup can reach it, but nobody outside. It has numbers of users online, connections, files, events, answers, times and free space, but no name, address, key or token.
 [DEPLOYMENT.md](DEPLOYMENT.md#monitoring) lists them.
 
 ## What the server cannot check
