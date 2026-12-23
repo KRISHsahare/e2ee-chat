@@ -96,6 +96,16 @@ export class Relay {
     }
   }
 
+  /** Tells a user's connections how many one-time prekeys are left, so they can upload more. */
+  reportPrekeys(userId: number): void {
+    const connections = this.#connections.get(userId);
+    if (!connections) return;
+    const remaining = this.#store.countPrekeys(userId);
+    for (const { socket } of connections) {
+      if (socket.readyState === WebSocket.OPEN) reply(socket, { type: 'prekeys', remaining });
+    }
+  }
+
   close(): void {
     clearInterval(this.#heartbeat);
     for (const socket of this.#wss.clients) socket.terminate();
@@ -139,6 +149,7 @@ export class Relay {
       }
     });
 
+    reply(socket, { type: 'prekeys', remaining: this.#store.countPrekeys(session.userId) });
     this.#deliver(connection);
   }
 

@@ -15,7 +15,8 @@ export const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base
 export const fromBase64 = (text: string) => new Uint8Array(Buffer.from(text, 'base64'));
 
 export interface ServerMessage {
-  type: 'message' | 'queued' | 'error';
+  type: 'message' | 'queued' | 'error' | 'prekeys';
+  remaining?: number;
   id?: string;
   ref?: string;
   from?: string;
@@ -47,6 +48,8 @@ export class Client {
   readonly address: string;
   cookie = '';
   socket: WebSocket | undefined;
+  /** How many one-time prekeys the server said are left, each time it did. */
+  readonly prekeyNotices: number[] = [];
   readonly #identity: CryptoKeyPair;
   readonly #signing: CryptoKeyPair;
   readonly #inbox: ServerMessage[] = [];
@@ -149,7 +152,13 @@ export class Client {
     });
     this.socket = socket;
     socket.on('message', (data) => {
-      this.#inbox.push(JSON.parse((data as Buffer).toString('utf8')) as ServerMessage);
+      const message = JSON.parse((data as Buffer).toString('utf8')) as ServerMessage;
+      if (message.type === 'prekeys') {
+        // Can come at any moment, so it does not take part in the order of the others.
+        this.prekeyNotices.push(message.remaining ?? NaN);
+        return;
+      }
+      this.#inbox.push(message);
       this.#wake();
     });
     await once(socket, 'open');

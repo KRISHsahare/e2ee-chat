@@ -226,6 +226,32 @@ describe('prekeys', () => {
     expect(bob.username).toBe(empty.username);
   });
 
+  it('tells the owner how many are left, on connecting and after each use', async () => {
+    const alice = await Client.start(address, 'alice');
+    const bob = await Client.start(address, 'bob', 3);
+    await bob.connect();
+    await alice.fetchBundle('bob');
+    await alice.fetchBundle('bob');
+    await bob.settle();
+    expect(bob.prekeyNotices).toEqual([3, 2, 1]);
+  });
+
+  it('gives one user only a few one-time prekeys of another', async () => {
+    const [alice, carol] = [
+      await Client.start(address, 'alice'),
+      await Client.start(address, 'carol'),
+    ];
+    await Client.start(address, 'bob', 20);
+    const { max } = DEFAULT_CONFIG.rateLimits.oneTimePrekey;
+    const bundles = [];
+    for (let index = 0; index <= max; index++) bundles.push(await alice.fetchBundle('bob'));
+    expect(bundles.map(({ oneTimePrekey }) => oneTimePrekey !== null)).toEqual([
+      ...Array<boolean>(max).fill(true),
+      false,
+    ]);
+    expect((await carol.fetchBundle('bob')).oneTimePrekey).not.toBeNull();
+  });
+
   it('accepts new prekeys but never an old one again', async () => {
     const alice = await Client.start(address, 'alice', 1);
     const { oneTimePrekey: used } = await alice.fetchBundle('alice');

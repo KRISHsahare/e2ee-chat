@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { type Browser, type Page, expect, test } from '@playwright/test';
+import { openDatabase } from '../../server/src/database.ts';
 import { SERVER_ENV } from '../playwright.config.ts';
 
 /** Opens a new, separate browser profile and signs up. */
@@ -72,6 +73,24 @@ test('a message waits as sent until the other user is back', async ({ browser })
   await dave.goto('/');
   await expect(dave.getByRole('link', { name: /carol.*Are you there\?.*1 unread/ })).toBeVisible();
   await expect(message(carol, 'Are you there?')).toContainText('Delivered');
+});
+
+test('a message that the server holds back is noticed', async ({ browser }) => {
+  const [nina, omar] = await Promise.all([signUp(browser, 'nina'), signUp(browser, 'omar')]);
+  await omar.goto('about:blank');
+  await openChat(nina, 'omar');
+  await send(nina, 'The first one');
+  await expect(message(nina, 'The first one')).toContainText('Sent');
+  const db = openDatabase(SERVER_ENV.DATABASE_PATH);
+  db.exec("DELETE FROM messages WHERE sender_id = (SELECT id FROM users WHERE username = 'nina')");
+  db.close();
+  await send(nina, 'The second one');
+  await omar.goto('/#/nina');
+  await expect(message(omar, 'The second one')).toBeVisible();
+  const notice = omar.locator('.missing');
+  await expect(notice).toContainText('1 message from nina is missing.');
+  // The message list gets the free space, not the notice.
+  expect((await notice.boundingBox())?.height).toBeLessThan(150);
 });
 
 test('HTML in a message is shown as text, and the page blocks injected scripts', async ({
@@ -175,6 +194,8 @@ test('a swapped key removes the verified mark and blocks sending', async ({ brow
   await expect(lara.getByRole('dialog')).toContainText('in person or on a call, not in this chat');
   await lara.getByRole('button', { name: 'Mark as verified' }).click();
   await expect(lara.getByRole('button', { name: 'Verified' })).toBeVisible();
+  await expect(lara.getByText('Encrypted for milo only')).toBeVisible();
+  await expect(milo.getByText('you have not checked that the keys are lara’s')).toBeVisible();
 
   const swapKeys = fileURLToPath(new URL('../../server/demo/swap-keys.ts', import.meta.url));
   await promisify(execFile)(
@@ -193,6 +214,10 @@ test('a swapped key removes the verified mark and blocks sending', async ({ brow
   await expect(lara.getByRole('button', { name: 'Mark as verified' })).toHaveCount(0);
   await lara.getByRole('button', { name: 'Close' }).click();
   await lara.getByRole('button', { name: 'Accept new keys' }).click();
+  await lara.getByRole('button', { name: 'Do not accept' }).click();
+  await expect(lara.getByLabel('Message to milo')).toHaveCount(0);
+  await lara.getByRole('button', { name: 'Accept new keys' }).click();
+  await lara.getByRole('button', { name: 'Accept the keys' }).click();
   await expect(lara.getByLabel('Message to milo')).toBeVisible();
   expect(await digits(lara)).not.toBe(number);
 });

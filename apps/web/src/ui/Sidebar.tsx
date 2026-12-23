@@ -75,6 +75,7 @@ function ConversationLink({
 
 function preview({ status, text }: ConversationSummary['lastMessage']): string {
   if (status === 'unreadable') return 'Could not decrypt';
+  if (status === 'unsupported') return 'Needs a newer version of the app';
   if (status === 'received') return text;
   return status === 'failed' ? `Not sent: ${text}` : `You: ${text}`;
 }

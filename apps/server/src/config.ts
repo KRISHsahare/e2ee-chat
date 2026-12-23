@@ -34,6 +34,8 @@ export interface Config {
     /** Per logged-in user. */
     lookup: RateLimit;
     bundle: RateLimit;
+    /** Per logged-in user and the user they ask about. Over it, bundles have no one-time prekey. */
+    oneTimePrekey: RateLimit;
     prekeyUpload: RateLimit;
     socketMessage: RateLimit;
   };
@@ -49,6 +51,7 @@ export const DEFAULT_CONFIG: Config = {
     connect: { max: 30, windowMs: MINUTE },
     lookup: { max: 60, windowMs: MINUTE },
     bundle: { max: 30, windowMs: MINUTE },
+    oneTimePrekey: { max: 10, windowMs: 60 * MINUTE },
     prekeyUpload: { max: 10, windowMs: MINUTE },
     socketMessage: { max: 240, windowMs: MINUTE },
   },

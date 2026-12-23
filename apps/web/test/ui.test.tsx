@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
+import { isUsername } from '../src/client/username.ts';
 import { Message } from '../src/ui/Message.tsx';
 import { SignUpScreen } from '../src/ui/SignUpScreen.tsx';
-import { cleanUsername, isUsername } from '../src/ui/usernames.ts';
+import { cleanUsername } from '../src/ui/usernames.ts';
 
 const onSignUp = () => Promise.resolve();
 

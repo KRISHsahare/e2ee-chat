@@ -110,6 +110,8 @@ Each is deleted once used.
 
 - One message may skip at most **1,000** others. Beyond that it is refused, before any keys are calculated.
 - At most **1,000** skipped keys are stored per session. The oldest are deleted first.
+- The app shows how many keys are stored for a user as missing messages. A message at the end of a chain is noticed only
+  when a later one arrives, and a missing receipt cannot be told apart from a missing text.
 - Skipped keys have no time limit. One for a message that never arrives stays until it is pushed out.
 
 A used key is gone, so a replayed message cannot be decrypted. The server may repeat a message for
@@ -126,6 +128,8 @@ saved a message with that ID, and if so only acknowledges it again.
 - **Only one tab can use an account.** The page holds a browser lock. In addition, opening the account
   writes a new owner ID to the database, and every change first checks that ID in the same transaction. A
   tab that lost the account in the middle of something can no longer save anything.
+- **The browser database has a version.** Each version adds one step to the list in `key-store.ts`, and all missing steps
+  run in one transaction. A tab with an older version closes the database when a newer one asks for it.
 
 ## Identity binding
 
@@ -172,8 +176,10 @@ compared. A swap on the server alone does not affect an existing session, which 
 ## One-time prekeys
 
 - The client uploads 50 when signing up.
-- When it believes that fewer than 10 are left, it uploads enough to return to 50. It checks after login
-  and after each new conversation that used one.
+- When fewer than 10 are left, it uploads enough to return to 50. The server says how many are left at login, on
+  every connection, and whenever someone asks for one.
+- One user gets at most 10 of another user's one-time prekeys within an hour, and bundles without one after that.
+  A dishonest server can always claim that none are left.
 - IDs only increase and are never reused.
 - If none are left, the handshake uses three results instead of four. It still works, with the weaker
   protection described in [THREAT_MODEL.md](THREAT_MODEL.md).
@@ -229,6 +235,10 @@ trying and says so.
   and shown as "Could not decrypt". Otherwise it would come back at every connection and block the queue.
   The sender is not told, so for them it stays at "Sent".
 - **Anything else** (such as a full disk): it is not acknowledged, and the server sends it again later.
+- **The content is of a type that this version does not know**: it was genuine, so it is saved and confirmed like any
+  other message, and shown as needing a newer version of the app.
+- **The server sends something that does not follow [API.md](API.md)**, such as a sender name that is not a valid username: it
+  is ignored and not acknowledged.
 - **The same message arrives twice**: the IDs of messages and receipts are saved, so the second is
   acknowledged and ignored.
 - **Sending fails without an answer**: the same encrypted message is sent again, as described above.

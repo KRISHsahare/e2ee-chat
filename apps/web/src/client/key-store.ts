@@ -74,8 +74,13 @@ export type MessageStatus =
   /** Ours, and will not be sent. */
   | 'failed'
   | 'received'
+  /** Arrived and was genuine, but this version of the app does not know what it is. */
+  | 'unsupported'
   /** Arrived, but could not be decrypted. */
   | 'unreadable';
+
+const INCOMING: MessageStatus[] = ['received', 'unsupported', 'unreadable'];
+export const isIncoming = ({ status }: { status: MessageStatus }) => INCOMING.includes(status);
 
 export interface ChatMessage {
   /** The order on this device. */
@@ -155,6 +160,21 @@ const STORES = [
   'owner',
 ] as const;
 
+type UpgradeTransaction = IDBPTransaction<Schema, StoreNames<Schema>[], 'versionchange'>;
+
+/**
+ * Steps that bring a user's data up to date, in order. The number of steps is the version of the
+ * database. Never change a step that was released; add another.
+ */
+export const UPGRADES: ((db: IDBPDatabase<Schema>, tx: UpgradeTransaction) => unknown)[] = [
+  createFirstStores,
+  (db, tx) => {
+    db.createObjectStore('handledReceipts', { keyPath: ['peer', 'id'] });
+    db.createObjectStore('owner');
+    return endOldSessions(tx);
+  },
+];
+
 type WriteTransaction = IDBPTransaction<Schema, typeof STORES, 'readwrite'>;
 
 const OWNER_KEY = 'owner';
@@ -166,6 +186,7 @@ const DURABLE = { durability: 'strict' } as const;
 export class KeyStore {
   readonly #db: IDBPDatabase<Schema>;
   readonly #ownerId = crypto.randomUUID();
+  #isReplaced = false;
 
   private constructor(db: IDBPDatabase<Schema>) {
     this.#db = db;
@@ -173,12 +194,19 @@ export class KeyStore {
 
   /** Opens a user's data and takes it over from any other KeyStore that has it open. */
   static async open(username: string): Promise<KeyStore> {
-    const db = await openDB<Schema>(databaseName(username), 2, {
+    const db = await openDB<Schema>(databaseName(username), UPGRADES.length, {
       upgrade(db, oldVersion, _newVersion, tx) {
-        if (oldVersion < 1) createFirstStores(db);
-        db.createObjectStore('handledReceipts', { keyPath: ['peer', 'id'] });
-        db.createObjectStore('owner');
-        void endOldSessions(tx);
+        const run = async () => {
+          for (const step of UPGRADES.slice(oldVersion)) await step(db, tx);
+        };
+        run().catch(() => {
+          // All or nothing. A failed request has already undone everything by itself.
+          if (!tx.error) tx.abort();
+        });
+      },
+      // A tab with a newer version, or one that deletes the account, waits for us to let go.
+      blocking() {
+        store.#makeWay();
       },
     });
     const store = new KeyStore(db);
@@ -192,6 +220,11 @@ export class KeyStore {
   }
 
   close(): void {
+    this.#db.close();
+  }
+
+  #makeWay(): void {
+    this.#isReplaced = true;
     this.#db.close();
   }
 
@@ -294,6 +327,12 @@ export class KeyStore {
     return this.#db.getFromIndex('sessions', 'byPeer', peer);
   }
 
+  /** How many messages from a user were skipped, because later ones arrived without them. */
+  async missingMessages(peer: string): Promise<number> {
+    const sessions = await this.#db.getAllFromIndex('sessions', 'byPeer', peer);
+    return sessions.reduce((total, { ratchet }) => total + ratchet.skippedKeys.length, 0);
+  }
+
   /**
    * Whether this message was already decrypted and saved. Its key is gone then, so this has to be
    * known before trying to decrypt it again.
@@ -345,9 +384,11 @@ export class KeyStore {
     await tx.objectStore('sessions').put(session);
     if (usedPrekeyId !== null) await tx.objectStore('oneTimePrekeys').delete(usedPrekeyId);
 
-    if (content.type === 'text') {
-      const message = { peer, id, status: 'received', text: content.text, sentAt, problem: null };
-      if (await addIncoming(tx, message as Omit<ChatMessage, 'seq'>)) {
+    if (content.type !== 'receipt') {
+      const isText = content.type === 'text';
+      const status = isText ? 'received' : 'unsupported';
+      const text = isText ? content.text : '';
+      if (await addIncoming(tx, { peer, id, status, text, sentAt, problem: null })) {
         await tx.objectStore('receipts').put({ peer, id });
       }
     } else {
@@ -500,6 +541,7 @@ export class KeyStore {
    * has opened this account since. Two tabs using the same ratchet state would break it.
    */
   async #write(): Promise<WriteTransaction> {
+    if (this.#isReplaced) throw new TakenOverError('A newer version of the app is open');
     const tx = this.#db.transaction(STORES, 'readwrite', DURABLE);
     if ((await tx.objectStore('owner').get(OWNER_KEY)) !== this.#ownerId) {
       throw new TakenOverError('This account was opened somewhere else');
@@ -512,9 +554,7 @@ export class KeyStore {
  * Sessions from before the Double Ratchet cannot continue. The next message starts a new one, and
  * waiting messages that were already encrypted are encrypted again.
  */
-async function endOldSessions(
-  tx: IDBPTransaction<Schema, StoreNames<Schema>[], 'versionchange'>,
-): Promise<void> {
+async function endOldSessions(tx: UpgradeTransaction): Promise<void> {
   await tx.objectStore('sessions').clear();
   const outbox = tx.objectStore('outbox');
   for (const entry of await outbox.getAll()) await outbox.put({ ...entry, payload: null });

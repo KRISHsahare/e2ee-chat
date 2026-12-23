@@ -98,27 +98,37 @@ This has limits:
 
 ### Known weaknesses
 
-A review of the whole codebase in December 2026 found these and left them open. None of them alone reveals
+Two reviews of the whole codebase in December 2026 found these and left them open. None of them alone reveals
 the contents of messages.
 
 **A dishonest server**
 
-- **Missing messages are not shown.** The server can delay, drop or hold back messages. The app does
-  not tell the user when there is a gap, although the counters would show it.
+- **It can delay, drop or hold back messages.** The app shows how many are missing, but only once a later message from the
+  same user arrives. It cannot notice that the newest ones are missing.
+- **It can invent messages that cannot be read,** from any valid username. They appear as "Could not decrypt", and never
+  contain text.
+- **It can hold back one-time prekeys** by claiming that none are left. New conversations then start with the weaker
+  protection described under "Stolen keys", and the app cannot tell.
+- **It can make first messages unreadable.** The signature on the signed prekey does not cover its ID. If the server changes
+  the ID, the recipient cannot open the message, while the sender sees "Sent".
 - **It can raise a false alarm.** By sending made-up keys, it can trigger the key change warning. The user
   loses the verified mark and has to compare the number again.
 
 **Other users**
 
 - **Anyone can write to anyone.** There are no contact requests and no way to block a user.
-- **One-time prekeys can be used up.** Any logged-in user can request 30 key bundles a minute from someone.
-  New conversations then start without a one-time prekey, which weakens their first messages, as
-  described under "Stolen keys".
+- **One-time prekeys can be used up.** One user gets at most 10 an hour from another, and the app replaces them while it
+  is online. Someone with many accounts can still empty the supply of a user who is offline, which weakens the first messages
+  of new conversations, as described under "Stolen keys". Unused prekeys stay on the owner's device, so such an attack
+  also uses up its storage.
+- **A contact can start any number of sessions,** each of which takes some storage on the device.
 - **Usernames can be guessed.** Sign-up, login and search all tell whether an exact name exists.
 - **Message times come from the sender's clock.** Only times in the future are corrected.
 
 **Running the server**
 
+- **Accounts and logins cannot be ended.** Deleting an account removes it from the browser only. The server keeps the
+  username and public keys, and the login stays valid for up to 24 hours.
 - **It has no TLS of its own.** It has to run behind a proxy that provides HTTPS.
 - **Behind a proxy, all users share the limits per IP address,** because the server then sees only the
   proxy's address. One person could use up everyone's sign-ups and logins. The proxy has to set its own limits.

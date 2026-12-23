@@ -2,7 +2,13 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const SCHEMA = `
+/**
+ * Steps that bring a database up to date, in order. PRAGMA user_version counts how many it has had.
+ * Never change a step that was released; add another. The first one also has to work for databases
+ * from before versions were numbered, which have the tables already.
+ */
+const MIGRATIONS = [
+  `
   CREATE TABLE IF NOT EXISTS users (
     id                      INTEGER PRIMARY KEY,
     username                TEXT    NOT NULL UNIQUE,
@@ -48,9 +54,10 @@ const SCHEMA = `
     queued_at    INTEGER NOT NULL
   ) STRICT;
   CREATE INDEX IF NOT EXISTS messages_by_recipient ON messages (recipient_id, seq);
-`;
+`,
+];
 
-/** Opens the SQLite database, creating its folder and tables if needed. */
+/** Opens the SQLite database, creating its folder and updating its tables if needed. */
 export function openDatabase(path: string): DatabaseSync {
   if (path !== ':memory:') {
     mkdirSync(dirname(path), { recursive: true });
@@ -60,8 +67,24 @@ export function openDatabase(path: string): DatabaseSync {
   // By default SQLite leaves deleted rows readable in the file. These settings overwrite them
   // and avoid a write-ahead log, which would keep copies of deleted messages.
   db.exec('PRAGMA journal_mode = TRUNCATE; PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON;');
-  db.exec(SCHEMA);
+  try {
+    migrate(db);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
   return db;
+}
+
+function migrate(db: DatabaseSync): void {
+  transaction(db, () => {
+    const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
+    if (row.user_version > MIGRATIONS.length) {
+      throw new Error('The database was made by a newer version of this server');
+    }
+    for (const step of MIGRATIONS.slice(row.user_version)) db.exec(step);
+    db.exec(`PRAGMA user_version = ${String(MIGRATIONS.length)}`);
+  });
 }
 
 /** Runs a function in a transaction, undoing everything if it throws. It must be synchronous. */

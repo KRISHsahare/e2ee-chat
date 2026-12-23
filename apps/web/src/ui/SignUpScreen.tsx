@@ -1,6 +1,7 @@
 import { type SubmitEvent, useId, useRef, useState } from 'react';
 import { ApiError } from '../client/errors.ts';
-import { USERNAME_RULE, cleanUsername, isUsername } from './usernames.ts';
+import { isUsername } from '../client/username.ts';
+import { USERNAME_RULE, cleanUsername } from './usernames.ts';
 
 interface SignUpScreenProps {
   lostUsername: string | null;

@@ -1,9 +1,10 @@
 /**
- * Fails if a secret or a database is in the working files or anywhere in the git history.
+ * Fails if a secret or a database is in the working files or anywhere in the git history, including
+ * commit messages.
  * Run: npm run check:secrets
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 
 const FORBIDDEN_PATHS =
   /(^|\/)\.env(\.(?!example$)[^/]*)?$|\.(db|db-shm|db-wal|sqlite3?|pem|key|p12)$/i;
@@ -28,6 +29,10 @@ function check(path: string, content: Buffer): void {
   if (FORBIDDEN_PATHS.test(path)) problems.add(`${path}: this kind of file must not be committed`);
   const text = content.toString('latin1');
   if (text.startsWith(SQLITE_HEADER)) problems.add(`${path}: is a database`);
+  checkText(path, text);
+}
+
+function checkText(path: string, text: string): void {
   for (const [name, pattern] of Object.entries(SECRETS)) {
     if (pattern.test(text)) problems.add(`${path}: contains ${name}`);
   }
@@ -39,7 +44,15 @@ if (git(['rev-parse', '--is-shallow-repository']).toString().trim() === 'true') 
 
 // Tracked files and new ones, but not ignored ones.
 const files = git(['ls-files', '-co', '--exclude-standard', '-z']).toString().split('\0');
-for (const file of files) if (file && existsSync(file)) check(file, readFileSync(file));
+for (const file of files) {
+  // Deleted files are still listed, and so are folders with a git repository of their own.
+  if (file && statSync(file, { throwIfNoEntry: false })?.isFile()) check(file, readFileSync(file));
+}
+
+const messages = git(['log', '--all', '--format=%H%n%B%x00']).toString('latin1').split('\0');
+for (const message of messages) {
+  checkText(`message of commit ${message.trim().slice(0, 7)}`, message);
+}
 
 // Every object that any branch or tag has ever contained, with its path.
 const objects = git(['rev-list', '--all', '--objects']).toString().trim().split('\n');

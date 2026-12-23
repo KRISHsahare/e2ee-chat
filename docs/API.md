@@ -94,7 +94,8 @@ Returns a user's public keys. This is a `POST` because each call uses up a one-t
 }
 ```
 
-`oneTimePrekey` is `null` when none remain. Error: `404 unknown_user`.
+`oneTimePrekey` is `null` when none remain, or when you already got 10 from this user within an hour. The owner is
+told how many are left, with a `prekeys` message. Error: `404 unknown_user`.
 
 **Clients must verify both signatures themselves**, and users must compare their safety number
 outside the app. A hacked server could return its own keys.
@@ -126,12 +127,13 @@ to name one.
 
 ### Server to client
 
-| Message                                                      | Meaning                           |
-| ------------------------------------------------------------ | --------------------------------- |
-| `{ "type": "queued", "ref", "id" }`                          | The message is saved in the queue |
-| `{ "type": "message", "id", "from", "payload", "queuedAt" }` | A message for you                 |
-| `{ "type": "error", "ref"?, "error" }`                       | A request failed                  |
-| `{ "type": "pong" }`                                         | The answer to `ping`              |
+| Message                                                      | Meaning                                                                                       |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `{ "type": "queued", "ref", "id" }`                          | The message is saved in the queue                                                             |
+| `{ "type": "message", "id", "from", "payload", "queuedAt" }` | A message for you                                                                             |
+| `{ "type": "error", "ref"?, "error" }`                       | A request failed                                                                              |
+| `{ "type": "pong" }`                                         | The answer to `ping`                                                                          |
+| `{ "type": "prekeys", "remaining" }`                         | How many of your one-time prekeys are left. Sent on connecting, and when someone asks for one |
 
 Errors: `invalid_message`, `unknown_user`, `queue_full`, `rate_limited`, `internal_error`. The `ref`
 is only present when a `send` message was understood.
@@ -151,20 +153,21 @@ too large.
 
 ## Limits
 
-| What                                  | Limit          |
-| ------------------------------------- | -------------- |
-| HTTP body                             | 32 KiB         |
-| Encrypted payload                     | 32 KiB         |
-| WebSocket frame                       | 48 KiB         |
-| Waiting messages, sender to recipient | 500            |
-| Connections per user                  | 5              |
-| Registrations per IP address          | 20 per hour    |
-| Login requests per IP address         | 30 per minute  |
-| WebSocket connections per IP address  | 30 per minute  |
-| User lookups per user                 | 60 per minute  |
-| Bundles per user                      | 30 per minute  |
-| Prekey uploads per user               | 10 per minute  |
-| WebSocket messages per user           | 240 per minute |
+| What                                   | Limit          |
+| -------------------------------------- | -------------- |
+| HTTP body                              | 32 KiB         |
+| Encrypted payload                      | 32 KiB         |
+| WebSocket frame                        | 48 KiB         |
+| Waiting messages, sender to recipient  | 500            |
+| Connections per user                   | 5              |
+| Registrations per IP address           | 20 per hour    |
+| Login requests per IP address          | 30 per minute  |
+| WebSocket connections per IP address   | 30 per minute  |
+| User lookups per user                  | 60 per minute  |
+| Bundles per user                       | 30 per minute  |
+| One-time prekeys of one user, per user | 10 per hour    |
+| Prekey uploads per user                | 10 per minute  |
+| WebSocket messages per user            | 240 per minute |
 
 Acknowledging a waiting message does not count as a WebSocket message, so a long queue can always be
 emptied.

@@ -49,7 +49,13 @@ export class Session {
   /** Uses the account here, and makes the other tab stop. */
   async takeOver(username: string): Promise<void> {
     await this.#lock(username, true);
-    await this.#open(username);
+    try {
+      await this.#open(username);
+    } catch (error) {
+      // The other tab has a newer version of the app, and has updated the data for it.
+      if (!(error instanceof DOMException && error.name === 'VersionError')) throw error;
+      location.reload();
+    }
   }
 
   /** Creates an account and opens it. Throws if the server refuses. */

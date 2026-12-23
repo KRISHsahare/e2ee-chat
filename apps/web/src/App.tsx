@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Session } from './session.ts';
 import { ChatScreen } from './ui/ChatScreen.tsx';
+import { forgetDrafts } from './ui/Composer.tsx';
 import { SignUpScreen } from './ui/SignUpScreen.tsx';
 
 export function App({ session }: { session: Session }) {
@@ -37,7 +38,10 @@ export function App({ session }: { session: Session }) {
       return (
         <ChatScreen
           client={state.client}
-          onDeleteAccount={() => void session.deleteLocalAccount(state.client)}
+          onDeleteAccount={() => {
+            forgetDrafts();
+            void session.deleteLocalAccount(state.client);
+          }}
         />
       );
   }

@@ -1,5 +1,10 @@
 import { memo } from 'react';
-import type { ChatMessage, MessageStatus, Problem } from '../client/key-store.ts';
+import {
+  type ChatMessage,
+  type MessageStatus,
+  type Problem,
+  isIncoming,
+} from '../client/key-store.ts';
 import { formatTime } from './format.ts';
 
 const STATUS_TEXT: Record<MessageStatus, string | null> = {
@@ -8,6 +13,7 @@ const STATUS_TEXT: Record<MessageStatus, string | null> = {
   delivered: 'Delivered',
   failed: 'Not sent',
   received: null,
+  unsupported: null,
   unreadable: 'Could not decrypt',
 };
 
@@ -21,17 +27,21 @@ interface MessageProps {
 export const Message = memo(
   function Message({ message, startsGroup }: MessageProps) {
     const { peer, status, text, sentAt, problem } = message;
-    const isIncoming = status === 'received' || status === 'unreadable';
+    const isTheirs = isIncoming(message);
     const statusText = STATUS_TEXT[status];
 
     return (
-      <article className={`message is-${status} ${isIncoming ? 'from-peer' : 'from-us'}`}>
+      <article className={`message is-${status} ${isTheirs ? 'from-peer' : 'from-us'}`}>
         <h4 className={startsGroup ? 'message-author' : 'visually-hidden'}>
-          {isIncoming ? peer : 'You'}
+          {isTheirs ? peer : 'You'}
         </h4>
         <div className="message-body">
           {status === 'unreadable' ? (
             <p className="message-problem">{problem && explain(problem, peer)}</p>
+          ) : status === 'unsupported' ? (
+            <p>
+              <em>This message needs a newer version of the app, so it cannot be shown.</em>
+            </p>
           ) : (
             <p className="message-text" dir="auto">
               {text}

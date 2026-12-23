@@ -62,7 +62,8 @@ The encrypted text is JSON, in one of these forms:
 | `{ "type": "text", "text": "Hi" }`    | A message to show, always as plain text                        |
 | `{ "type": "receipt", "ids": [...] }` | The sender of this has saved the messages with these IDs (hex) |
 
-Anything else is treated as unreadable. The server cannot see the type, but it may guess it from the size
+Anything else is saved as a message that this version of the app cannot show, together with the new ratchet state. So a
+newer app can add types without losing messages in an older one. The server cannot see the type, but it may guess it from the size
 and timing.
 
 ## What a receiver must do

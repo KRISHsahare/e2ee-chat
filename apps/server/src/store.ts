@@ -22,6 +22,7 @@ export interface Session {
 }
 
 export interface KeyBundle {
+  userId: number;
   username: string;
   identityKey: Bytes;
   identityKeySignature: Bytes;
@@ -118,8 +119,11 @@ export class Store {
     return row.n;
   }
 
-  /** Reads a user's keys and uses up one of their one-time prekeys, in a single transaction. */
-  takeKeyBundle(username: string): KeyBundle | undefined {
+  /**
+   * Reads a user's keys and, if asked to, uses up one of their one-time prekeys, in a single
+   * transaction.
+   */
+  takeKeyBundle(username: string, withOneTimePrekey: boolean): KeyBundle | undefined {
     return transaction(this.#db, () => {
       const user = this.#db
         .prepare(
@@ -129,21 +133,17 @@ export class Store {
            FROM users WHERE username = ?`,
         )
         .get(username) as
-        | (Omit<KeyBundle, 'signedPrekey' | 'oneTimePrekey'> & KeyBundle['signedPrekey'] & User)
+        | (Omit<KeyBundle, 'userId' | 'signedPrekey' | 'oneTimePrekey'> &
+            KeyBundle['signedPrekey'] &
+            User)
         | undefined;
       if (!user) return undefined;
 
-      const oneTimePrekey = this.#db
-        .prepare(
-          `UPDATE one_time_prekeys SET issued = 1
-           WHERE user_id = ?1 AND key_id = (
-             SELECT min(key_id) FROM one_time_prekeys WHERE user_id = ?1 AND issued = 0)
-           RETURNING key_id AS keyId, public_key AS publicKey`,
-        )
-        .get(user.id) as OneTimePrekey | undefined;
+      const oneTimePrekey = withOneTimePrekey ? this.#takePrekey(user.id) : undefined;
 
       const { identityKey, identityKeySignature, signingKey, keyId, publicKey, signature } = user;
       return {
+        userId: user.id,
         username,
         identityKey,
         identityKeySignature,
@@ -152,6 +152,17 @@ export class Store {
         oneTimePrekey: oneTimePrekey ?? null,
       };
     });
+  }
+
+  #takePrekey(userId: number): OneTimePrekey | undefined {
+    return this.#db
+      .prepare(
+        `UPDATE one_time_prekeys SET issued = 1
+         WHERE user_id = ?1 AND key_id = (
+           SELECT min(key_id) FROM one_time_prekeys WHERE user_id = ?1 AND issued = 0)
+         RETURNING key_id AS keyId, public_key AS publicKey`,
+      )
+      .get(userId) as OneTimePrekey | undefined;
   }
 
   createChallenge(userId: number, lifetimeMs: number): { challenge: Bytes; expiresAt: number } {

@@ -35,10 +35,19 @@ export interface HttpApiOptions {
   webRoot: string | undefined;
   /** Called after logout, to close the session's open connections. */
   onLogout: (session: Session) => void;
+  /** Called when someone asked for one of a user's one-time prekeys, even if none was left. */
+  onPrekeyRequested: (userId: number) => void;
 }
 
 /** The HTTP API, documented in docs/API.md. */
-export function createHttpApi({ store, config, log, webRoot, onLogout }: HttpApiOptions): Express {
+export function createHttpApi({
+  store,
+  config,
+  log,
+  webRoot,
+  onLogout,
+  onPrekeyRequested,
+}: HttpApiOptions): Express {
   const app = express();
   app.disable('x-powered-by');
 
@@ -47,6 +56,7 @@ export function createHttpApi({ store, config, log, webRoot, onLogout }: HttpApi
     login: new RateLimiter(config.rateLimits.login),
     lookup: new RateLimiter(config.rateLimits.lookup),
     bundle: new RateLimiter(config.rateLimits.bundle),
+    oneTimePrekey: new RateLimiter(config.rateLimits.oneTimePrekey),
     prekeyUpload: new RateLimiter(config.rateLimits.prekeyUpload),
   };
   const limit = (name: keyof typeof limiters, key: string | number) => {
@@ -161,9 +171,13 @@ export function createHttpApi({ store, config, log, webRoot, onLogout }: HttpApi
   app.post('/api/users/:username/bundle', (req, res) => {
     const session = requireSession(req);
     limit('bundle', session.userId);
-    const bundle = store.takeKeyBundle(parse(usernameSchema, req.params.username));
+    const username = parse(usernameSchema, req.params.username);
+    // Beyond this limit a bundle is still useful, but one user cannot use up another's prekeys.
+    const withOneTimePrekey = limiters.oneTimePrekey.allow(`${String(session.userId)}/${username}`);
+    const bundle = store.takeKeyBundle(username, withOneTimePrekey);
     if (!bundle) throw new ApiError(404, 'unknown_user');
     const { signedPrekey, oneTimePrekey } = bundle;
+    if (withOneTimePrekey) onPrekeyRequested(bundle.userId);
     res.json({
       username: bundle.username,
       identityKey: toBase64(bundle.identityKey),

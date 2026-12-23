@@ -76,6 +76,11 @@ export interface ContactInfo {
   isVerified: boolean;
   /** The keys changed, and nothing is sent until the user accepts the new ones. */
   hasNewKeys: boolean;
+  /**
+   * Messages from this user that we know were sent, because later ones arrived, but that never
+   * arrived or could not be read. The newest ones cannot be noticed.
+   */
+  missingMessages: number;
 }
 
 export interface ChatClientOptions {
@@ -106,7 +111,7 @@ export class ChatClient {
   readonly #api: Api;
   readonly #store: KeyStore;
   #connection: Connection | undefined;
-  /** Our best guess of how many one-time prekeys the server has left. */
+  /** How many one-time prekeys the server has left, as far as it told us. */
   #prekeysOnServer = 0;
   #lastTask: Promise<unknown> = Promise.resolve();
   readonly #listeners = new Set<() => void>();
@@ -249,6 +254,7 @@ export class ChatClient {
       ),
       isVerified: contact.isVerified ?? false,
       hasNewKeys: contact.newIdentity !== undefined,
+      missingMessages: await this.#store.missingMessages(peer),
     };
   }
 
@@ -317,6 +323,12 @@ export class ChatClient {
     const connection = await Connection.open(socket, {
       onMessage: (message) => {
         void this.#oneAtATime(() => this.#receive(message));
+      },
+      onPrekeys: (remaining) => {
+        this.#prekeysOnServer = remaining;
+        void this.#oneAtATime(() => this.#refillPrekeys()).catch((error: unknown) => {
+          this.#report(error); // The server tells us again after the next use or connection.
+        });
       },
       onError: (error) => {
         this.#options.onError?.(error);
@@ -508,14 +520,10 @@ export class ChatClient {
   /** Decrypts, saves and then acknowledges one message. Never throws. */
   async #receive({ id, from, payload }: IncomingMessage): Promise<void> {
     try {
-      const { usedPrekey } = await this.#openAndSave(from, payload);
+      await this.#openAndSave(from, payload);
       this.#connection?.acknowledge(id);
       this.#changed();
       this.#sendOutbox(); // Tells the sender that the message arrived.
-      if (usedPrekey) {
-        this.#prekeysOnServer = Math.max(0, this.#prekeysOnServer - 1);
-        await this.#refillPrekeys();
-      }
     } catch (error) {
       this.#report(error);
       // A message that can never be read is acknowledged, or it would block the queue for good.
@@ -536,11 +544,11 @@ export class ChatClient {
     }
   }
 
-  async #openAndSave(from: string, encodedPayload: string) {
+  async #openAndSave(from: string, encodedPayload: string): Promise<void> {
     const payload = fromBase64(encodedPayload);
     const { session: reference, messageId } = readUnverifiedHeader(payload);
     // The server repeats a message when our acknowledgement was lost.
-    if (await this.#store.isHandled(from, toHex(messageId))) return { usedPrekey: false };
+    if (await this.#store.isHandled(from, toHex(messageId))) return;
 
     const handshake = reference.type === 'handshake' ? reference.handshake : null;
     const sessionId = toHex(
@@ -589,7 +597,6 @@ export class ChatClient {
     const session: Session = { peer: from, id: sessionId, ratchet: state, handshake: null };
     const usedPrekeyId = known.session ? null : (handshake?.oneTimePrekeyId ?? null);
     await this.#store.saveReceived(message, session, sender, usedPrekeyId);
-    return { usedPrekey: usedPrekeyId !== null };
   }
 
   /** Runs tasks that read and change sessions in order, never overlapping. */

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ChatClient } from '../client/chat-client.ts';
-import type { ChatMessage } from '../client/key-store.ts';
+import type { ChatClient, ContactInfo } from '../client/chat-client.ts';
+import { type ChatMessage, isIncoming } from '../client/key-store.ts';
 import { Composer } from './Composer.tsx';
 import { KeyChangeWarning } from './KeyChangeWarning.tsx';
 import { Message } from './Message.tsx';
@@ -46,13 +46,25 @@ export function Conversation({ client, peer }: { client: ChatClient; peer: strin
           Back
         </a>
         <h2>{peer}</h2>
-        {!contact?.hasNewKeys && <p>Encrypted in your browser, for {peer} only</p>}
+        {!contact?.hasNewKeys && <p>{describeProtection(peer, contact)}</p>}
         {contact && (
           <button type="button" className="text-button" onClick={showSafetyNumber}>
             {contact.isVerified ? 'Verified' : 'Check safety number'}
           </button>
         )}
       </header>
+
+      {contact && contact.missingMessages > 0 && (
+        <p className="warning missing" role="status">
+          <strong>
+            {contact.missingMessages === 1
+              ? `1 message from ${peer} is missing.`
+              : `${String(contact.missingMessages)} messages from ${peer} are missing.`}
+          </strong>{' '}
+          Later ones arrived without it, or it could not be read. The server may be holding messages
+          back. Ask {peer} what you missed. It may also have been only a delivery confirmation.
+        </p>
+      )}
 
       {/* The scroll area is reversed in CSS, so it starts at the newest message and stays there. */}
       <div
@@ -108,12 +120,18 @@ export function Conversation({ client, peer }: { client: ChatClient; peer: strin
   );
 }
 
-const isOurs = ({ status }: ChatMessage) => status !== 'received' && status !== 'unreadable';
+/** Claims no more than the app has checked. */
+function describeProtection(peer: string, contact: ContactInfo | undefined): string {
+  if (!contact) return 'Encrypted in your browser';
+  return contact.isVerified
+    ? `Encrypted for ${peer} only`
+    : `Encrypted, but you have not checked that the keys are ${peer}’s`;
+}
 
 function startsGroup(previous: ChatMessage | undefined, message: ChatMessage): boolean {
   return (
     !previous ||
-    isOurs(previous) !== isOurs(message) ||
+    isIncoming(previous) !== isIncoming(message) ||
     message.sentAt - previous.sentAt > GROUP_MS ||
     !isSameDay(previous.sentAt, message.sentAt)
   );

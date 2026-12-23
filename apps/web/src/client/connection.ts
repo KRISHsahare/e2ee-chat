@@ -1,6 +1,7 @@
-import type { Bytes } from '@e2ee-chat/crypto';
+import { type Bytes, InvalidMessageError } from '@e2ee-chat/crypto';
 import { toBase64 } from './encoding.ts';
 import { ConnectionLostError, RefusedError } from './errors.ts';
+import { isUsername } from './username.ts';
 
 const PING_INTERVAL_MS = 25_000;
 const REPLY_TIMEOUT_MS = 10_000;
@@ -15,10 +16,13 @@ type ServerMessage =
   | ({ type: 'message' } & IncomingMessage)
   | { type: 'queued'; ref: string }
   | { type: 'pong' }
+  | { type: 'prekeys'; remaining: number }
   | { type: 'error'; ref?: string; error: string };
 
 export interface ConnectionHandlers {
   onMessage: (message: IncomingMessage) => void;
+  /** How many of our one-time prekeys the server has left. */
+  onPrekeys: (remaining: number) => void;
   onError: (error: Error) => void;
 }
 
@@ -46,8 +50,11 @@ export class Connection {
     this.#socket = socket;
     this.#handlers = handlers;
     this.closed = new Promise((resolve) => (this.#resolveClosed = resolve));
-    socket.addEventListener('message', (event: MessageEvent<string>) => {
-      if (this.#isOpen) this.#receive(JSON.parse(event.data) as ServerMessage);
+    socket.addEventListener('message', (event: MessageEvent<unknown>) => {
+      if (!this.#isOpen) return;
+      const message = parseServerMessage(event.data);
+      if (message) this.#receive(message);
+      else handlers.onError(new InvalidMessageError('The server sent something invalid'));
     });
     socket.addEventListener('close', () => {
       this.close();
@@ -150,6 +157,9 @@ export class Connection {
         break;
       case 'pong':
         break;
+      case 'prekeys':
+        this.#handlers.onPrekeys(message.remaining);
+        break;
       case 'error': {
         const error = new RefusedError(message.error);
         const pending = message.ref === undefined ? undefined : this.#pending.get(message.ref);
@@ -157,5 +167,35 @@ export class Connection {
         else this.#handlers.onError(error);
       }
     }
+  }
+}
+
+/** Checks a message from the server, which is not trusted. Returns undefined if it is not valid. */
+export function parseServerMessage(data: unknown): ServerMessage | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(String(data));
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { type, id, from, payload, ref, remaining, error } = value as Record<string, unknown>;
+  switch (type) {
+    case 'message':
+      // The name is shown to the user, so it must not be free text.
+      if (typeof from !== 'string' || !isUsername(from)) return undefined;
+      if (typeof id !== 'string' || typeof payload !== 'string') return undefined;
+      return { type, id, from, payload };
+    case 'queued':
+      return typeof ref === 'string' ? { type, ref } : undefined;
+    case 'pong':
+      return { type };
+    case 'prekeys':
+      return typeof remaining === 'number' ? { type, remaining } : undefined;
+    case 'error':
+      if (typeof error !== 'string') return undefined;
+      return typeof ref === 'string' ? { type, ref, error } : { type, error };
+    default:
+      return undefined;
   }
 }

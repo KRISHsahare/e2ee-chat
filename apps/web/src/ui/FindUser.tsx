@@ -1,8 +1,9 @@
 import { type SubmitEvent, useId, useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
 import { ApiError } from '../client/errors.ts';
+import { isUsername } from '../client/username.ts';
 import { peerLink } from './hooks.ts';
-import { USERNAME_RULE, cleanUsername, isUsername } from './usernames.ts';
+import { USERNAME_RULE, cleanUsername } from './usernames.ts';
 
 export function FindUser({ client }: { client: ChatClient }) {
   const [input, setInput] = useState('');

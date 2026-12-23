@@ -5,6 +5,11 @@ import { SendError } from '../client/errors.ts';
 /** Unsent text for each conversation, while the page is open. */
 const drafts = new Map<string, string>();
 
+/** For when the account is deleted, so that the next one in this tab does not see them. */
+export const forgetDrafts = () => {
+  drafts.clear();
+};
+
 interface ComposerProps {
   client: ChatClient;
   peer: string;
