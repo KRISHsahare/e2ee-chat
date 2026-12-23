@@ -257,4 +257,4 @@ export function Composer({
 const explain = (reason: unknown) =>
   reason instanceof SendError
     ? `${reason.message}.`
-    : 'The message could not be saved in this browser. Free some space and try again.';
+    : 'The message could not be saved in this browser. Check that the disk is not full, then try again.';

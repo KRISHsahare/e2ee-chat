@@ -59,7 +59,7 @@ export function SafetyNumber({ client, peer, contact, dialog }: SafetyNumberProp
 const RESULTS = {
   same: 'The numbers are the same.',
   different:
-    'The numbers are different. Check that nothing is mistyped. If they really differ, someone may be reading along: do not send anything private.',
+    'The numbers are different. Check that nothing is mistyped. If they really differ, someone may be reading your messages, so do not send anything private.',
   incomplete: 'That is not a whole safety number. It has 60 digits.',
 };
 

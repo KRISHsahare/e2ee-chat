@@ -183,7 +183,7 @@ function Member({
                 }}
               >
                 <Icon name="shield" />
-                {isAdmin ? 'Take away the administrator role' : 'Make an administrator'}
+                {isAdmin ? 'Remove as administrator' : 'Make an administrator'}
               </button>
             </li>
           )}
@@ -198,7 +198,7 @@ function Member({
                 }}
               >
                 <Icon name="block" />
-                {hasJoined ? 'Remove from the group' : 'Take back the invitation'}
+                {hasJoined ? 'Remove from the group' : 'Cancel the invitation'}
               </button>
             </li>
           )}
@@ -219,7 +219,7 @@ function Member({
 /** The server hands out the keys, so each member has to be compared for itself. */
 function describeKeys(check: VerificationState | undefined): string {
   if (!check) return 'No keys yet';
-  if (check.state === 'changed') return 'Keys changed, gets nothing until you accept them';
+  if (check.state === 'changed') return 'Keys changed. Gets no messages until you accept them';
   return check.state === 'verified' ? 'Keys compared' : 'Keys not compared';
 }
 

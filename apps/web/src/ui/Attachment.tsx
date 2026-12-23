@@ -93,7 +93,7 @@ export function Attachment({ seq, file, author, hidesPreview, onOpen }: Attachme
           {problem}{' '}
           {kind !== 'document' && problem.startsWith('This is not') && (
             <button type="button" className="text-button" onClick={() => void save()}>
-              Save it anyway
+              Save file anyway
             </button>
           )}
         </p>
@@ -156,7 +156,7 @@ function Viewer({
         <p>{name}</p>
         <button type="button" className="icon-button" onClick={onSave}>
           <Icon name="download" />
-          <span className="visually-hidden">Save</span>
+          <span className="visually-hidden">Save file</span>
         </button>
         <button type="button" className="icon-button" onClick={() => dialog.current?.close()}>
           <Icon name="close" />

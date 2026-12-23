@@ -85,7 +85,7 @@ export function Details({
 
       {contact && (contact.missingMessages > 0 || contact.unconfirmedMessages > 0) && (
         <section>
-          <h3>Gaps</h3>
+          <h3>Missing messages</h3>
           {contact.missingMessages > 0 && (
             <p>
               {countOf(contact.missingMessages, 'message')} from {peer} did not arrive, although
@@ -100,7 +100,7 @@ export function Details({
           )}
           <p className="hint">
             The server may be holding them back. It can also be something small, like a delivery
-            confirmation. If nothing arrives at all, that only looks like being offline.
+            confirmation. If the server held back everything, {peer} would only seem to be offline.
           </p>
         </section>
       )}
@@ -211,7 +211,7 @@ const RELATION_TEXT: Record<Relation, (peer: string) => string> = {
   accepted: (peer) => `You and ${peer} are contacts. You see each other’s profile.`,
   requested: (peer) => `${peer} has not answered yet.`,
   incoming: (peer) => `${peer} wants to contact you.`,
-  declined: (peer) => `You declined. ${peer} is only heard again if you write.`,
+  declined: (peer) => `You declined. You only hear from ${peer} again if you write to them.`,
   none: (peer) => `${peer} is not one of your contacts.`,
 };
 

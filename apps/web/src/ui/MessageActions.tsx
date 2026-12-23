@@ -177,7 +177,7 @@ export function MessageActions({
           </p>
           <div className="dialog-actions">
             <button type="button" className="button is-quiet" autoFocus onClick={close}>
-              Keep it
+              Keep message
             </button>
             <button
               type="button"
@@ -190,7 +190,8 @@ export function MessageActions({
                 );
               }}
             >
-              Delete
+              {' '}
+              {step === 'delete-here' ? 'Delete for me' : 'Delete for everyone'}{' '}
             </button>
           </div>
         </>

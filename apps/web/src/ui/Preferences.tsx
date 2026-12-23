@@ -79,11 +79,11 @@ export function PrivacySettings(props: SectionProps) {
       <Toggle {...props} name="sendsTyping" label="Show contacts when I am writing">
         This goes through the server without a text, so the server also learns that you are writing.
       </Toggle>
-      <Toggle {...props} name="showsOnline" label="Share with contacts when I am online">
-        You only see who is online if you share it too. The server learns whose chat you have open.
+      <Toggle {...props} name="showsOnline" label="Show contacts when I am online">
+        You only see who is online if you show it too. The server learns whose chat you have open.
       </Toggle>
       <p className="hint">
-        That a message arrived in your browser is always confirmed, or it could get lost.
+        The app always confirms that a message arrived. You cannot turn this off.
       </p>
     </section>
   );
@@ -104,7 +104,7 @@ export function NotificationSettings(props: SectionProps) {
     <section>
       <h3>Notifications</h3>
       <p className="hint">Only while this page is open. There is no push service.</p>
-      <Toggle {...props} name="notifiesMessages" label="Messages from people" />
+      <Toggle {...props} name="notifiesMessages" label="Direct messages" />
       <Toggle {...props} name="notifiesGroups" label="Groups and invitations" />
       <Toggle {...props} name="notifiesRequests" label="Contact requests" />
       {hasSystemNotices() && (
@@ -117,8 +117,12 @@ export function NotificationSettings(props: SectionProps) {
             }}
           />
           <span>
-            Also outside the browser, while I use something else
-            {isRefused && <span className="error">Your browser does not allow this.</span>}
+            Show them outside the browser too, while I use another window
+            {isRefused && (
+              <span className="error">
+                Your browser blocks this. Allow notifications for this page in its settings.
+              </span>
+            )}
           </span>
         </label>
       )}

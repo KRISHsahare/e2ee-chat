@@ -146,7 +146,7 @@ function PassphraseForm({
         setError('That is not your current passphrase.');
       } else {
         console.error(reason);
-        setError('That did not work. Free some space on this device and try again.');
+        setError('That did not work. Check that the disk is not full, then try again.');
       }
     }
   };

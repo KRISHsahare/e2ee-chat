@@ -116,7 +116,7 @@ export function Player({ file, isLoading, onLoad }: PlayerProps) {
         <span className="visually-hidden">Speed </span>
         {speed}×
       </button>
-      {!canPlay && <p className="attachment-problem">This browser cannot play it.</p>}
+      {!canPlay && <p className="attachment-problem">This browser cannot play this file.</p>}
       <audio
         ref={audio}
         onPlay={() => {

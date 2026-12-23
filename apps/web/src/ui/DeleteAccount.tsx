@@ -41,14 +41,14 @@ export function DeleteAccount({ client, dialog, onDelete }: DeleteAccountProps) 
       </p>
       {state === 'failed' && (
         <p className="error" role="alert">
-          The server could not be reached, so nothing was deleted yet. You can try again later, or
-          delete only what is in this browser. Then the account stays on the server, and nobody can
-          delete it there any more.
+          The server did not confirm the deletion, so your data is still in this browser. You can
+          try again later, or delete only what is in this browser. Then the account may stay on the
+          server, and nobody can delete it there any more.
         </p>
       )}
       <div className="dialog-actions">
         <button type="button" className="button is-quiet" onClick={() => dialog.current?.close()}>
-          Keep it
+          Keep account
         </button>
         {state === 'failed' && (
           <button type="button" className="button is-danger" onClick={onDelete}>
@@ -63,7 +63,7 @@ export function DeleteAccount({ client, dialog, onDelete }: DeleteAccountProps) 
             if (state !== 'deleting') void deleteAll();
           }}
         >
-          {state === 'failed' ? 'Try again' : 'Delete keys and messages'}
+          {state === 'failed' ? 'Try deleting again' : 'Delete keys and messages'}
         </button>
       </div>
     </dialog>

@@ -92,7 +92,7 @@ test('photos lose their hidden place, and arrive, open and can be saved', async 
   await expect(dialog.getByText('hidden details are removed')).toBeVisible();
   await checkBoth(ada, 'the files to send');
   await shot(ada, 'send-files');
-  await dialog.getByLabel('Text').fill('Our hike');
+  await dialog.getByLabel('Message (optional)').fill('Our hike');
   await dialog.getByRole('button', { name: 'Send' }).click();
 
   const arrived = message(ben, 'Our hike');
@@ -112,7 +112,7 @@ test('photos lose their hidden place, and arrive, open and can be saved', async 
   await expect(viewer).toHaveCount(0);
 
   await act(ada, 'Our hike', 'Delete for everyone');
-  await ada.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await ada.getByRole('dialog').getByRole('button', { name: 'Delete for everyone' }).click();
   await expect(ben.getByText('This message was deleted.')).toBeVisible();
   await expect(ben.locator('.picture')).toHaveCount(0);
 });
@@ -131,7 +131,7 @@ test('documents arrive unchanged, and pages are never opened', async ({ browser 
   );
   const dialog = cat.getByRole('dialog', { name: 'Send 3 files' });
   await expect(dialog.getByText('This file is empty.')).toBeVisible();
-  await expect(dialog.getByText('Sent as it is')).toHaveCount(2);
+  await expect(dialog.getByText('Sent unchanged')).toHaveCount(2);
   await dialog.getByRole('button', { name: 'Send' }).click();
   await expect(dan.locator('.document')).toHaveCount(2);
   await expect(dan.locator('.picture')).toHaveCount(0);
@@ -149,7 +149,7 @@ test('videos play', async ({ browser }) => {
   await befriend(eva, fin, ['vid_eva', 'vid_fin']);
   await attach(eva, { name: 'square.webm', mimeType: 'video/webm', buffer: await readFile(VIDEO) });
   const dialog = eva.getByRole('dialog', { name: 'Send 1 file' });
-  await expect(dialog.getByText('Sent as it is')).toBeVisible();
+  await expect(dialog.getByText('Sent unchanged')).toBeVisible();
   await dialog.getByRole('button', { name: 'Send' }).click();
   await isVisible(fin.locator('.picture-frame img'));
   await fin.getByRole('button', { name: /Open video/ }).click();
@@ -170,13 +170,13 @@ test('voice messages: record, pause, throw away, send and play', async ({ browse
 
   await gil.getByRole('button', { name: 'Record a voice message' }).click();
   await expect(gil.getByText('Recording', { exact: true })).toBeVisible();
-  await gil.getByRole('button', { name: 'Throw away' }).click();
+  await gil.getByRole('button', { name: 'Delete recording' }).click();
   await expect(gil.getByLabel('Message to voi_han')).toBeVisible();
   await expect(gil.locator('.player')).toHaveCount(0);
 
   await gil.getByRole('button', { name: 'Record a voice message' }).click();
   await expect(gil.locator('.recorder-time')).toHaveText('0:02');
-  await gil.getByRole('button', { name: 'Pause' }).click();
+  await gil.getByRole('button', { name: 'Pause recording' }).click();
   await expect(gil.getByText('Paused')).toBeVisible();
   const paused = await gil.locator('.recorder-time').textContent();
   await checkBoth(gil, 'a paused recording');
@@ -216,7 +216,7 @@ test('without a permission, recording explains what to do', async ({ browser }) 
   await signUp(browser, 'mic_jo');
   await openChat(ida, 'mic_jo');
   await ida.getByRole('button', { name: 'Record a voice message' }).click();
-  await expect(ida.getByText('This page may not use the microphone.')).toBeVisible();
+  await expect(ida.getByText('The microphone is blocked for this page.')).toBeVisible();
   await checkBoth(ida, 'a refused microphone');
   await ida.getByRole('button', { name: 'Cancel' }).click();
   await send(ida, 'Then I write');
@@ -233,13 +233,13 @@ test('a timer deletes messages from both pages', async ({ browser }) => {
   const dialog = kim.getByRole('dialog', { name: 'Set timer' });
   await checkBoth(kim, 'the timer');
   await shot(kim, 'timer');
-  await dialog.getByLabel('Another time').check();
+  await dialog.getByLabel('Custom time').check();
   await dialog.getByLabel('How many').fill('2');
   await dialog.getByLabel('Unit').selectOption('seconds');
-  await dialog.getByRole('button', { name: 'Set', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Set timer' }).click();
   await expect(dialog.getByRole('alert')).toContainText('between 5 seconds and one year');
   await dialog.getByLabel('How many').fill('6');
-  await dialog.getByRole('button', { name: 'Set', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Set timer' }).click();
   const event = 'set new messages to disappear after 6 seconds';
   await expect(lou.getByRole('log').getByText(`tim_kim ${event}`)).toBeVisible();
   await expect(lou.getByRole('button', { name: /disappear after 6 seconds/ })).toBeVisible();
@@ -263,8 +263,8 @@ test('privacy: hidden previews and being online', async ({ browser }) => {
   await expect(list).toContainText('Only for you');
   for (const page of [mia, ned]) {
     await page.goto('/#settings');
-    await page.getByLabel(/^Share with contacts when I am online/).click();
-    await expect(page.getByLabel(/^Share with contacts when I am online/)).toBeChecked();
+    await page.getByLabel(/^Show contacts when I am online/).click();
+    await expect(page.getByLabel(/^Show contacts when I am online/)).toBeChecked();
   }
   await ned.getByLabel(/^Show the newest message in the list/).click();
   await expect(list).not.toContainText('Only for you');

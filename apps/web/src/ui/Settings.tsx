@@ -100,7 +100,7 @@ export function Settings({ client, onDeleteAccount }: SettingsProps) {
         <ul className="limits">
           <li>The server sees who writes to whom, when, and how long each message is.</li>
           <li>It sees roughly how large each file is, who sent it, and who fetches it.</li>
-          <li>If you share when you are online, it can tell whose chat you have open.</li>
+          <li>If you show when you are online, it can tell whose chat you have open.</li>
           <li>It can guess who is in a group, because their messages come at the same time.</li>
           <li>It knows whom you have blocked, because it refuses their messages.</li>
           <li>

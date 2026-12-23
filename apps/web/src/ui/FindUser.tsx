@@ -32,7 +32,9 @@ export function FindUser({ client }: { client: ChatClient }) {
       } catch (error) {
         const isLimited = error instanceof ApiError && error.status === 429;
         setMessage(
-          isLimited ? 'Too many searches. Wait a minute.' : 'The search failed. Try again.',
+          isLimited
+            ? 'Too many searches. Try again later. It can take up to an hour.'
+            : 'The search failed. Try again.',
         );
       }
       setIsBusy(false);

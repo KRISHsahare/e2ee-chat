@@ -53,7 +53,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await check(eva, 'settings');
       await eva.getByRole('button', { name: 'Delete account' }).click();
       await check(eva, 'dialog');
-      await eva.getByRole('button', { name: 'Keep it' }).click();
+      await eva.getByRole('button', { name: 'Keep account' }).click();
       await eva.getByRole('link', { name: 'Open security' }).click();
       await expect(eva.getByText('This browser', { exact: true })).toBeVisible();
       await check(eva, 'security');
@@ -95,7 +95,7 @@ test('settings: theme, copying the username and deleting the account', async ({ 
 
   const remove = page.getByRole('button', { name: 'Delete account' });
   await remove.click();
-  await page.getByRole('button', { name: 'Keep it' }).click();
+  await page.getByRole('button', { name: 'Keep account' }).click();
   await expect(page.getByRole('status')).toHaveText('Connected');
   await remove.click();
   await page.getByRole('button', { name: 'Delete keys and messages' }).click();

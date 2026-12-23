@@ -116,7 +116,7 @@ test('messages: reply, react, edit, pin, forward, delete, typing and read', asyn
   await first.hover();
   await first.getByRole('button', { name: 'More about this message' }).click();
   await eli.getByRole('button', { name: 'Delete for everyone' }).click();
-  await eli.getByRole('button', { name: 'Delete', exact: true }).click();
+  await eli.getByRole('button', { name: 'Delete for everyone' }).click();
   await expect(fay.getByText('This message was deleted.')).toBeVisible();
   await expect(fay.getByText('Shall we meet today?')).toHaveCount(0);
 });
@@ -239,9 +239,9 @@ test('notifications follow the settings and hide the text', async ({ browser }) 
   await send(mia, 'Public words');
   await expect(notice).toHaveText('miaPublic words');
   await noah.getByRole('button', { name: 'Dismiss' }).click();
-  await noah.getByLabel('Messages from people').click();
+  await noah.getByLabel('Direct messages').click();
   await noah.reload();
-  await expect(noah.getByLabel('Messages from people')).not.toBeChecked();
+  await expect(noah.getByLabel('Direct messages')).not.toBeChecked();
   await send(mia, 'Silent words');
   await expect(noah.getByRole('link', { name: /Silent words/ })).toBeVisible();
   await expect(notice).toHaveCount(0);

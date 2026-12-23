@@ -301,9 +301,9 @@ function explain(problem: Problem, peer: string): string {
     case 'blocked':
       return `You cannot exchange messages with ${peer}.`;
     case 'file_quota':
-      return 'Your files on the server take up all the space you have. They are deleted after some time, or when you delete them for everyone.';
+      return 'Your files have used up your space on the server. Delete some for everyone, or wait until the server deletes old ones.';
     case 'file_refused':
-      return 'The server does not take this file. It may be full.';
+      return 'The server refused this file. It may be full.';
     case 'unreadable':
       return `A message arrived from ${peer}, but it could not be decrypted. Ask them to send it again.`;
   }

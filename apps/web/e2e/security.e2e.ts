@@ -224,7 +224,7 @@ test('an account is only deleted here if the server deleted it, or the user insi
   page.removeAllListeners('console');
   await page.getByRole('button', { name: 'Delete account' }).click();
   await page.getByRole('button', { name: 'Delete keys and messages' }).click();
-  await expect(page.getByRole('alert')).toContainText('nothing was deleted yet');
+  await expect(page.getByRole('alert')).toContainText('your data is still in this browser');
   await page.getByRole('button', { name: 'Delete from this browser only' }).click();
   await expect(page.getByLabel('Choose a username')).toBeVisible();
 });

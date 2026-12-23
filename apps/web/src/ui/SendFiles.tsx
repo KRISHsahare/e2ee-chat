@@ -41,7 +41,9 @@ export function SendFiles({ files, text: before, onSend, onClose }: SendFilesPro
           (error: unknown): Item => {
             const isKnown = error instanceof UnusableFileError;
             if (!isKnown) console.error(error);
-            const reason = isKnown ? error.message : 'This file could not be read.';
+            const reason = isKnown
+              ? error.message
+              : 'This file could not be read. Choose it again.';
             return { name, state: 'unusable', reason };
           },
         );
@@ -81,7 +83,9 @@ export function SendFiles({ files, text: before, onSend, onClose }: SendFilesPro
             </li>
           ))}
         </ul>
-        <label htmlFor="files-text">Text (optional)</label>
+        <label htmlFor="files-text">
+          {files.length === 1 ? 'Message (optional)' : 'Message with the first file (optional)'}
+        </label>
         <input
           id="files-text"
           value={text}
@@ -97,7 +101,7 @@ export function SendFiles({ files, text: before, onSend, onClose }: SendFilesPro
             Cancel
           </button>
           <button type="submit" className="button" disabled={isWaiting || ready.length === 0}>
-            {isWaiting ? 'Preparing' : 'Send'}
+            {isWaiting ? 'Preparing' : `Send ${countOf(ready.length, 'file')}`}
           </button>
         </div>
       </form>
@@ -126,6 +130,6 @@ function describe(item: Item): string {
   const what = `${KIND_NAMES[kind]}, ${describeSize(content.length)}.`;
   const isRedrawn = kind === 'image' && !/\.gif$/i.test(name);
   return isRedrawn
-    ? `${what} The place and other hidden details are removed.`
-    : `${what} Sent as it is, with any details hidden inside it.`;
+    ? `${what} The location and other hidden details are removed.`
+    : `${what} Sent unchanged. It may show where, when or by whom it was made.`;
 }

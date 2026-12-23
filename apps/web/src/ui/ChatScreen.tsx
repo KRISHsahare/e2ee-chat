@@ -53,7 +53,9 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
         return;
       }
       console.error(error);
-      setFailure('That could not be saved in this browser. Free some space and try again.');
+      setFailure(
+        'That could not be saved in this browser. Check that the disk is not full, then try again.',
+      );
     });
   }, []);
 

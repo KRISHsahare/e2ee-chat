@@ -38,7 +38,7 @@ export function describeEvent(event: ChatEvent, us: string): string {
     case 'admin':
       return `${who} made ${whom} an administrator`;
     case 'not-admin':
-      return `${who} took the administrator role from ${whom}`;
+      return `${who} removed ${whom} as administrator`;
   }
 }
 
@@ -97,7 +97,7 @@ export function describeSecurityEvent({ kind, user = '', count = 1 }: SecurityEv
     case 'keys-changed':
       return {
         title: `The keys for ${user} changed`,
-        text: 'They may have a new account, or someone pretends to be them. Nothing is sent until you accept the new keys.',
+        text: 'They may have a new account, or someone may be pretending to be them. Nothing is sent until you accept the new keys.',
       };
     case 'keys-accepted':
       return { title: `You accepted new keys for ${user}`, text: 'Compare the new safety number.' };
@@ -106,17 +106,17 @@ export function describeSecurityEvent({ kind, user = '', count = 1 }: SecurityEv
     case 'unverified':
       return {
         title: `${user} is no longer marked as compared`,
-        text: 'You took the mark away yourself.',
+        text: 'You removed the mark yourself.',
       };
     case 'verification-failed':
       return {
         title: `The safety number of ${user} is different`,
-        text: 'Check for a typing mistake. If there is none, someone may be reading along, so do not send anything private.',
+        text: 'Check for a typing mistake. If there is none, someone may be reading your messages, so do not send anything private.',
       };
     case 'old-prekey':
       return {
         title: `The server offered an old key for ${user}`,
-        text: `Your message waits until there is a newer one. Often ${user} was just away for long, but the server could also be repeating a stolen key.`,
+        text: `Your message waits until there is a newer one. Often ${user} was just offline for a long time, but the server could also be repeating a stolen key.`,
       };
     case 'no-one-time-prekey':
       return {
@@ -146,7 +146,9 @@ export function describeSecurityEvent({ kind, user = '', count = 1 }: SecurityEv
     case 'wrong-passphrase':
       return {
         title:
-          count === 1 ? 'A wrong passphrase was entered' : `${String(count)} wrong passphrases`,
+          count === 1
+            ? 'A wrong passphrase was entered'
+            : `A wrong passphrase was entered ${String(count)} times`,
         text: 'This was before you unlocked the app. If it was not you, someone else tried.',
       };
     case 'vault-on':
@@ -161,7 +163,7 @@ export function describeSecurityEvent({ kind, user = '', count = 1 }: SecurityEv
     case 'backup-made':
       return { title: 'You made a backup', text: 'Only its recovery code opens it.' };
     case 'backup-restored':
-      return { title: 'You restored a backup', text: `${countOf(count, 'message')} were added.` };
+      return { title: 'You restored a backup', text: `It added ${countOf(count, 'message')}.` };
   }
 }
 

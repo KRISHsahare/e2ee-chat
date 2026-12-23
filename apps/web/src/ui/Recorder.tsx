@@ -59,7 +59,7 @@ export function Recorder({ onSend, onCancel }: RecorderProps) {
     <div className="recorder" role="group" aria-label="Voice message">
       <button ref={cancelButton} type="button" className="icon-button" onClick={onCancel}>
         <Icon name={recorder ? 'trash' : 'close'} />
-        <span className="visually-hidden">{recorder ? 'Throw away' : 'Cancel'}</span>
+        <span className="visually-hidden">{recorder ? 'Delete recording' : 'Cancel'}</span>
       </button>
       {recorder ? (
         <>
@@ -83,7 +83,7 @@ export function Recorder({ onSend, onCancel }: RecorderProps) {
             >
               <Icon name={recorder.isRecording ? 'pause' : 'mic'} />
               <span className="visually-hidden">
-                {recorder.isRecording ? 'Pause' : 'Continue recording'}
+                {recorder.isRecording ? 'Pause recording' : 'Continue recording'}
               </span>
             </button>
           )}
@@ -102,7 +102,11 @@ export function Recorder({ onSend, onCancel }: RecorderProps) {
           {problem ?? 'Your browser asks whether this page may use the microphone.'}
         </p>
       )}
-      {isFull && <p className="hint recorder-full">Ten minutes is the most.</p>}
+      {isFull && (
+        <p className="hint recorder-full">
+          Recording stopped at the limit of 10 minutes. You can still send it.
+        </p>
+      )}
     </div>
   );
 }
@@ -116,12 +120,12 @@ const toBars = (levels: number[]) => [
 function explain(error: unknown): string {
   switch (error instanceof DOMException ? error.name : '') {
     case 'NotAllowedError':
-      return 'This page may not use the microphone. Allow it in the settings that your browser shows beside the address.';
+      return 'The microphone is blocked for this page. Allow it in the settings beside the address, then try again.';
     case 'NotFoundError':
-      return 'No microphone was found.';
+      return 'No microphone was found. Connect one, then try again.';
     case 'NotReadableError':
-      return 'The microphone is used by another program.';
+      return 'The microphone could not be opened. Another program may be using it.';
     default:
-      return 'Recording did not work in this browser.';
+      return 'The recording could not be started. The cause is not known.';
   }
 }

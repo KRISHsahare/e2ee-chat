@@ -24,7 +24,7 @@ export function NewGroup({ client }: { client: ChatClient }) {
     } else if (picked.length === 0) {
       setError('Choose at least one contact.');
     } else if (picked.length >= MAX_MEMBERS) {
-      setError(`A group can have ${String(MAX_MEMBERS)} members, with you.`);
+      setError(`A group can have ${String(MAX_MEMBERS)} members, including you.`);
     } else {
       attempt(
         client.createGroup(name, picked).then((chat) => {

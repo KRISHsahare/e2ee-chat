@@ -208,5 +208,5 @@ function explain(error: unknown): string {
     return 'This file is not a backup that this app can read. Nothing was restored.';
   }
   console.error(error);
-  return 'The backup could not be saved in this browser. Free some space and try again.';
+  return 'The backup could not be saved in this browser. Check that the disk is not full, then try again.';
 }

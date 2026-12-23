@@ -126,8 +126,8 @@ function TimerDialog({
     <dialog ref={dialog} aria-labelledby="timer-title" onClose={onClose}>
       <h2 id="timer-title">Set timer</h2>
       <p>
-        New messages in this chat will disappear for everyone: from your device after they were
-        sent, and from other devices after they were read.
+        New messages disappear for everyone in this chat. For the sender, the time starts when a
+        message is sent. For everyone else, it starts when they read it.
       </p>
       <form className="form" onSubmit={submit}>
         <fieldset className="pick-list">
@@ -154,7 +154,7 @@ function TimerDialog({
                 setChoice('other');
               }}
             />
-            Another time
+            Custom time{' '}
           </label>
         </fieldset>
         {choice === 'other' && (
@@ -195,15 +195,16 @@ function TimerDialog({
           {error}
         </p>
         <p className="hint">
-          This keeps chats tidy, but it cannot force anyone. People can copy or photograph a message
-          before it goes, and a device that is off or locked deletes it when the app is next open.
+          People can still copy or photograph a message before it disappears. A device that is off
+          or locked deletes it when the app is next opened.
         </p>
         <div className="dialog-actions">
           <button type="button" className="button is-quiet" onClick={close}>
             Cancel
           </button>
           <button type="submit" className="button">
-            Set
+            {' '}
+            Set timer{' '}
           </button>
         </div>
       </form>
