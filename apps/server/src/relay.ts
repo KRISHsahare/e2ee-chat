@@ -230,6 +230,11 @@ function parseSocketMessage(data: RawData) {
 }
 
 function reply(socket: WebSocket, message: Record<string, unknown>): void {
+  // A client that sends but never reads would otherwise fill the server's memory.
+  if (socket.bufferedAmount > LIMITS.unreadBytes) {
+    socket.terminate();
+    return;
+  }
   socket.send(JSON.stringify(message));
 }
 

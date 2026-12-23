@@ -254,6 +254,9 @@ export class KeyStore {
   /**
    * Remembers that a user's keys changed, which removes the verified mark and blocks sending. The
    * first new keys stay until the user decides, so they cannot change while being compared.
+   *
+   * Waiting messages fail in the same transaction. They were written for the old keys, so they must
+   * not be sent when the user accepts the new ones.
    */
   async blockChangedIdentity(username: string, newIdentity: PublicIdentity): Promise<void> {
     const tx = await this.#write();
@@ -262,6 +265,9 @@ export class KeyStore {
       const { identity } = contact;
       const blocked = { username, identity, newIdentity: publicPart(newIdentity) };
       await tx.objectStore('contacts').put(blocked);
+      for (const entry of await tx.objectStore('outbox').getAll()) {
+        if (entry.peer === username) await failEntry(tx, entry, 'identity_changed');
+      }
     }
     await tx.done;
   }
@@ -410,6 +416,11 @@ export class KeyStore {
     return entries;
   }
 
+  /** Whether an entry is still in the outbox. A key change removes entries. */
+  async isWaiting({ seq }: OutboxEntry): Promise<boolean> {
+    return (await this.#db.getKey('outbox', seq)) !== undefined;
+  }
+
   /**
    * Saves the encrypted form of an outbox entry before it is sent for the first time, together
    * with the session's new state, so that a message key is never used twice.
@@ -441,8 +452,7 @@ export class KeyStore {
   /** Gives up on a message. */
   async markFailed(entry: OutboxEntry, problem: Problem): Promise<void> {
     const tx = await this.#write();
-    await tx.objectStore('outbox').delete(entry.seq);
-    await updateMessage(tx, entry, (message) => ({ ...message, status: 'failed', problem }));
+    await failEntry(tx, entry, problem);
     await tx.done;
   }
 
@@ -537,6 +547,15 @@ async function addIncoming(
   const unread = ((await conversations.get(peer))?.unread ?? 0) + 1;
   await conversations.put({ peer, unread, lastSeq: seq });
   return true;
+}
+
+async function failEntry(
+  tx: WriteTransaction,
+  entry: OutboxEntry,
+  problem: Problem,
+): Promise<void> {
+  await tx.objectStore('outbox').delete(entry.seq);
+  await updateMessage(tx, entry, (message) => ({ ...message, status: 'failed', problem }));
 }
 
 async function updateMessage(

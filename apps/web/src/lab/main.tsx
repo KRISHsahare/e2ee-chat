@@ -1,0 +1,59 @@
+/**
+ * The Security Lab. It uses the chat's real crypto code with sample users that exist only in this
+ * page. It never opens an account, contacts the server or stores anything, and ESLint enforces it.
+ */
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import '../index.css';
+import { KeyRatchet, nextStep } from './KeyRatchet.tsx';
+import { ManInTheMiddle, runAttacks } from './ManInTheMiddle.tsx';
+import { Replay } from './Replay.tsx';
+import { ServerView, deliver } from './ServerView.tsx';
+import { Tampering } from './Tampering.tsx';
+import './lab.css';
+import { SampleChat, createSampleUser } from './sample-chat.ts';
+
+const root = document.getElementById('root');
+if (!root) throw new Error('Missing #root element');
+
+const [alice, bob] = await Promise.all([createSampleUser('alice'), createSampleUser('bob')]);
+const newChat = () => SampleChat.start(alice, bob);
+
+const serverChat = await newChat();
+const tamperingChat = await newChat();
+const tamperingText = 'Dinner at seven';
+const replayChat = await newChat();
+const ratchetChat = await newChat();
+
+const firstDelivery = await deliver(serverChat, 'Meet me at the old bridge at six', 1);
+const tamperingMessage = (await tamperingChat.send('alice', tamperingText)).message;
+const replayMessage = (await replayChat.send('alice', 'Please pay Carol 20 euros')).message;
+const firstAttacks = await runAttacks(false);
+const firstStep = await nextStep(ratchetChat, 'alice');
+
+createRoot(root).render(
+  <StrictMode>
+    <main className="lab">
+      <header className="lab-header">
+        <h1>Security Lab</h1>
+        <p>
+          Attack the encryption yourself. Alice and Bob are sample users who exist only in this
+          page. The code that protects them is the same as in the chat, and nothing leaves your
+          browser.
+        </p>
+        <p>
+          <a href="/">Open the chat</a>
+        </p>
+      </header>
+      <ServerView chat={serverChat} first={firstDelivery} />
+      <Tampering chat={tamperingChat} text={tamperingText} original={tamperingMessage} />
+      <Replay chat={replayChat} message={replayMessage} />
+      <ManInTheMiddle first={firstAttacks} />
+      <KeyRatchet chat={ratchetChat} first={firstStep} />
+      <footer className="hint">
+        This is an educational project and has not been audited. The lab shows how it works. It does
+        not prove that it is secure.
+      </footer>
+    </main>
+  </StrictMode>,
+);

@@ -160,7 +160,8 @@ A change is noticed when the client needs the user's keys for a new session, or 
 starts one. Then:
 
 1. The new keys are remembered next to the old ones, and the verified mark is removed.
-2. Nothing more is sent to that user. Messages still waiting are marked as "Not sent".
+2. Nothing more is sent to that user. Messages still waiting are marked as "Not sent", and stay so even if
+   the user accepts the new keys, because they were written for the old ones.
 3. The page shows a warning, with the safety number for the new keys.
 4. Only if the user accepts, the new keys replace the old ones and the old sessions end. The new keys are not
    verified.

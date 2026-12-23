@@ -43,6 +43,7 @@ export {
   type RatchetKeyPair,
   type RatchetState,
   acceptRatchet,
+  nextSendingKey,
   startRatchet,
 } from './ratchet.ts';
 export { safetyNumber } from './safety-number.ts';

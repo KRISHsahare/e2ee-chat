@@ -143,6 +143,7 @@ too large.
 
 - Messages are saved before they are delivered, and deleted when the recipient acknowledges them.
 - Waiting messages are sent on connection, oldest first. At most 50 can be unacknowledged at a time.
+- A client that leaves more than 4 MiB of replies unread is disconnected.
 - A message can arrive **more than once**, for example if the connection drops before the
   acknowledgement. Clients must drop repeated message IDs from the encrypted message header.
 - With several connections, each one receives every message, and the first acknowledgement deletes it.

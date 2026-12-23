@@ -32,8 +32,8 @@ and decrypted on the recipient's device. The server only stores and forwards cip
 
 ### Metadata
 
-The server can see who talks to whom, when, how often, and the approximate size of each message. It
-also sees IP addresses. Someone watching the network can see IP addresses, timing and traffic size.
+The server can see who talks to whom, when, how often, and the exact length of each message, because
+the app adds no padding. It also sees IP addresses, who is online, and how a conversation takes turns. Someone watching the network can see IP addresses, timing and traffic size.
 
 The database holds usernames, public keys, login sessions, and the sender, recipient, time and size of
 every message that is still waiting. Messages are deleted when the recipient acknowledges them. The
@@ -46,7 +46,8 @@ messages and steal keys. Encryption between devices cannot help once a device is
 
 Private keys are stored as non-extractable keys, so a script cannot copy them. It can still **use**
 them while it runs in the page, and someone who copies the browser's files may be able to recover
-them. The message history is stored in the browser **without extra encryption**. It is never uploaded.
+them. The ratchet's root key is an exception: Web Crypto needs it as bytes, so a script could copy it.
+The message history is stored in the browser **without extra encryption**. It is never uploaded.
 Clearing the browser's data deletes the account and history, and they cannot be recovered.
 
 ### Injected JavaScript
@@ -95,9 +96,39 @@ This has limits:
 - **Deleted may not mean erased.** The app deletes keys from the browser's database, but cannot make sure
   that the browser or the disk keeps no old copy.
 
+### Known weaknesses
+
+A review of the whole codebase in December 2026 found these and left them open. None of them alone reveals
+the contents of messages.
+
+**A dishonest server**
+
+- **Missing messages are not shown.** The server can delay, drop or hold back messages. The app does
+  not tell the user when there is a gap, although the counters would show it.
+- **It can raise a false alarm.** By sending made-up keys, it can trigger the key change warning. The user
+  loses the verified mark and has to compare the number again.
+
+**Other users**
+
+- **Anyone can write to anyone.** There are no contact requests and no way to block a user.
+- **One-time prekeys can be used up.** Any logged-in user can request 30 key bundles a minute from someone.
+  New conversations then start without a one-time prekey, which weakens their first messages, as
+  described under "Stolen keys".
+- **Usernames can be guessed.** Sign-up, login and search all tell whether an exact name exists.
+- **Message times come from the sender's clock.** Only times in the future are corrected.
+
+**Running the server**
+
+- **It has no TLS of its own.** It has to run behind a proxy that provides HTTPS.
+- **Behind a proxy, all users share the limits per IP address,** because the server then sees only the
+  proxy's address. One person could use up everyone's sign-ups and logins. The proxy has to set its own limits.
+- **Storage is not limited overall.** Someone with many accounts can fill the disk. Messages for a user who
+  never returns are kept forever, together with who sent them and when.
+- **The database file has the system's default permissions,** so other accounts on the same machine may
+  be able to read the metadata in it.
+
 ### Also out of scope
 
-- **Availability:** the server can delay, drop or refuse to deliver messages.
 - **Recipients:** a recipient can copy, screenshot or share anything they receive.
 
 ## Rules that follow from this
@@ -106,5 +137,8 @@ This has limits:
 - `packages/crypto` contains no UI or network code, so it can be reviewed and tested on its own.
 - Use well-reviewed cryptographic primitives. Never invent new ones.
 - Production traffic must use TLS, as a second layer that also hides some metadata from the network.
+
+The Security Lab at `/lab.html` demonstrates several of these claims. ESLint and a browser test keep it
+away from real accounts, conversations and the server's API.
 
 Update this document whenever a change affects any of these claims.

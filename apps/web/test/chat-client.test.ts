@@ -685,6 +685,33 @@ describe('safety numbers', () => {
     await received(aliceAgain, ['Hello', 'Thanks']);
   });
 
+  it('a message written for the old keys is never encrypted for the new ones', async () => {
+    const { alice } = await verifiedChat();
+    await alice.client.close();
+    await swapKeys();
+
+    const offline = await open('alice');
+    await offline.client.send('bob', 'For the real Bob');
+    await offline.client.close();
+    // The page closes right after the change is noticed, before the outbox runs again.
+    const store = await KeyStore.open('alice');
+    const mallory = await KeyStore.open('mallory');
+    const newIdentity = (await mallory.account())?.identity;
+    mallory.close();
+    if (!newIdentity) throw new Error('No identity');
+    await store.blockChangedIdentity('bob', newIdentity);
+    await store.acceptNewIdentity('bob');
+    store.close();
+
+    const aliceAgain = await open('alice');
+    await connect(aliceAgain);
+    await vi.waitFor(async () => {
+      expect(await texts(aliceAgain, 'sending')).toEqual([]);
+    });
+    expect(await texts(aliceAgain, 'failed')).toEqual(['For the real Bob']);
+    expect(queueLength()).toBe(0);
+  });
+
   it('a message that was waiting when the key changed is not sent', async () => {
     const { alice } = await verifiedChat();
     await alice.client.close();

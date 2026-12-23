@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import type { DatabaseSync } from 'node:sqlite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Config, DEFAULT_CONFIG, LIMITS } from '../src/config.ts';
 import { openDatabase } from '../src/database.ts';
 import type { ChatServer } from '../src/server.ts';
@@ -148,6 +148,12 @@ describe('login', () => {
       headers,
     );
     expect(login.headers.get('set-cookie')).toMatch(/^__Host-session=.*Secure/);
+  });
+
+  it('refuses to start with HTTP and HTTPS origins together', async () => {
+    // One forgotten development origin would otherwise turn off Secure cookies for everyone.
+    const allowedOrigins = ['https://chat.example', 'http://localhost:5173'];
+    await expect(startServer({ allowedOrigins })).rejects.toThrow('HTTPS');
   });
 
   it('accepts a challenge only once', async () => {
@@ -448,6 +454,11 @@ describe('web page', () => {
     expect(policy).toContain("trusted-types 'none'");
     expect(policy).not.toMatch(/unsafe|nonce|\*|https?:/);
   });
+
+  it('tells browsers to use only HTTPS from then on', async () => {
+    const { headers } = await fetch(`http://${address}/health`);
+    expect(headers.get('strict-transport-security')).toMatch(/^max-age=\d{8}/);
+  });
 });
 
 describe('rate limits', () => {
@@ -495,6 +506,22 @@ describe('rate limits', () => {
     const alice = await Client.start(address, 'alice');
     expect((await alice.post('/api/login', {})).status).toBe(429);
   });
+
+  it('do not let a client that never reads fill the memory with replies', async () => {
+    const alice = await Client.start(address, 'alice');
+    await alice.connect();
+    alice.socket?.pause();
+    // Each frame gets a reply with this reference in it, even once the limit is reached.
+    const frame = { type: 'send', ref: 'x'.repeat(64), to: 'nobody', payload: 'AAAA' };
+    const isClosed = () => logs.some((line) => line.includes('connection_closed'));
+    for (let i = 0; i < 150_000 && !isClosed(); i++) {
+      alice.sendRaw(frame);
+      if (i % 1000 === 0) await new Promise((resolve) => setImmediate(resolve));
+    }
+    await vi.waitFor(() => {
+      expect(isClosed()).toBe(true);
+    }, 5000);
+  }, 20_000);
 
   it('limit connections and socket messages', async () => {
     await startServer({

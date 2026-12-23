@@ -46,6 +46,9 @@ export function SignUpScreen({ lostUsername, onSignUp }: SignUpScreenProps) {
           Your browser encrypts each message before it leaves. The server passes it on without being
           able to read it.
         </p>
+        <p>
+          <a href="/lab.html">See how that works in the Security Lab</a>
+        </p>
       </div>
 
       <form className="sign-up-form" onSubmit={(event) => void submit(event)} noValidate>

@@ -90,6 +90,13 @@ try {
   await shoot(maya, 'chat-light');
   await maya.getByLabel('Dark').check();
   await shoot(maya, 'chat-dark');
+
+  const lab = await open(browser, 'light');
+  await lab.goto(`${url}/lab.html`);
+  await lab.getByLabel('swaps in its own keys').check();
+  await lab.getByText('The numbers differ').waitFor();
+  const attack = lab.getByRole('region', { name: 'Man in the middle' });
+  await attack.screenshot({ path: `${folder}/security-lab.png` });
 } finally {
   await browser.close();
   server.close();

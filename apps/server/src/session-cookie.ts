@@ -3,9 +3,16 @@ import type { CookieOptions } from 'express';
 import type { Config } from './config.ts';
 import type { Session, Store } from './store.ts';
 
-/** Secure cookies need HTTPS, so they are only turned off when an allowed origin uses HTTP. */
-function isSecure(config: Config): boolean {
-  return config.allowedOrigins.every((origin) => origin.startsWith('https://'));
+/**
+ * Secure cookies need HTTPS, so they are only turned off when the origins use HTTP. Throws if the
+ * origins are mixed, because then one HTTP origin would weaken the cookies of all others.
+ */
+export function isSecure({ allowedOrigins }: Config): boolean {
+  const httpsCount = allowedOrigins.filter((origin) => origin.startsWith('https://')).length;
+  if (httpsCount > 0 && httpsCount < allowedOrigins.length) {
+    throw new Error('Allowed origins must be all HTTPS or all HTTP');
+  }
+  return httpsCount === allowedOrigins.length;
 }
 
 export function sessionCookieName(config: Config): string {

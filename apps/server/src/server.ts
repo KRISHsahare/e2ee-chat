@@ -4,6 +4,7 @@ import { type Config, DEFAULT_CONFIG } from './config.ts';
 import { createHttpApi } from './http-api.ts';
 import { type Log, consoleLog } from './log.ts';
 import { Relay } from './relay.ts';
+import { isSecure } from './session-cookie.ts';
 import { Store } from './store.ts';
 
 export interface ChatServer {
@@ -29,6 +30,7 @@ export function createChatServer({
   webRoot,
 }: ChatServerOptions): ChatServer {
   const fullConfig = { ...DEFAULT_CONFIG, ...config };
+  isSecure(fullConfig); // Fails at startup instead of at the first login.
   const store = new Store(db);
   const relay = new Relay({ store, config: fullConfig, log });
   const http = createServer(

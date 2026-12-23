@@ -1,4 +1,5 @@
 import {
+  type Bytes,
   DecryptionError,
   InvalidMessageError,
   InvalidPublicKeyError,
@@ -371,8 +372,8 @@ export class ChatClient {
     for (const entry of await this.#store.outbox()) {
       if (blockedPeers.has(entry.peer)) continue;
       try {
-        checkNotBlocked(await this.#store.contact(entry.peer));
-        const payload = entry.payload ?? (await this.#oneAtATime(() => this.#seal(entry)));
+        const payload = await this.#oneAtATime(() => this.#payloadFor(entry));
+        if (!payload) continue;
         await this.#connection.send(entry.peer, payload);
         await this.#store.markSent(entry);
         this.#changed();
@@ -402,6 +403,14 @@ export class ChatClient {
     this.#outboxTimer = setTimeout(() => {
       this.#sendOutbox();
     }, RETRY_DELAY_MS);
+  }
+
+  /** The encrypted form of an outbox entry, or null if it must no longer be sent. */
+  async #payloadFor(entry: OutboxEntry): Promise<Bytes | null> {
+    checkNotBlocked(await this.#store.contact(entry.peer));
+    // The keys may have changed, and been accepted, since the outbox was read.
+    if (!(await this.#store.isWaiting(entry))) return null;
+    return entry.payload ?? (await this.#seal(entry));
   }
 
   /** Encrypts an outbox entry, starting a session first if needed. */

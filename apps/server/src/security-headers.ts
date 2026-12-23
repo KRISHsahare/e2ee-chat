@@ -27,6 +27,8 @@ export function securityHeaders(developmentNonce?: string): Record<string, strin
   return {
     'Content-Security-Policy': contentSecurityPolicy(developmentNonce),
     'Cross-Origin-Opener-Policy': 'same-origin',
+    // Browsers ignore this over plain HTTP, so it does not affect development.
+    'Strict-Transport-Security': 'max-age=31536000',
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
   };

@@ -60,6 +60,34 @@ export default defineConfig([
     },
   },
   {
+    // The Security Lab must never touch real accounts, conversations or the server.
+    files: ['apps/web/src/lab/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        'fetch',
+        'WebSocket',
+        'XMLHttpRequest',
+        'EventSource',
+        'navigator',
+        'localStorage',
+        'sessionStorage',
+        'indexedDB',
+      ],
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^(idb$|\\.\\./(?!client/(content|encoding)\\.ts$|index\\.css$))',
+              message: 'The lab must stay isolated from real accounts and conversations.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // The server only relays ciphertext, so it has no reason to use the crypto library.
     files: ['apps/server/src/**/*.ts'],
     rules: {

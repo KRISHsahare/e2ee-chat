@@ -237,6 +237,11 @@ dialog h2 {
   font-size: 1.125rem;
 }
 
+.sign-up-intro a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
 .sign-up-form {
   display: grid;
   gap: 0.5rem;

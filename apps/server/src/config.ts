@@ -14,6 +14,8 @@ export const LIMITS = {
   queuedPerSender: 500,
   /** Messages sent to a connection and not yet acknowledged. */
   unacknowledged: 50,
+  /** Replies waiting for a client to read them. A full set of messages needs about 2.2 MB. */
+  unreadBytes: 4 * 1024 * 1024,
   connectionsPerUser: 5,
 } as const;
 
