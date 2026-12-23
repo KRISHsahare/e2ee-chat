@@ -126,13 +126,30 @@ test('works with the keyboard alone', async ({ browser }) => {
 });
 
 test('a second tab does not use the account until asked', async ({ browser }) => {
-  const first = await signUp(browser, 'ivan');
+  const [first, peer] = await Promise.all([signUp(browser, 'ivan'), signUp(browser, 'kim')]);
+  await openChat(first, 'kim');
+  await send(first, 'From the first tab');
+  await expect(message(first, 'From the first tab')).toContainText('Delivered');
   const second = await first.context().newPage();
   await second.goto('/');
   await expect(second.getByRole('heading')).toHaveText('This chat is open in another tab');
   await second.getByRole('button', { name: 'Use this tab' }).click();
   await expect(second.getByRole('status')).toHaveText('Connected');
   await expect(first.getByRole('heading')).toHaveText('This chat is open in another tab');
+
+  // Moving the account back and forth does not disturb the encryption.
+  await peer.getByRole('link', { name: /ivan/ }).click();
+  await send(peer, 'Hello second tab');
+  await second.getByRole('link', { name: /kim/ }).click();
+  await expect(message(second, 'Hello second tab')).toBeVisible();
+  await send(second, 'From the second tab');
+  await expect(message(second, 'From the second tab')).toContainText('Delivered');
+  await first.getByRole('button', { name: 'Use this tab' }).click();
+  await expect(message(first, 'Hello second tab')).toBeVisible();
+  await send(first, 'Back in the first tab');
+  await expect(message(first, 'Back in the first tab')).toContainText('Delivered');
+  await expect(peer.getByRole('article')).toHaveCount(4);
+  await expect(peer.getByText('Could not decrypt')).toHaveCount(0);
 });
 
 test('a taken username is explained', async ({ browser }) => {

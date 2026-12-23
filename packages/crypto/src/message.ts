@@ -1,10 +1,16 @@
-/** Encrypted message format, version 2. The layout is documented in docs/MESSAGE_FORMAT.md. */
+/** Encrypted message format, version 3. The layout is documented in docs/MESSAGE_FORMAT.md. */
 import { type Encrypted, IV_BYTES, TAG_BYTES, decrypt, encrypt } from './aes-gcm.ts';
 import { type Bytes, concatBytes, fromUtf8, utf8 } from './bytes.ts';
 import { DecryptionError, InvalidMessageError } from './errors.ts';
 import { type Handshake, type PublicIdentity, SESSION_ID_BYTES } from './handshake.ts';
+import {
+  type RatchetHeader,
+  type RatchetState,
+  nextSendingKey,
+  receivingKeyFor,
+} from './ratchet.ts';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 const TYPE_HANDSHAKE = 1;
 const TYPE_SESSION = 2;
@@ -13,7 +19,7 @@ const TIMESTAMP_BYTES = 8;
 const MAX_USER_ID_BYTES = 255;
 const PUBLIC_KEY_BYTES = 65;
 const SIGNATURE_BYTES = 64;
-const KEY_ID_BYTES = 4;
+const UINT32_BYTES = 4;
 
 export interface Participants {
   senderId: string;
@@ -27,7 +33,7 @@ export interface MessageContext extends Participants {
 }
 
 /**
- * How the recipient finds the key. A sender includes the whole handshake until it hears back,
+ * How the recipient finds the session. A sender includes the whole handshake until it hears back,
  * and only the session ID after that.
  */
 export type SessionReference =
@@ -41,11 +47,22 @@ export interface MessageHeader extends Participants {
   /** The sender's clock, in milliseconds since 1970. */
   sentAt: number;
   session: SessionReference;
+  /** Which key of the session was used. */
+  ratchet: RatchetHeader;
+}
+
+export interface SealedMessage {
+  /** The complete message, ready to send. */
+  message: Bytes;
+  /** Save this before sending, so the key can never be used for another message. */
+  state: RatchetState;
 }
 
 export interface OpenedMessage {
   header: MessageHeader;
   text: string;
+  /** Save this together with the text. It can no longer open this message. */
+  state: RatchetState;
 }
 
 export interface ParsedMessage extends Encrypted {
@@ -54,13 +71,14 @@ export interface ParsedMessage extends Encrypted {
   headerBytes: Bytes;
 }
 
-/** Encrypts text and returns the complete message, ready to send. */
+/** Encrypts text with the session's next key. */
 export async function sealMessage(
-  key: CryptoKey,
+  state: RatchetState,
   context: MessageContext,
   session: SessionReference,
   text: string,
-): Promise<Bytes> {
+): Promise<SealedMessage> {
+  const next = await nextSendingKey(state);
   const headerBytes = encodeHeader({
     version: PROTOCOL_VERSION,
     messageId: crypto.getRandomValues(new Uint8Array(MESSAGE_ID_BYTES)),
@@ -68,35 +86,38 @@ export async function sealMessage(
     senderId: context.senderId,
     recipientId: context.recipientId,
     session,
+    ratchet: next.header,
   });
   const aad = associatedData(headerBytes, context);
-  const { iv, ciphertext } = await encrypt(key, utf8(text), aad);
-  return concatBytes(headerBytes, iv, ciphertext);
+  const { iv, ciphertext } = await encrypt(next.messageKey, utf8(text), aad);
+  return { message: concatBytes(headerBytes, iv, ciphertext), state: next.state };
 }
 
 /**
- * Decrypts a message and checks it is from and to the expected people. The check matters
- * because both sides share one key, so a server could send your own message back to you.
+ * Decrypts a message and checks it is from and to the expected people.
  *
- * Throws InvalidMessageError if the format is wrong, or DecryptionError if the message was
- * modified, uses another key, or is for other participants. It does not detect replays.
+ * Throws InvalidMessageError or InvalidPublicKeyError if the format is wrong, or DecryptionError
+ * if the message was modified, was opened before, uses another key, or is for other participants.
+ * Then there is no new state, and the old one is still valid.
  */
 export async function openMessage(
-  key: CryptoKey,
+  state: RatchetState,
   expected: MessageContext,
   message: Bytes,
 ): Promise<OpenedMessage> {
   const parsed = parseMessage(message);
-  const plaintext = await decrypt(key, parsed, associatedData(parsed.headerBytes, expected));
   const { header } = parsed;
+  const { messageKey, commit } = await receivingKeyFor(state, header.ratchet);
+  const aad = associatedData(parsed.headerBytes, expected);
+  const plaintext = await decrypt(messageKey, parsed, aad);
   if (header.senderId !== expected.senderId || header.recipientId !== expected.recipientId) {
     throw new DecryptionError('Message is not from and to the expected participants');
   }
-  return { header, text: decodeText(plaintext, 'Text') };
+  return { header, text: decodeText(plaintext, 'Text'), state: await commit() };
 }
 
 /**
- * Reads the header without a key, to find out which key is needed. Nothing in it can be
+ * Reads the header without a key, to find out which session is needed. Nothing in it can be
  * trusted until openMessage succeeds.
  */
 export function readUnverifiedHeader(message: Bytes): MessageHeader {
@@ -111,7 +132,7 @@ export function parseMessage(message: Bytes): ParsedMessage {
     return message.slice(offset, (offset += length));
   };
   const readByte = (): number => read(1)[0] ?? 0;
-  const readKeyId = (): number => new DataView(read(KEY_ID_BYTES).buffer).getUint32(0);
+  const readUint32 = (): number => new DataView(read(UINT32_BYTES).buffer).getUint32(0);
   const readUserId = (): string => {
     const length = readByte();
     if (length === 0) throw new InvalidMessageError('User ID is empty');
@@ -124,10 +145,10 @@ export function parseMessage(message: Bytes): ParsedMessage {
       identityKeySignature: read(SIGNATURE_BYTES),
     };
     const ephemeralKey = read(PUBLIC_KEY_BYTES);
-    const signedPrekeyId = readKeyId();
+    const signedPrekeyId = readUint32();
     const hasOneTimePrekey = readByte();
     if (hasOneTimePrekey > 1) throw new InvalidMessageError('Invalid one-time prekey flag');
-    const oneTimePrekeyId = hasOneTimePrekey ? readKeyId() : null;
+    const oneTimePrekeyId = hasOneTimePrekey ? readUint32() : null;
     return { identity, ephemeralKey, signedPrekeyId, oneTimePrekeyId };
   };
   const readSession = (): SessionReference => {
@@ -147,6 +168,11 @@ export function parseMessage(message: Bytes): ParsedMessage {
   const senderId = readUserId();
   const recipientId = readUserId();
   const session = readSession();
+  const ratchet = {
+    ratchetKey: read(PUBLIC_KEY_BYTES),
+    counter: readUint32(),
+    previousCount: readUint32(),
+  };
   const headerBytes = message.slice(0, offset);
 
   const iv = read(IV_BYTES);
@@ -154,7 +180,7 @@ export function parseMessage(message: Bytes): ParsedMessage {
   if (ciphertext.length < TAG_BYTES) throw new InvalidMessageError('Message is too short');
 
   return {
-    header: { version, messageId, sentAt, senderId, recipientId, session },
+    header: { version, messageId, sentAt, senderId, recipientId, session, ratchet },
     headerBytes,
     iv,
     ciphertext,
@@ -184,6 +210,9 @@ function encodeHeader(header: MessageHeader): Bytes {
     encodeUserId(header.senderId),
     encodeUserId(header.recipientId),
     encodeSession(header.session),
+    header.ratchet.ratchetKey,
+    encodeUint32(header.ratchet.counter),
+    encodeUint32(header.ratchet.previousCount),
   );
 }
 
@@ -198,16 +227,16 @@ function encodeSession(session: SessionReference): Bytes {
     identity.signingKey,
     identity.identityKeySignature,
     ephemeralKey,
-    encodeKeyId(signedPrekeyId),
+    encodeUint32(signedPrekeyId),
     oneTimePrekeyId === null
       ? new Uint8Array([0])
-      : concatBytes(new Uint8Array([1]), encodeKeyId(oneTimePrekeyId)),
+      : concatBytes(new Uint8Array([1]), encodeUint32(oneTimePrekeyId)),
   );
 }
 
-function encodeKeyId(id: number): Bytes {
-  const bytes = new Uint8Array(KEY_ID_BYTES);
-  new DataView(bytes.buffer).setUint32(0, id);
+function encodeUint32(value: number): Bytes {
+  const bytes = new Uint8Array(UINT32_BYTES);
+  new DataView(bytes.buffer).setUint32(0, value);
   return bytes;
 }
 

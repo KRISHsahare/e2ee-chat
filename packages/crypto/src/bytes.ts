@@ -21,3 +21,8 @@ export function concatBytes(...parts: Bytes[]): Bytes {
   }
   return result;
 }
+
+/** Compares public values. It is not constant-time, so never use it for secrets. */
+export function equalBytes(a: Bytes, b: Bytes): boolean {
+  return a.length === b.length && a.every((byte, index) => byte === b[index]);
+}

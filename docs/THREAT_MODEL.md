@@ -70,16 +70,29 @@ send altered code that leaks messages or keys, and the user is unlikely to notic
 protection against a hacked server:** data it has already stored stays unreadable, but users who load
 the page while it is serving malicious code are not protected.
 
-### Past messages, if a device's keys are stolen
+### Stolen keys
 
-Each conversation keeps **one message key** for as long as it exists, and there is no Double Ratchet.
-Anyone who obtains that key can read every message in the conversation, past and future.
+Every message has its own key, which is deleted after use. If someone copies the keys from a device:
 
-If only the long-term keys are stolen, and not the conversation's key, it depends on how the
-conversation started:
+- **Earlier messages stay protected** (forward secrecy). Someone who also recorded all the encrypted
+  traffic cannot decrypt what was already received.
+- **Later messages become protected again** (post-compromise security), once both sides have exchanged new
+  ratchet keys. This needs a message in each direction, and receipts count. It only works if the attacker
+  has lost access to the device and does not interfere with the messages in between.
 
-- **With a one-time prekey:** past messages stay protected, because the prekey was deleted.
-- **Without one:** they do not, because the signed prekey is never replaced.
+This has limits:
+
+- **It protects the encrypted traffic, not the saved history.** The app keeps decrypted messages on the
+  device so you can read them again, without extra encryption. Someone who controls the device can simply
+  read that history. Deleting keys does not help there.
+- **The identity key is not replaced.** Someone who steals it can start new conversations as that user.
+- **Keys for messages that never arrived are kept**, up to 1,000 per session. A thief could use them for
+  exactly those messages.
+- **The first messages are weaker without a one-time prekey.** Messages sent before the first reply can then
+  be decrypted by someone who later steals the recipient's long-term keys, because the signed prekey is
+  never replaced.
+- **Deleted may not mean erased.** The app deletes keys from the browser's database, but cannot make sure
+  that the browser or the disk keeps no old copy.
 
 ### Also out of scope
 

@@ -32,9 +32,17 @@ export {
   type OpenedMessage,
   type Participants,
   PROTOCOL_VERSION,
+  type SealedMessage,
   type SessionReference,
   openMessage,
   readUnverifiedHeader,
   sealMessage,
 } from './message.ts';
+export {
+  MAX_SKIPPED_KEYS,
+  type RatchetKeyPair,
+  type RatchetState,
+  acceptRatchet,
+  startRatchet,
+} from './ratchet.ts';
 export { type SignaturePurpose, sign, verify } from './signatures.ts';

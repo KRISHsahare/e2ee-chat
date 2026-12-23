@@ -50,7 +50,7 @@ export interface OwnIdentity {
 }
 
 export interface HandshakeResult {
-  /** A non-extractable HKDF key. Pass it to deriveEncryptionKey. */
+  /** A non-extractable HKDF key. Pass it to startRatchet or acceptRatchet. */
   secret: CryptoKey;
   sessionId: Bytes;
 }

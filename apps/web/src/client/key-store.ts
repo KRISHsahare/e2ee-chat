@@ -8,11 +8,19 @@ import type {
   OwnIdentity,
   PrekeyBundle,
   PublicIdentity,
+  RatchetState,
 } from '@e2ee-chat/crypto';
-import { type DBSchema, type IDBPDatabase, type IDBPTransaction, deleteDB, openDB } from 'idb';
+import {
+  type DBSchema,
+  type IDBPDatabase,
+  type IDBPTransaction,
+  type StoreNames,
+  deleteDB,
+  openDB,
+} from 'idb';
 import type { Content } from './content.ts';
 import { equalBytes } from './encoding.ts';
-import { IdentityChangedError } from './errors.ts';
+import { IdentityChangedError, TakenOverError } from './errors.ts';
 
 const ACCOUNT_KEY = 'account';
 
@@ -42,7 +50,8 @@ export interface Session {
   peer: string;
   /** Hex, so that sessions sort the same way on both devices. */
   id: string;
-  messageKey: CryptoKey;
+  /** Changes with every message. Always saved together with the message that changed it. */
+  ratchet: RatchetState;
   /** Included in every message until the peer has shown that they have the session. */
   handshake: Handshake | null;
 }
@@ -122,22 +131,28 @@ interface Schema extends DBSchema {
   outbox: { key: number; value: OutboxEntry };
   /** Received messages that we have not yet told the sender about. */
   receipts: { key: [string, string]; value: { peer: string; id: string } };
+  /** Receipts that others sent us. Text messages are recognised by their ID in `messages`. */
+  handledReceipts: { key: [string, string]; value: { peer: string; id: string } };
+  /** The one KeyStore that may write. */
+  owner: { key: string; value: string };
 }
 
-type WriteTransaction = IDBPTransaction<
-  Schema,
-  (
-    | 'messages'
-    | 'conversations'
-    | 'contacts'
-    | 'sessions'
-    | 'oneTimePrekeys'
-    | 'receipts'
-    | 'outbox'
-  )[],
-  'readwrite'
->;
+const STORES = [
+  'account',
+  'oneTimePrekeys',
+  'contacts',
+  'sessions',
+  'messages',
+  'conversations',
+  'outbox',
+  'receipts',
+  'handledReceipts',
+  'owner',
+] as const;
 
+type WriteTransaction = IDBPTransaction<Schema, typeof STORES, 'readwrite'>;
+
+const OWNER_KEY = 'owner';
 const RECEIPTS_PER_MESSAGE = 200;
 const databaseName = (username: string) => `e2ee-chat:${username}`;
 /** Waits until data is really on disk. The server deletes its copy after we confirm. */
@@ -145,32 +160,25 @@ const DURABLE = { durability: 'strict' } as const;
 
 export class KeyStore {
   readonly #db: IDBPDatabase<Schema>;
+  readonly #ownerId = crypto.randomUUID();
 
   private constructor(db: IDBPDatabase<Schema>) {
     this.#db = db;
   }
 
+  /** Opens a user's data and takes it over from any other KeyStore that has it open. */
   static async open(username: string): Promise<KeyStore> {
-    return new KeyStore(
-      await openDB<Schema>(databaseName(username), 1, {
-        upgrade(db) {
-          db.createObjectStore('account');
-          db.createObjectStore('oneTimePrekeys', { keyPath: 'keyId' });
-          db.createObjectStore('contacts', { keyPath: 'username' });
-          const sessions = db.createObjectStore('sessions', { keyPath: ['peer', 'id'] });
-          sessions.createIndex('byPeer', 'peer');
-          const messages = db.createObjectStore('messages', {
-            keyPath: 'seq',
-            autoIncrement: true,
-          });
-          messages.createIndex('byPeer', ['peer', 'seq']);
-          messages.createIndex('byId', ['peer', 'id'], { unique: true });
-          db.createObjectStore('conversations', { keyPath: 'peer' });
-          db.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
-          db.createObjectStore('receipts', { keyPath: ['peer', 'id'] });
-        },
-      }),
-    );
+    const db = await openDB<Schema>(databaseName(username), 2, {
+      upgrade(db, oldVersion, _newVersion, tx) {
+        if (oldVersion < 1) createFirstStores(db);
+        db.createObjectStore('handledReceipts', { keyPath: ['peer', 'id'] });
+        db.createObjectStore('owner');
+        void endOldSessions(tx);
+      },
+    });
+    const store = new KeyStore(db);
+    await db.put('owner', store.#ownerId, OWNER_KEY);
+    return store;
   }
 
   /** Deletes everything stored for a user on this device, including their private keys. */
@@ -187,18 +195,21 @@ export class KeyStore {
   }
 
   async createAccount(account: Account): Promise<void> {
-    await this.#db.add('account', account, ACCOUNT_KEY);
+    const tx = await this.#write();
+    await tx.objectStore('account').add(account, ACCOUNT_KEY);
+    await tx.done;
   }
 
   async markRegistered(): Promise<void> {
-    const tx = this.#db.transaction('account', 'readwrite', DURABLE);
-    const account = await tx.store.get(ACCOUNT_KEY);
-    if (account) await tx.store.put({ ...account, isRegistered: true }, ACCOUNT_KEY);
+    const tx = await this.#write();
+    const accounts = tx.objectStore('account');
+    const account = await accounts.get(ACCOUNT_KEY);
+    if (account) await accounts.put({ ...account, isRegistered: true }, ACCOUNT_KEY);
     await tx.done;
   }
 
   async clear(): Promise<void> {
-    const tx = this.#db.transaction(['account', 'oneTimePrekeys'], 'readwrite');
+    const tx = await this.#write();
     await tx.objectStore('account').clear();
     await tx.objectStore('oneTimePrekeys').clear();
     await tx.done;
@@ -210,7 +221,7 @@ export class KeyStore {
 
   /** Saves new one-time prekeys, giving each an ID that has never been used. */
   async addPrekeys(prekeys: NewPrekey[]): Promise<OneTimePrekey[]> {
-    const tx = this.#db.transaction(['account', 'oneTimePrekeys'], 'readwrite', DURABLE);
+    const tx = await this.#write();
     const account = await tx.objectStore('account').get(ACCOUNT_KEY);
     if (!account) throw new Error('There is no account on this device');
     const firstId = account.nextPrekeyId;
@@ -234,6 +245,20 @@ export class KeyStore {
     return this.#db.getFromIndex('sessions', 'byPeer', peer);
   }
 
+  /**
+   * Whether this message was already decrypted and saved. Its key is gone then, so this has to be
+   * known before trying to decrypt it again.
+   */
+  async isHandled(peer: string, id: string): Promise<boolean> {
+    const tx = this.#db.transaction(['messages', 'handledReceipts']);
+    const keys = await Promise.all([
+      tx.objectStore('messages').index('byId').getKey([peer, id]),
+      tx.objectStore('handledReceipts').getKey([peer, id]),
+    ]);
+    await tx.done;
+    return keys.some((key) => key !== undefined);
+  }
+
   /** Reads what is needed to decrypt a message, all from the same moment. */
   async findKeys(peer: string, sessionId: string, oneTimePrekeyId: number | null) {
     const tx = this.#db.transaction(['sessions', 'contacts', 'oneTimePrekeys']);
@@ -248,7 +273,7 @@ export class KeyStore {
 
   /** Saves a session we started. Throws IdentityChangedError if the peer's keys changed. */
   async saveNewSession(session: Session, identity: PublicIdentity): Promise<void> {
-    const tx = this.#db.transaction(['contacts', 'sessions'], 'readwrite', DURABLE);
+    const tx = await this.#write();
     const contacts = tx.objectStore('contacts');
     checkIdentity(session.peer, (await contacts.get(session.peer))?.identity, identity);
     await contacts.put({ username: session.peer, identity: publicPart(identity) });
@@ -257,8 +282,8 @@ export class KeyStore {
   }
 
   /**
-   * Saves a decrypted message, its session and the sender's identity, and deletes the one-time
-   * prekey, all or nothing. A message that was already saved changes nothing.
+   * Saves a decrypted message, the session's new state and the sender's identity, and deletes the
+   * one-time prekey, all or nothing.
    */
   async saveReceived(
     { peer, id, sentAt, content }: ReceivedMessage,
@@ -266,7 +291,7 @@ export class KeyStore {
     identity: PublicIdentity,
     usedPrekeyId: number | null,
   ): Promise<void> {
-    const tx = this.#writeAll();
+    const tx = await this.#write();
     const contacts = tx.objectStore('contacts');
     checkIdentity(peer, (await contacts.get(peer))?.identity, identity);
     await contacts.put({ username: peer, identity: publicPart(identity) });
@@ -279,6 +304,7 @@ export class KeyStore {
         await tx.objectStore('receipts').put({ peer, id });
       }
     } else {
+      await tx.objectStore('handledReceipts').put({ peer, id });
       const messages = tx.objectStore('messages');
       for (const deliveredId of content.ids) {
         const message = await messages.index('byId').get([peer, deliveredId]);
@@ -292,7 +318,7 @@ export class KeyStore {
 
   /** Records that a message arrived but could not be decrypted. */
   async saveUnreadable(peer: string, serverId: string, problem: Problem): Promise<void> {
-    const tx = this.#writeAll();
+    const tx = await this.#write();
     // The real ID cannot be trusted, so the server's is used, to notice repeats.
     const id = `server:${serverId}`;
     const sentAt = Date.now();
@@ -302,7 +328,7 @@ export class KeyStore {
 
   /** Saves our message and puts it in the outbox. */
   async addOutgoing(peer: string, text: string): Promise<ChatMessage> {
-    const tx = this.#writeAll();
+    const tx = await this.#write();
     const message: Omit<ChatMessage, 'seq'> = {
       peer,
       id: null,
@@ -325,7 +351,7 @@ export class KeyStore {
 
   /** Moves waiting receipts into the outbox, then returns everything there, oldest first. */
   async outbox(): Promise<OutboxEntry[]> {
-    const tx = this.#writeAll();
+    const tx = await this.#write();
     const receipts = await tx.objectStore('receipts').getAll();
     for (const [peer, group] of Map.groupBy(receipts, (receipt) => receipt.peer)) {
       for (let start = 0; start < group.length; start += RECEIPTS_PER_MESSAGE) {
@@ -342,9 +368,18 @@ export class KeyStore {
     return entries;
   }
 
-  /** Saves the encrypted form of an outbox entry, before it is sent for the first time. */
-  async saveSealed(entry: OutboxEntry, payload: Bytes, id: string): Promise<void> {
-    const tx = this.#writeAll();
+  /**
+   * Saves the encrypted form of an outbox entry before it is sent for the first time, together
+   * with the session's new state, so that a message key is never used twice.
+   */
+  async saveSealed(
+    entry: OutboxEntry,
+    payload: Bytes,
+    id: string,
+    session: Session,
+  ): Promise<void> {
+    const tx = await this.#write();
+    await tx.objectStore('sessions').put(session);
     await tx.objectStore('outbox').put({ ...entry, payload });
     await updateMessage(tx, entry, (message) => ({ ...message, id }));
     await tx.done;
@@ -352,7 +387,7 @@ export class KeyStore {
 
   /** The server has the message, so it leaves the outbox. */
   async markSent(entry: OutboxEntry): Promise<void> {
-    const tx = this.#writeAll();
+    const tx = await this.#write();
     await tx.objectStore('outbox').delete(entry.seq);
     // The receipt can be faster than the server's confirmation.
     await updateMessage(tx, entry, (message) =>
@@ -363,7 +398,7 @@ export class KeyStore {
 
   /** Gives up on a message. */
   async markFailed(entry: OutboxEntry, problem: Problem): Promise<void> {
-    const tx = this.#writeAll();
+    const tx = await this.#write();
     await tx.objectStore('outbox').delete(entry.seq);
     await updateMessage(tx, entry, (message) => ({ ...message, status: 'failed', problem }));
     await tx.done;
@@ -399,21 +434,52 @@ export class KeyStore {
   }
 
   async markRead(peer: string): Promise<boolean> {
-    const tx = this.#db.transaction('conversations', 'readwrite');
-    const conversation = await tx.store.get(peer);
+    const tx = await this.#write();
+    const conversations = tx.objectStore('conversations');
+    const conversation = await conversations.get(peer);
     const hasUnread = conversation !== undefined && conversation.unread > 0;
-    if (hasUnread) await tx.store.put({ ...conversation, unread: 0 });
+    if (hasUnread) await conversations.put({ ...conversation, unread: 0 });
     await tx.done;
     return hasUnread;
   }
 
-  #writeAll(): WriteTransaction {
-    return this.#db.transaction(
-      ['messages', 'conversations', 'contacts', 'sessions', 'oneTimePrekeys', 'receipts', 'outbox'],
-      'readwrite',
-      DURABLE,
-    );
+  /**
+   * Starts a change, which happens completely or not at all. Throws TakenOverError if another tab
+   * has opened this account since. Two tabs using the same ratchet state would break it.
+   */
+  async #write(): Promise<WriteTransaction> {
+    const tx = this.#db.transaction(STORES, 'readwrite', DURABLE);
+    if ((await tx.objectStore('owner').get(OWNER_KEY)) !== this.#ownerId) {
+      throw new TakenOverError('This account was opened somewhere else');
+    }
+    return tx;
   }
+}
+
+/**
+ * Sessions from before the Double Ratchet cannot continue. The next message starts a new one, and
+ * waiting messages that were already encrypted are encrypted again.
+ */
+async function endOldSessions(
+  tx: IDBPTransaction<Schema, StoreNames<Schema>[], 'versionchange'>,
+): Promise<void> {
+  await tx.objectStore('sessions').clear();
+  const outbox = tx.objectStore('outbox');
+  for (const entry of await outbox.getAll()) await outbox.put({ ...entry, payload: null });
+}
+
+function createFirstStores(db: IDBPDatabase<Schema>): void {
+  db.createObjectStore('account');
+  db.createObjectStore('oneTimePrekeys', { keyPath: 'keyId' });
+  db.createObjectStore('contacts', { keyPath: 'username' });
+  const sessions = db.createObjectStore('sessions', { keyPath: ['peer', 'id'] });
+  sessions.createIndex('byPeer', 'peer');
+  const messages = db.createObjectStore('messages', { keyPath: 'seq', autoIncrement: true });
+  messages.createIndex('byPeer', ['peer', 'seq']);
+  messages.createIndex('byId', ['peer', 'id'], { unique: true });
+  db.createObjectStore('conversations', { keyPath: 'peer' });
+  db.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
+  db.createObjectStore('receipts', { keyPath: ['peer', 'id'] });
 }
 
 /** Adds a message from someone else. Returns false if it is already there. */

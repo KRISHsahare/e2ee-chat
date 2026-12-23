@@ -3,13 +3,20 @@ import 'fake-indexeddb/auto';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import type { DatabaseSync } from 'node:sqlite';
-import { exportPublicKey, generateEcdhKeyPair, sealMessage } from '@e2ee-chat/crypto';
-import { openDB } from 'idb';
+import {
+  deriveSharedSecret,
+  exportPublicKey,
+  generateEcdhKeyPair,
+  sealMessage,
+  startRatchet,
+} from '@e2ee-chat/crypto';
+import { deleteDB, openDB } from 'idb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket as NodeWebSocket } from 'ws';
 import { openDatabase } from '../../server/src/database.ts';
 import { type ChatServer, createChatServer } from '../../server/src/server.ts';
 import { ChatClient, type ChatClientOptions } from '../src/client/chat-client.ts';
+import { TakenOverError } from '../src/client/errors.ts';
 import type { ChatMessage, MessageStatus, Session } from '../src/client/key-store.ts';
 import { KeyStore } from '../src/client/key-store.ts';
 
@@ -411,6 +418,196 @@ describe('reconnecting', () => {
   });
 });
 
+describe('ratchet state', () => {
+  it('continues after reloads, with new keys each time', async () => {
+    let [alice, bob] = [await online('alice'), await online('bob')];
+    const [fromAlice, fromBob]: [string[], string[]] = [[], []];
+    const rootKeys = new Set<string>();
+    for (let round = 0; round < 4; round++) {
+      fromAlice.push(`A${String(round)}`);
+      await alice.client.send('bob', `A${String(round)}`);
+      await received(bob, fromAlice);
+      bob = await reopen(bob);
+      fromBob.push(`B${String(round)}`);
+      await bob.client.send('alice', `B${String(round)}`);
+      await received(alice, fromBob);
+      alice = await reopen(alice);
+      rootKeys.add(String((await sessions('alice'))[0]?.ratchet.rootKey));
+    }
+    await Promise.all([allDelivered(alice), allDelivered(bob)]);
+    expect(rootKeys.size).toBe(4);
+    expect([...alice.errors, ...bob.errors]).toEqual([]);
+
+    const keys = privateKeysIn(await sessions('alice'));
+    expect(keys.length).toBeGreaterThanOrEqual(3);
+    for (const key of keys) expect(key.extractable).toBe(false);
+  });
+
+  it('is not saved without its message, so a failed save can be repeated', async () => {
+    const [alice, bob] = [await online('alice'), await online('bob')];
+    await alice.client.send('bob', 'First');
+    await received(bob, ['First']);
+    await allDelivered(alice);
+    await messagesExist(0);
+
+    const before = await sessions('bob');
+    vi.spyOn(KeyStore.prototype, 'saveReceived').mockRejectedValueOnce(new Error('Disk full'));
+    await alice.client.send('bob', 'Second');
+    await vi.waitFor(() => {
+      expect(bob.errors.map(({ message }) => message)).toEqual(['Disk full']);
+    });
+    expect(await sessions('bob')).toEqual(before);
+    expect(queueLength()).toBe(1);
+    await received(await reopen(bob), ['First', 'Second']);
+  });
+
+  it('is not changed by a forged message', async () => {
+    const [alice, bob] = [await online('alice'), await online('bob')];
+    await alice.client.send('bob', 'One');
+    await received(bob, ['One']);
+    await allDelivered(alice);
+    await bob.client.close();
+    const before = await sessions('bob');
+
+    await alice.client.send('bob', 'Forged');
+    await messagesExist(1);
+    const { payload } = db.prepare('SELECT payload FROM messages').get() as { payload: Uint8Array };
+    payload[payload.length - 1] = (payload[payload.length - 1] ?? 0) ^ 1;
+    db.prepare('UPDATE messages SET payload = ?').run(payload);
+    const bobAgain = await reopen(bob);
+    await vi.waitFor(async () => {
+      expect(await texts(bobAgain, 'unreadable')).toHaveLength(1);
+    });
+    expect(await sessions('bob')).toEqual(before);
+
+    await alice.client.send('bob', 'Two');
+    await received(bobAgain, ['One', 'Two']);
+  });
+
+  it('is not disturbed when the server repeats every old message', async () => {
+    db.exec(`CREATE TABLE seen AS SELECT * FROM messages;
+      CREATE TRIGGER keep AFTER INSERT ON messages
+      BEGIN INSERT INTO seen SELECT * FROM messages WHERE id = NEW.id; END`);
+    const [alice, bob] = [await online('alice'), await online('bob')];
+    for (const text of ['1', '2', '3']) {
+      await alice.client.send('bob', text);
+      await bob.client.send('alice', text);
+      await Promise.all([allDelivered(alice), allDelivered(bob)]);
+    }
+    await messagesExist(0);
+    await Promise.all([alice.client.close(), bob.client.close()]);
+
+    // Texts and receipts, most of them from chains that ended long ago.
+    db.exec(`DROP TRIGGER keep;
+      INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at)
+      SELECT '00000000' || substr(id, 9), sender_id, recipient_id, payload, queued_at FROM seen`);
+    expect(queueLength()).toBeGreaterThanOrEqual(8);
+    const [aliceAgain, bobAgain] = [await reopen(alice), await reopen(bob)];
+    await messagesExist(0);
+    expect([...aliceAgain.errors, ...bobAgain.errors]).toEqual([]);
+    await received(aliceAgain, ['1', '2', '3']);
+    await received(bobAgain, ['1', '2', '3']);
+  });
+
+  it('can only be used by the tab that opened it last', async () => {
+    const [alice, bob] = [await online('alice'), await online('bob')];
+    await alice.client.send('bob', 'From the first tab');
+    await allDelivered(alice);
+    await messagesExist(0);
+
+    // The first tab is not closed properly. It still has its connection and an open database.
+    const second = await open('alice');
+    const before = await sessions('alice');
+    await expect(alice.client.send('bob', 'Too late')).rejects.toThrow(TakenOverError);
+    await bob.client.send('alice', 'Who gets this?');
+    await vi.waitFor(() => {
+      expect(alice.errors.map(({ name }) => name)).toContain('TakenOverError');
+      expect(alice.client.status).toBe('offline');
+    });
+    expect(await sessions('alice')).toEqual(before);
+
+    await second.client.logIn();
+    await connect(second);
+    await received(second, ['Who gets this?']);
+    await second.client.send('bob', 'From the second tab');
+    await received(bob, ['From the first tab', 'From the second tab']);
+    await Promise.all([allDelivered(second), allDelivered(bob)]);
+    expect([...second.errors, ...bob.errors]).toEqual([]);
+  });
+
+  it('starts again after an upgrade from the version without a ratchet', async () => {
+    const [alice, bob] = [await online('alice'), await online('bob')];
+    await alice.client.send('bob', 'Old');
+    await received(bob, ['Old']);
+    await allDelivered(alice);
+    await alice.client.send('bob', 'Last one before');
+    await allDelivered(alice);
+    await Promise.all([alice.client.close(), bob.client.close()]);
+    await downgrade('alice');
+    await downgrade('bob');
+
+    const [aliceAgain, bobAgain] = [await reopen(alice), await reopen(bob)];
+    await received(bobAgain, ['Old', 'Last one before', 'Waiting since before']);
+    await bobAgain.client.send('alice', 'New');
+    await received(aliceAgain, ['Waiting since before', 'New']);
+    await Promise.all([allDelivered(aliceAgain), allDelivered(bobAgain)]);
+    expect([...aliceAgain.errors, ...bobAgain.errors]).toEqual([]);
+  });
+});
+
+/** Rebuilds a user's data as version 1 stored it, with one encrypted message still to be sent. */
+async function downgrade(username: string): Promise<void> {
+  const name = `e2ee-chat:${username}`;
+  const peer = username === 'alice' ? 'bob' : 'alice';
+  const current = await openDB(name);
+  const plain = ['oneTimePrekeys', 'contacts', 'messages', 'conversations'];
+  const values = new Map<string, unknown[]>();
+  for (const store of plain) values.set(store, await current.getAll(store));
+  const account: unknown = await current.get('account', 'account');
+  current.close();
+  await deleteDB(name);
+
+  const old = await openDB(name, 1, {
+    upgrade(database) {
+      database.createObjectStore('account');
+      database.createObjectStore('oneTimePrekeys', { keyPath: 'keyId' });
+      database.createObjectStore('contacts', { keyPath: 'username' });
+      database
+        .createObjectStore('sessions', { keyPath: ['peer', 'id'] })
+        .createIndex('byPeer', 'peer');
+      const messages = database.createObjectStore('messages', {
+        keyPath: 'seq',
+        autoIncrement: true,
+      });
+      messages.createIndex('byPeer', ['peer', 'seq']);
+      messages.createIndex('byId', ['peer', 'id'], { unique: true });
+      database.createObjectStore('conversations', { keyPath: 'peer' });
+      database.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
+      database.createObjectStore('receipts', { keyPath: ['peer', 'id'] });
+    },
+  });
+  await old.put('account', account, 'account');
+  for (const store of plain)
+    for (const value of values.get(store) ?? []) await old.put(store, value);
+  await old.put('sessions', { peer, id: '00', messageKey: 'old', handshake: null });
+  const text = 'Waiting since before';
+  const seq = await old.put('messages', {
+    peer,
+    id: 'ff',
+    status: 'sending',
+    text,
+    sentAt: Date.now(),
+    problem: null,
+  });
+  await old.put('outbox', {
+    peer,
+    content: { type: 'text', text },
+    payload: new Uint8Array([2]),
+    messageSeq: seq,
+  });
+  old.close();
+}
+
 describe('one-time prekeys', () => {
   it('are deleted after use, and more are uploaded when they run low', async () => {
     const bob = await online('bob', { prekeys: { full: 4, low: 3 } });
@@ -572,9 +769,11 @@ describe('attacks by the server', () => {
     const [alice, bob] = [await online('alice'), await signUp('bob')];
     await alice.client.send('bob', 'x');
     await messagesExist(1);
-    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
-      'encrypt',
-    ]);
+    const { publicKey, privateKey } = await generateEcdhKeyPair();
+    const state = await startRatchet(
+      await deriveSharedSecret(privateKey, publicKey),
+      await exportPublicKey(publicKey),
+    );
     const identity = { identityKey: new Uint8Array(65), signingKey: new Uint8Array(65) };
     const context = {
       senderId: 'alice',
@@ -583,9 +782,8 @@ describe('attacks by the server', () => {
       recipient: identity,
     };
     const reference = { type: 'session', sessionId: new Uint8Array(16) } as const;
-    db.prepare('UPDATE messages SET payload = ?').run(
-      await sealMessage(key, context, reference, 'x'),
-    );
+    const { message } = await sealMessage(state, context, reference, 'x');
+    db.prepare('UPDATE messages SET payload = ?').run(message);
     await connect(bob);
     await unreadable(bob);
     await messagesExist(0);

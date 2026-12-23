@@ -50,3 +50,79 @@ export async function hkdfAesKey(secret: CryptoKey, salt: Bytes, info: Bytes): P
     ['encrypt', 'decrypt'],
   );
 }
+
+const RATCHET_LABELS = {
+  initialRoot: 'e2ee-chat/v3/ratchet/initial-root-key',
+  root: 'e2ee-chat/v3/ratchet/root-key',
+  chain: 'e2ee-chat/v3/ratchet/chain-key',
+} as const;
+
+const HMAC_SHA256 = { name: 'HMAC', hash: 'SHA-256', length: 256 } as const;
+/** The inputs that Signal recommends for the two outputs of a chain step. */
+const MESSAGE_KEY_INPUT = new Uint8Array([1]);
+const CHAIN_KEY_INPUT = new Uint8Array([2]);
+
+/** Derives the first root key of the Double Ratchet from the handshake secret. */
+export async function deriveRootKey(handshakeSecret: CryptoKey): Promise<Bytes> {
+  return hkdfRootKey(handshakeSecret, new Uint8Array(), RATCHET_LABELS.initialRoot);
+}
+
+/**
+ * Signal's KDF_RK: HKDF with the root key as salt and the ECDH result as input. The chain key is
+ * non-extractable. The root key has to be bytes, because Web Crypto takes a salt only as bytes.
+ */
+export async function deriveRatchetKeys(
+  rootKey: Bytes,
+  sharedSecret: CryptoKey,
+): Promise<{ rootKey: Bytes; chainKey: CryptoKey }> {
+  const [nextRootKey, chainKey] = await Promise.all([
+    hkdfRootKey(sharedSecret, rootKey, RATCHET_LABELS.root),
+    hkdfHmacKey(sharedSecret, rootKey, RATCHET_LABELS.chain, false),
+  ]);
+  return { rootKey: nextRootKey, chainKey };
+}
+
+/**
+ * Signal's KDF_CK: two HMACs of the chain key give the message key and the next chain key. HMAC
+ * cannot be reversed, so neither result reveals the old chain key.
+ */
+export async function advanceChain(
+  chainKey: CryptoKey,
+): Promise<{ messageKey: CryptoKey; chainKey: CryptoKey }> {
+  const [message, chain] = await Promise.all(
+    [MESSAGE_KEY_INPUT, CHAIN_KEY_INPUT].map(
+      async (input) => new Uint8Array(await crypto.subtle.sign('HMAC', chainKey, input)),
+    ),
+  );
+  if (!message || !chain) throw new Error('Missing HMAC output');
+  try {
+    const [messageKey, nextChainKey] = await Promise.all([
+      crypto.subtle.importKey('raw', message, 'AES-GCM', false, ['encrypt', 'decrypt']),
+      crypto.subtle.importKey('raw', chain, HMAC_SHA256, false, ['sign']),
+    ]);
+    return { messageKey, chainKey: nextChainKey };
+  } finally {
+    message.fill(0);
+    chain.fill(0);
+  }
+}
+
+async function hkdfRootKey(secret: CryptoKey, salt: Bytes, label: string): Promise<Bytes> {
+  const key = await hkdfHmacKey(secret, salt, label, true);
+  return new Uint8Array(await crypto.subtle.exportKey('raw', key));
+}
+
+async function hkdfHmacKey(
+  secret: CryptoKey,
+  salt: Bytes,
+  label: string,
+  extractable: boolean,
+): Promise<CryptoKey> {
+  return crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt, info: utf8(label) },
+    secret,
+    HMAC_SHA256,
+    extractable,
+    ['sign'],
+  );
+}

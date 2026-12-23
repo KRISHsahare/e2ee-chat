@@ -10,12 +10,14 @@ import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   type Bytes,
+  type RatchetState,
   type SessionReference,
-  deriveEncryptionKey,
+  acceptRatchet,
   deriveSharedSecret,
   importEcdhPublicKey,
   openMessage,
   sealMessage,
+  startRatchet,
 } from '@e2ee-chat/crypto';
 import { openDatabase } from '../src/database.ts';
 import { createChatServer } from '../src/server.ts';
@@ -40,8 +42,8 @@ function printTable(db: DatabaseSync, table: string): void {
 }
 
 /**
- * This demo is about the server, so it takes a shortcut: one ECDH between identity keys. The
- * web client in apps/web uses the full handshake with prekeys.
+ * This demo is about the server, so it takes a shortcut: the ratchet starts from one ECDH
+ * between identity keys. The web client in apps/web uses the full handshake with prekeys.
  */
 const session: SessionReference = { type: 'session', sessionId: new Uint8Array(16) };
 const publicIdentity = (bundle: Bundle) => ({
@@ -49,10 +51,9 @@ const publicIdentity = (bundle: Bundle) => ({
   signingKey: fromBase64(bundle.signingKey),
 });
 
-async function messageKey(client: Client, peerIdentityKey: string): Promise<CryptoKey> {
+async function sharedSecret(client: Client, peerIdentityKey: string): Promise<CryptoKey> {
   const peerKey = await importEcdhPublicKey(fromBase64(peerIdentityKey));
-  const secret = await deriveSharedSecret(client.identityPrivateKey, peerKey);
-  return deriveEncryptionKey(secret, 'messageEncryption');
+  return deriveSharedSecret(client.identityPrivateKey, peerKey);
 }
 
 const folder = mkdtempSync(join(tmpdir(), 'e2ee-chat-'));
@@ -73,7 +74,6 @@ try {
 
   console.log("\n2. Alice fetches Bob's public keys and sends him an encrypted message.\n");
   const bobBundle = await alice.fetchBundle('bob');
-  const aliceKey = await messageKey(alice, bobBundle.identityKey);
   const aliceBundle = await alice.registration(0);
   const aliceToBob = {
     senderId: 'alice',
@@ -87,7 +87,12 @@ try {
     sender: aliceToBob.recipient,
     recipient: aliceToBob.sender,
   };
-  const sealed: Bytes = await sealMessage(aliceKey, aliceToBob, session, TEXT);
+  const aliceStart: RatchetState = await startRatchet(
+    await sharedSecret(alice, bobBundle.identityKey),
+    aliceToBob.recipient.identityKey,
+  );
+  const first = await sealMessage(aliceStart, aliceToBob, session, TEXT);
+  const sealed: Bytes = first.message;
   await alice.send('bob', sealed);
 
   console.log('\n3. Everything in the database while the message is queued:');
@@ -102,13 +107,17 @@ try {
 
   console.log('\n4. Bob connects, decrypts, acknowledges and replies.\n');
   await bob.connect();
-  const bobKey = await messageKey(bob, (await bob.fetchBundle('alice')).identityKey);
+  const bobStart = await acceptRatchet(
+    await sharedSecret(bob, (await bob.fetchBundle('alice')).identityKey),
+    { publicKey: bobToAlice.sender.identityKey, privateKey: bob.identityPrivateKey },
+  );
   const received = await bob.next();
-  const opened = await openMessage(bobKey, aliceToBob, fromBase64(received.payload ?? ''));
+  const opened = await openMessage(bobStart, aliceToBob, fromBase64(received.payload ?? ''));
   bob.ack(received);
-  await bob.send('alice', await sealMessage(bobKey, bobToAlice, session, REPLY));
+  const second = await sealMessage(opened.state, bobToAlice, session, REPLY);
+  await bob.send('alice', second.message);
   const reply = await alice.next();
-  const openedReply = await openMessage(aliceKey, bobToAlice, fromBase64(reply.payload ?? ''));
+  const openedReply = await openMessage(first.state, bobToAlice, fromBase64(reply.payload ?? ''));
   alice.ack(reply);
   await Promise.all([alice.settle(), bob.settle()]);
   console.log(`\n  Bob read:   ${opened.text}`);

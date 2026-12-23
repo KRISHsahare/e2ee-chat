@@ -40,6 +40,11 @@ export class IdentityChangedError extends Error {
   override name = 'IdentityChangedError';
 }
 
+/** Another tab has opened this account, so this one must not change its data any more. */
+export class TakenOverError extends Error {
+  override name = 'TakenOverError';
+}
+
 /** A message needs a session or prekey that this device does not have. */
 export class UnknownSessionError extends Error {
   override name = 'UnknownSessionError';

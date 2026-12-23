@@ -5,8 +5,8 @@ import {
   InvalidSignatureError,
   type SessionReference,
   acceptHandshake,
+  acceptRatchet,
   createSignedIdentity,
-  deriveEncryptionKey,
   exportPublicKey,
   generateEcdhKeyPair,
   generateSigningKeyPair,
@@ -16,6 +16,7 @@ import {
   sessionIdFor,
   sign,
   startHandshake,
+  startRatchet,
 } from '@e2ee-chat/crypto';
 import { Api } from './api.ts';
 import { Connection, type IncomingMessage } from './connection.ts';
@@ -27,6 +28,7 @@ import {
   IdentityChangedError,
   RefusedError,
   SendError,
+  TakenOverError,
   UnknownSessionError,
 } from './errors.ts';
 import {
@@ -82,7 +84,9 @@ export interface ChatClientOptions {
 
 /**
  * One user on one device. It creates and stores keys, starts encrypted sessions, sends and
- * receives messages, and reconnects when needed. Use only one per user at a time. The protocol is described in docs/PROTOCOL.md.
+ * receives messages, and reconnects when needed. The protocol is described in docs/PROTOCOL.md.
+ *
+ * Opening a second one for the same user, for example in another tab, stops the first.
  */
 export class ChatClient {
   readonly username: string;
@@ -367,18 +371,20 @@ export class ChatClient {
     const reference: SessionReference = session.handshake
       ? { type: 'handshake', handshake: session.handshake }
       : { type: 'session', sessionId: fromHex(session.id) };
-    const payload = await sealMessage(
-      session.messageKey,
+    const { message: payload, state: ratchet } = await sealMessage(
+      session.ratchet,
       { senderId: this.username, recipientId: peer, sender: identity, recipient },
       reference,
       encodeContent(content),
     );
     const { messageId } = readUnverifiedHeader(payload);
-    await this.#store.saveSealed({ peer, content, ...rest }, payload, toHex(messageId));
+    const entry = { peer, content, ...rest };
+    await this.#store.saveSealed(entry, payload, toHex(messageId), { ...session, ratchet });
     return payload;
   }
 
   #report(error: unknown): void {
+    if (error instanceof TakenOverError) void this.close();
     this.#options.onError?.(error instanceof Error ? error : new Error(String(error)));
   }
 
@@ -440,7 +446,7 @@ export class ChatClient {
     const session: Session = {
       peer,
       id: toHex(sessionId),
-      messageKey: await deriveEncryptionKey(secret, 'messageEncryption'),
+      ratchet: await startRatchet(secret, bundle.signedPrekey.publicKey),
       handshake,
     };
     // Saved before anything is sent, so we can always read the reply.
@@ -477,7 +483,10 @@ export class ChatClient {
 
   async #openAndSave(from: string, encodedPayload: string) {
     const payload = fromBase64(encodedPayload);
-    const { session: reference } = readUnverifiedHeader(payload);
+    const { session: reference, messageId } = readUnverifiedHeader(payload);
+    // The server repeats a message when our acknowledgement was lost.
+    if (await this.#store.isHandled(from, toHex(messageId))) return { usedPrekey: false };
+
     const handshake = reference.type === 'handshake' ? reference.handshake : null;
     const sessionId = toHex(
       reference.type === 'handshake'
@@ -487,9 +496,9 @@ export class ChatClient {
     const known = await this.#store.findKeys(from, sessionId, handshake?.oneTimePrekeyId ?? null);
     const account = await this.#account();
 
-    let { messageKey } = known.session ?? {};
+    let { ratchet } = known.session ?? {};
     let sender = known.identity;
-    if (!messageKey) {
+    if (!ratchet) {
       if (!handshake) throw new UnknownSessionError('The message belongs to an unknown session');
       checkIdentity(from, known.identity, handshake.identity);
       const isMissingPrekey = handshake.oneTimePrekeyId !== null && !known.oneTimePrekey;
@@ -504,13 +513,13 @@ export class ChatClient {
         },
         handshake,
       );
-      messageKey = await deriveEncryptionKey(secret, 'messageEncryption');
+      ratchet = await acceptRatchet(secret, account.signedPrekey);
       sender = handshake.identity;
     }
     if (!sender) throw new UnknownSessionError(`No identity is saved for ${from}`);
 
-    const { header, text } = await openMessage(
-      messageKey,
+    const { header, text, state } = await openMessage(
+      ratchet,
       { senderId: from, recipientId: this.username, sender, recipient: account.identity },
       payload,
     );
@@ -522,7 +531,7 @@ export class ChatClient {
       content: decodeContent(text),
     };
     // The sender has the session, so our own messages no longer need the handshake.
-    const session: Session = { peer: from, id: sessionId, messageKey, handshake: null };
+    const session: Session = { peer: from, id: sessionId, ratchet: state, handshake: null };
     const usedPrekeyId = known.session ? null : (handshake?.oneTimePrekeyId ?? null);
     await this.#store.saveReceived(message, session, sender, usedPrekeyId);
     return { usedPrekey: usedPrekeyId !== null };

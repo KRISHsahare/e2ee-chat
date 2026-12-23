@@ -1,13 +1,15 @@
 # Protocol
 
 How two users agree on a key and exchange messages. The handshake is based on
-[Signal's X3DH](https://signal.org/docs/specifications/x3dh/), adapted to P-256 because that is what
-the Web Crypto API supports everywhere.
+[Signal's X3DH](https://signal.org/docs/specifications/x3dh/), and the messages after it on
+[Signal's Double Ratchet](https://signal.org/docs/specifications/doubleratchet/). Both are adapted to
+P-256, because that is what the Web Crypto API supports everywhere.
 
 > This is an educational design that has not been audited. It is **not** the Signal protocol and is
 > not compatible with it.
 
 - Handshake: `packages/crypto/src/handshake.ts`
+- Double Ratchet: `packages/crypto/src/ratchet.ts`
 - Client: `apps/web/src/client`
 - Byte layout: [MESSAGE_FORMAT.md](MESSAGE_FORMAT.md)
 - Server endpoints: [API.md](API.md)
@@ -45,8 +47,8 @@ Alice wants to write to Bob, who may be offline.
    | DH3    | Ephemeral key       | Signed prekey           |
    | DH4    | Ephemeral key       | One-time prekey, if any |
 
-4. The session secret is `DH1 || DH2 || DH3 || DH4`, used only as HKDF-SHA-256 input. The message key
-   is derived from it.
+4. The session secret is `DH1 || DH2 || DH3 || DH4`, used only as HKDF-SHA-256 input. The first root key
+   of the Double Ratchet is derived from it.
 5. Alice saves the session, then sends the message with the handshake in its header: her identity key,
    signing key and signature, the ephemeral key, and the IDs of the prekeys she used.
 
@@ -60,6 +62,70 @@ When Bob receives it:
 
 Alice includes the handshake in every message until she receives one in this session. Her first message
 might be lost, and each one must be readable on its own.
+
+## A key for every message
+
+After the handshake, the Double Ratchet gives each message its own key. It has two parts.
+
+### The symmetric ratchet
+
+Each side has a **sending chain** and a **receiving chain**. One side's sending chain is the other's
+receiving chain. For every message, the chain moves one step:
+
+```text
+message key    = HMAC-SHA-256(chain key, 0x01)   encrypts one message with AES-256-GCM
+next chain key = HMAC-SHA-256(chain key, 0x02)   replaces the chain key
+```
+
+The used chain key and message key are then deleted. HMAC cannot be run backwards, so the current chain
+key says nothing about earlier ones.
+
+### The Diffie-Hellman ratchet
+
+A chain alone is not enough: someone who steals a chain key could calculate every later key in it. So each
+message also carries the sender's current **ratchet public key**. When a message arrives with a new one:
+
+1. ECDH between our ratchet private key and the peer's new public key gives our new receiving chain.
+2. We create a new ratchet key pair, and delete the old private key.
+3. ECDH between our new private key and the peer's key gives our new sending chain.
+
+Each ECDH result is mixed into the **root key**:
+
+```text
+root key  = HKDF-SHA-256(ECDH result, salt = old root key, info = "e2ee-chat/v3/ratchet/root-key")
+chain key = HKDF-SHA-256(ECDH result, salt = old root key, info = "e2ee-chat/v3/ratchet/chain-key")
+```
+
+So there is a new key pair every time the conversation changes direction. Delivery receipts are messages
+too, which means this happens even if only one person writes.
+
+At the start, the recipient's signed prekey serves as their first ratchet key. That is why the sender can
+write at once, and the recipient only after receiving something.
+
+### Late, missing and repeated messages
+
+The header has a counter for the message's position in its chain, and the length of the sender's previous
+chain. If messages are missing, their keys are calculated and stored, so they can still be opened later.
+Each is deleted once used.
+
+- One message may skip at most **1,000** others. Beyond that it is refused, before any keys are calculated.
+- At most **1,000** skipped keys are stored per session. The oldest are deleted first.
+- Skipped keys have no time limit. One for a message that never arrives stays until it is pushed out.
+
+A used key is gone, so a replayed message cannot be decrypted. The server may repeat a message for
+harmless reasons, such as a lost acknowledgement. Therefore the client first checks whether it has already
+saved a message with that ID, and if so only acknowledges it again.
+
+### Saving the state
+
+- **The ratchet functions never change a state.** They return a new one, and only if decryption succeeds.
+  A forged message has no effect, even if it announces a new ratchet key.
+- **State and message are saved together.** A received text is saved in the same database transaction as
+  the state that opened it. A sent message is saved, encrypted, in the same transaction as the state after
+  it, before it is sent. After a crash at any moment, no key is lost and none is used twice.
+- **Only one tab can use an account.** The page holds a browser lock. In addition, opening the account
+  writes a new owner ID to the database, and every change first checks that ID in the same transaction. A
+  tab that lost the account in the middle of something can no longer save anything.
 
 ## Identity binding
 
@@ -84,7 +150,7 @@ contact is only caught if users compare signing keys outside the app.**
 ## When both users start at the same moment
 
 Alice and Bob may each send a first message before receiving the other's. This creates two valid
-sessions. The rules are:
+sessions. Each has its own ratchet. The rules are:
 
 1. **Both are accepted.** Every message can be decrypted with the session it names, so nothing is lost.
 2. **Both users send with the session that has the lowest ID.** IDs are compared byte by byte.
@@ -125,15 +191,13 @@ also tries at once when the browser comes online or the page becomes visible. It
 seconds and reconnects if no answer comes within 10. If the server no longer knows the account, it stops
 trying and says so.
 
-Only one browser tab can use an account at a time. Two would both answer the same messages.
-
 ## Errors
 
-- **The message can never be read** (changed, unknown session, wrong keys): it is acknowledged
+- **The message can never be read** (changed, unknown session, wrong keys, too many skipped): it is acknowledged
   and shown as "Could not decrypt". Otherwise it would come back at every connection and block the queue.
   The sender is not told, so for them it stays at "Sent".
 - **Anything else** (such as a full disk): it is not acknowledged, and the server sends it again later.
-- **The same message arrives twice**: message IDs are saved with the messages, so the second is
+- **The same message arrives twice**: the IDs of messages and receipts are saved, so the second is
   acknowledged and ignored.
 - **Sending fails without an answer**: the same encrypted message is sent again, as described above.
 
@@ -147,7 +211,7 @@ Only one browser tab can use an account at a time. Two would both answer the sam
 | Identity           | One key for both ECDH and signatures, using XEdDSA | Separate ECDH and ECDSA keys, because Web Crypto keys have one purpose                              |
 | Identity signature | Not needed                                         | The signing key signs the identity key, which links the two                                         |
 | HKDF input         | 32 or 57 bytes of `0xFF` before the DH results     | No such prefix. It separates X3DH from XEdDSA, which is not used here                               |
-| HKDF output        | One 32-byte secret, `SK`                           | The DH results stay inside a non-extractable HKDF key, which derives one key per labelled purpose   |
+| HKDF output        | One 32-byte secret, `SK`                           | The DH results stay inside a non-extractable HKDF key, which derives the first root key             |
 | Associated data    | Initiator's, then responder's identity key         | The whole header, then the sender's and recipient's identity **and** signing keys, for each message |
 | Key encoding       | Curve type byte and u-coordinate                   | 65-byte uncompressed point                                                                          |
 | Encryption         | Any AEAD                                           | AES-256-GCM with random IVs                                                                         |
@@ -156,10 +220,9 @@ Only one browser tab can use an account at a time. Two would both answer the sam
 
 ### Weaker than Signal
 
-- **No Double Ratchet.** Signal uses X3DH only to start, and then changes the key with every message.
-  Here one key is used for the whole conversation.
 - **The signed prekey is never replaced.** Signal replaces it regularly and deletes the old one.
-- **Not post-quantum secure.** Signal has moved on to PQXDH, which adds a post-quantum key exchange.
+- **Not post-quantum secure.** Signal has moved on to PQXDH and the Triple Ratchet, which add
+  post-quantum key exchanges.
   Someone who records messages today could read them with a future quantum computer.
 - **Raw ECDH results are briefly in JavaScript memory.** Web Crypto cannot join secrets internally. They
   are overwritten after use, but JavaScript cannot guarantee that no copy remains.
@@ -170,3 +233,17 @@ Only one browser tab can use an account at a time. Two would both answer the sam
 
 - The four DH results, their order, and leaving out the fourth when there is no one-time prekey.
 - SHA-256 in HKDF, with a salt equal to 32 zero bytes. An empty salt means exactly that in HKDF.
+
+## Differences from Signal's Double Ratchet
+
+| Topic           | Signal's specification                                  | This project                                                                                      |
+| --------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Curve           | X25519 or X448                                          | P-256                                                                                             |
+| Root step       | One HKDF output, split into a root key and a chain key  | Two HKDF outputs with different labels, so the chain key is never visible to JavaScript as bytes  |
+| Encryption      | Recommends AES-256-CBC with HMAC, keys and IV from HKDF | AES-256-GCM. The HMAC output is the key, and the IV is random                                     |
+| Associated data | X3DH's associated data and the ratchet header           | The whole message header, including the ratchet fields, and all four identity keys                |
+| Skipped keys    | A limit, and deletion after a suitable time             | A limit of 1,000 per message and per session. No time limit                                       |
+| Header          | Can optionally be encrypted                             | Not encrypted. The server sees counters and ratchet keys, and so how the conversation takes turns |
+
+**The root key is stored as bytes**, not as a non-extractable key, because Web Crypto accepts an HKDF salt
+only as bytes. All other secret keys in the state are non-extractable.
