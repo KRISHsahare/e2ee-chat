@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { ChatClient } from '../client/chat-client.ts';
+import type { ChatClient, ContactInfo } from '../client/chat-client.ts';
 import type { ChatMessage, ConversationSummary } from '../client/key-store.ts';
 
 function useRevision(client: ChatClient): number {
@@ -44,6 +44,22 @@ export function useMessages(
     };
   }, [client, peer, limit, revision]);
   return messages;
+}
+
+/** What is known about a user's keys, or undefined while loading or before the first message. */
+export function useContact(client: ChatClient, peer: string): ContactInfo | undefined {
+  const revision = useRevision(client);
+  const [contact, setContact] = useState<ContactInfo>();
+  useEffect(() => {
+    let isCurrent = true;
+    void client.contact(peer).then((loaded) => {
+      if (isCurrent) setContact(loaded);
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [client, peer, revision]);
+  return contact;
 }
 
 const subscribeToHash = (listener: () => void) => {

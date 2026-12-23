@@ -1,4 +1,8 @@
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { type Browser, type Page, expect, test } from '@playwright/test';
+import { SERVER_ENV } from '../playwright.config.ts';
 
 /** Opens a new, separate browser profile and signs up. */
 async function signUp(browser: Browser, username: string): Promise<Page> {
@@ -150,6 +154,47 @@ test('a second tab does not use the account until asked', async ({ browser }) =>
   await expect(message(first, 'Back in the first tab')).toContainText('Delivered');
   await expect(peer.getByRole('article')).toHaveCount(4);
   await expect(peer.getByText('Could not decrypt')).toHaveCount(0);
+});
+
+test('a swapped key removes the verified mark and blocks sending', async ({ browser }) => {
+  const [lara, milo] = await Promise.all([signUp(browser, 'lara'), signUp(browser, 'milo')]);
+  await openChat(lara, 'milo');
+  await send(lara, 'Hi Milo');
+  await expect(message(lara, 'Hi Milo')).toContainText('Delivered');
+  await milo.getByRole('link', { name: /lara/ }).click();
+
+  const digits = async (page: Page) => {
+    await page.getByRole('button', { name: /safety number|Verified/ }).click();
+    const text = await page.getByRole('dialog').locator('.digits').innerText();
+    return text.replace(/\s/g, '');
+  };
+  const number = await digits(lara);
+  expect(number).toMatch(/^\d{60}$/);
+  expect(await digits(milo)).toBe(number);
+  await expect(lara.getByRole('img', { name: /QR code/ })).toBeVisible();
+  await expect(lara.getByRole('dialog')).toContainText('in person or on a call, not in this chat');
+  await lara.getByRole('button', { name: 'Mark as verified' }).click();
+  await expect(lara.getByRole('button', { name: 'Verified' })).toBeVisible();
+
+  const swapKeys = fileURLToPath(new URL('../../server/demo/swap-keys.ts', import.meta.url));
+  await promisify(execFile)(
+    process.execPath,
+    ['--conditions=development', swapKeys, 'milo', 'lara'],
+    { env: { ...process.env, ...SERVER_ENV } },
+  );
+
+  await expect(lara.getByRole('alert')).toContainText('The keys for milo have changed');
+  await expect(lara.getByRole('button', { name: 'Verified' })).toHaveCount(0);
+  await expect(lara.getByLabel('Message to milo')).toHaveCount(0);
+  await expect(lara.getByText('trust me')).toHaveCount(0);
+  await lara.reload();
+  await lara.getByRole('button', { name: 'Show new safety number' }).click();
+  await expect(lara.getByRole('dialog').locator('.digits')).toBeVisible();
+  await expect(lara.getByRole('button', { name: 'Mark as verified' })).toHaveCount(0);
+  await lara.getByRole('button', { name: 'Close' }).click();
+  await lara.getByRole('button', { name: 'Accept new keys' }).click();
+  await expect(lara.getByLabel('Message to milo')).toBeVisible();
+  expect(await digits(lara)).not.toBe(number);
 });
 
 test('a taken username is explained', async ({ browser }) => {

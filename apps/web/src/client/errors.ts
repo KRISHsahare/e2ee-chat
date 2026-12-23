@@ -1,3 +1,5 @@
+import type { PublicIdentity } from '@e2ee-chat/crypto';
+
 /** The server refused a request. The codes are listed in docs/API.md. */
 export class ApiError extends Error {
   override name = 'ApiError';
@@ -38,6 +40,12 @@ export class RefusedError extends Error {
  */
 export class IdentityChangedError extends Error {
   override name = 'IdentityChangedError';
+  readonly newIdentity: PublicIdentity;
+
+  constructor(username: string, newIdentity: PublicIdentity) {
+    super(`The identity keys of ${username} have changed`);
+    this.newIdentity = newIdentity;
+  }
 }
 
 /** Another tab has opened this account, so this one must not change its data any more. */

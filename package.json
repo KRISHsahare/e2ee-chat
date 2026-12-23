@@ -24,7 +24,8 @@
     "typecheck": "npm run typecheck --workspaces",
     "build": "npm run typecheck && npm run build --workspaces",
     "demo": "npm run demo -w @e2ee-chat/crypto",
-    "demo:server": "npm run demo -w @e2ee-chat/server"
+    "demo:server": "npm run demo -w @e2ee-chat/server",
+    "demo:swap-keys": "npm run demo:swap-keys -w @e2ee-chat/server --"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

@@ -16,7 +16,7 @@ import { WebSocket as NodeWebSocket } from 'ws';
 import { openDatabase } from '../../server/src/database.ts';
 import { type ChatServer, createChatServer } from '../../server/src/server.ts';
 import { ChatClient, type ChatClientOptions } from '../src/client/chat-client.ts';
-import { TakenOverError } from '../src/client/errors.ts';
+import { IdentityChangedError, TakenOverError } from '../src/client/errors.ts';
 import type { ChatMessage, MessageStatus, Session } from '../src/client/key-store.ts';
 import { KeyStore } from '../src/client/key-store.ts';
 
@@ -606,6 +606,119 @@ async function downgrade(username: string): Promise<void> {
     messageSeq: seq,
   });
   old.close();
+}
+
+describe('safety numbers', () => {
+  /** Alice and Bob have talked, and Alice has verified Bob. */
+  async function verifiedChat() {
+    const [alice, bob] = [await online('alice'), await online('bob')];
+    await alice.client.send('bob', 'Hi');
+    await allDelivered(alice);
+    await bob.client.send('alice', 'Hello');
+    await allDelivered(bob);
+    await alice.client.markVerified('bob');
+    return { alice, bob };
+  }
+
+  /** The dishonest server answers for Bob with Mallory's keys. */
+  async function swapKeys(): Promise<void> {
+    await signUp('mallory');
+    db.exec("UPDATE users SET username = 'old_bob' WHERE username = 'bob'");
+    db.exec("UPDATE users SET username = 'bob' WHERE username = 'mallory'");
+  }
+
+  it('are the same on both screens, and the verified mark survives a reload', async () => {
+    const { alice, bob } = await verifiedChat();
+    const ofAlice = await alice.client.contact('bob');
+    const ofBob = await bob.client.contact('alice');
+    expect(ofAlice?.safetyNumber).toMatch(/^\d{60}$/);
+    expect(ofBob?.safetyNumber).toBe(ofAlice?.safetyNumber);
+    expect([ofAlice?.isVerified, ofBob?.isVerified]).toEqual([true, false]);
+
+    // More messages do not reset it either.
+    const aliceAgain = await reopen(alice);
+    await bob.client.send('alice', 'More');
+    await received(aliceAgain, ['Hello', 'More']);
+    expect(await aliceAgain.client.contact('bob')).toEqual(ofAlice);
+    expect(await aliceAgain.client.contact('stranger')).toBeUndefined();
+  });
+
+  it('a changed key blocks sending until the user accepts it', async () => {
+    const { alice, bob } = await verifiedChat();
+    const before = await alice.client.contact('bob');
+    await bob.client.close();
+    await swapKeys();
+
+    // Mallory writes to Alice as Bob, with keys that are correctly signed.
+    const mallory = users.find(({ client }) => client.username === 'mallory');
+    if (!mallory) throw new Error('No Mallory');
+    await mallory.client.close();
+    await KeyStore.delete('bob');
+    await renameStore('mallory', 'bob');
+    const fakeBob = await open('bob');
+    await connect(fakeBob);
+    await fakeBob.client.send('alice', 'Trust me');
+
+    await vi.waitFor(async () => {
+      expect(await alice.client.contact('bob')).toMatchObject({
+        isVerified: false,
+        hasNewKeys: true,
+      });
+    });
+    expect(await texts(alice, 'received')).toEqual(['Hello']);
+    const blocked = await alice.client.contact('bob');
+    expect(blocked?.safetyNumber).not.toBe(before?.safetyNumber);
+
+    const sent = await allMessages(alice);
+    await expect(alice.client.send('bob', 'Secret')).rejects.toThrow(IdentityChangedError);
+    await alice.client.markVerified('bob'); // Has no effect before accepting.
+    const aliceAgain = await reopen(alice);
+    await expect(aliceAgain.client.send('bob', 'Secret')).rejects.toThrow(IdentityChangedError);
+    expect(await allMessages(aliceAgain)).toEqual(sent);
+    expect(await aliceAgain.client.contact('bob')).toEqual(blocked);
+
+    await aliceAgain.client.acceptNewKeys('bob');
+    expect(await aliceAgain.client.contact('bob')).toEqual({ ...blocked, hasNewKeys: false });
+    await aliceAgain.client.send('bob', 'Accepted');
+    await received(fakeBob, ['Accepted']);
+    await fakeBob.client.send('alice', 'Thanks');
+    await received(aliceAgain, ['Hello', 'Thanks']);
+  });
+
+  it('a message that was waiting when the key changed is not sent', async () => {
+    const { alice } = await verifiedChat();
+    await alice.client.close();
+    await swapKeys();
+    const raw = await openDB('e2ee-chat:alice');
+    await raw.clear('sessions'); // So that Alice has to ask the server for Bob's keys.
+    raw.close();
+
+    const offline = await open('alice');
+    await offline.client.send('bob', 'One');
+    await offline.client.send('bob', 'Two');
+    await connect(offline);
+    await vi.waitFor(async () => {
+      expect(await texts(offline, 'failed')).toEqual(['One', 'Two']);
+    });
+    expect(queueLength()).toBe(0);
+    expect(await offline.client.contact('bob')).toMatchObject({
+      isVerified: false,
+      hasNewKeys: true,
+    });
+  });
+});
+
+/** Gives one user's local data to another name. */
+async function renameStore(from: string, to: string): Promise<void> {
+  const source = await openDB(`e2ee-chat:${from}`);
+  const account: unknown = await source.get('account', 'account');
+  const prekeys = (await source.getAll('oneTimePrekeys')) as unknown[];
+  source.close();
+  (await KeyStore.open(to)).close();
+  const target = await openDB(`e2ee-chat:${to}`);
+  await target.put('account', account, 'account');
+  for (const prekey of prekeys) await target.put('oneTimePrekeys', prekey);
+  target.close();
 }
 
 describe('one-time prekeys', () => {

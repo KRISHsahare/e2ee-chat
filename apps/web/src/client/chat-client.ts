@@ -12,6 +12,7 @@ import {
   generateSigningKeyPair,
   openMessage,
   readUnverifiedHeader,
+  safetyNumber,
   sealMessage,
   sessionIdFor,
   sign,
@@ -42,6 +43,7 @@ import {
   type Problem,
   type Session,
   checkIdentity,
+  checkNotBlocked,
 } from './key-store.ts';
 
 const SIGNED_PREKEY_ID = 1;
@@ -66,6 +68,14 @@ export type ConnectionStatus =
   | 'online'
   /** The server does not accept this account. Trying again will not help. */
   | 'refused';
+
+export interface ContactInfo {
+  /** For the new keys if they changed, so the user can compare it before accepting them. */
+  safetyNumber: string;
+  isVerified: boolean;
+  /** The keys changed, and nothing is sent until the user accepts the new ones. */
+  hasNewKeys: boolean;
+}
 
 export interface ChatClientOptions {
   username: string;
@@ -226,6 +236,33 @@ export class ChatClient {
     if (await this.#store.markRead(peer)) this.#changed();
   }
 
+  /** What we know about a user's keys. Undefined until the first message with them. */
+  async contact(peer: string): Promise<ContactInfo | undefined> {
+    const contact = await this.#store.contact(peer);
+    if (!contact) return undefined;
+    const { identity } = await this.#account();
+    return {
+      safetyNumber: await safetyNumber(
+        { username: this.username, identity },
+        { username: peer, identity: contact.newIdentity ?? contact.identity },
+      ),
+      isVerified: contact.isVerified ?? false,
+      hasNewKeys: contact.newIdentity !== undefined,
+    };
+  }
+
+  /** Records that the user compared the safety number. */
+  async markVerified(peer: string): Promise<void> {
+    await this.#store.markVerified(peer);
+    this.#changed();
+  }
+
+  /** Allows sending again, using the new keys. They are not verified yet. */
+  async acceptNewKeys(peer: string): Promise<void> {
+    await this.#oneAtATime(() => this.#store.acceptNewIdentity(peer));
+    this.#changed();
+  }
+
   /** Disconnects after finishing the messages already received. */
   async close(): Promise<void> {
     this.#isRunning = false;
@@ -305,6 +342,7 @@ export class ChatClient {
 
   /** Starts sending what is in the outbox, or makes sure a run in progress sees new entries. */
   #sendOutbox(): void {
+    if (!this.#isRunning) return; // Runs again once connected.
     this.#hasOutboxWork = true;
     this.#outboxLoop ??= this.#runOutbox();
   }
@@ -333,6 +371,7 @@ export class ChatClient {
     for (const entry of await this.#store.outbox()) {
       if (blockedPeers.has(entry.peer)) continue;
       try {
+        checkNotBlocked(await this.#store.contact(entry.peer));
         const payload = entry.payload ?? (await this.#oneAtATime(() => this.#seal(entry)));
         await this.#connection.send(entry.peer, payload);
         await this.#store.markSent(entry);
@@ -340,6 +379,9 @@ export class ChatClient {
       } catch (error) {
         const problem = permanentProblem(error);
         if (problem) {
+          if (error instanceof IdentityChangedError) {
+            await this.#store.blockChangedIdentity(entry.peer, error.newIdentity);
+          }
           await this.#store.markFailed(entry, problem);
           this.#changed();
           this.#report(error);
@@ -365,7 +407,7 @@ export class ChatClient {
   /** Encrypts an outbox entry, starting a session first if needed. */
   async #seal({ peer, content, ...rest }: OutboxEntry) {
     const session = (await this.#store.sendingSession(peer)) ?? (await this.#startSession(peer));
-    const recipient = await this.#store.contact(peer);
+    const recipient = (await this.#store.contact(peer))?.identity;
     if (!recipient) throw new UnknownSessionError(`No identity is saved for ${peer}`);
     const { identity } = await this.#account();
     const reference: SessionReference = session.handshake
@@ -441,7 +483,7 @@ export class ChatClient {
 
   async #startSession(peer: string): Promise<Session> {
     const bundle = await this.#api.fetchBundle(peer);
-    checkIdentity(peer, await this.#store.contact(peer), bundle.identity);
+    checkIdentity(peer, (await this.#store.contact(peer))?.identity, bundle.identity);
     const { secret, sessionId, handshake } = await startHandshake(await this.#account(), bundle);
     const session: Session = {
       peer,
@@ -472,9 +514,13 @@ export class ChatClient {
       if (!PERMANENT_ERRORS.some((type) => error instanceof type)) return;
       const problem = error instanceof IdentityChangedError ? 'identity_changed' : 'unreadable';
       try {
+        if (error instanceof IdentityChangedError) {
+          await this.#store.blockChangedIdentity(from, error.newIdentity);
+        }
         await this.#store.saveUnreadable(from, id, problem);
         this.#connection?.acknowledge(id);
         this.#changed();
+        this.#sendOutbox(); // Marks waiting messages as not sent if the peer is blocked now.
       } catch (storeError) {
         this.#report(storeError);
       }

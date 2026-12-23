@@ -1,6 +1,13 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { defineConfig } from '@playwright/test';
 
 const PORT = 3100;
+/** Also given to the key swap demo, which one test runs. */
+export const SERVER_ENV = {
+  SERVER_PORT: String(PORT),
+  DATABASE_PATH: join(tmpdir(), 'e2ee-chat-e2e.db'),
+};
 
 /** Runs against the built page, hosted by the real server with its real security headers. */
 export default defineConfig({
@@ -17,7 +24,7 @@ export default defineConfig({
   webServer: {
     command: 'node e2e/server.ts',
     url: `http://localhost:${String(PORT)}/health`,
-    env: { SERVER_PORT: String(PORT) },
+    env: SERVER_ENV,
     reuseExistingServer: false,
   },
 });

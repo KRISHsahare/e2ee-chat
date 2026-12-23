@@ -135,7 +135,38 @@ two sides different ideas of who is talking, decryption fails.
 The first time a user is seen, their keys are accepted and remembered. This is called trust on first
 use. After that, different keys are refused with an `IdentityChangedError`. Accounts cannot replace
 their keys, so a change always means something is wrong. **A server that lies from the very first
-contact is only caught if users compare signing keys outside the app.**
+contact is only caught if users compare their safety number.**
+
+### Safety numbers
+
+The safety number shows whether the server gave two users each other's real keys. Each user has 30 digits:
+
+```text
+hash   = SHA-512("e2ee-chat/v1/safety-number" || 0x00 || identity key || signing key || username)
+digits = the first 6 groups of 5 bytes, each modulo 100,000
+```
+
+Both halves are sorted and joined into 60 digits, so both screens show the same number. The QR code contains
+the same digits. If someone in the middle gave each user a key of their own, the numbers differ, and finding
+a key that matches 30 given digits would take about 2^100 attempts.
+
+**Users must compare the number in person or on a call.** Whoever controls the chat could replace a number
+sent through it. The verified mark is stored only on this device. Signal uses the same idea, but
+hashes 5,200 times to make guessing slower still.
+
+### When keys change
+
+A change is noticed when the client needs the user's keys for a new session, or receives a message that
+starts one. Then:
+
+1. The new keys are remembered next to the old ones, and the verified mark is removed.
+2. Nothing more is sent to that user. Messages still waiting are marked as "Not sent".
+3. The page shows a warning, with the safety number for the new keys.
+4. Only if the user accepts, the new keys replace the old ones and the old sessions end. The new keys are not
+   verified.
+
+If further keys appear before the user decides, the first new ones stay, so they cannot change while being
+compared. A swap on the server alone does not affect an existing session, which keeps using the real keys.
 
 ## One-time prekeys
 

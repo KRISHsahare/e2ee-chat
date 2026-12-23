@@ -10,7 +10,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json",
-    "demo": "node --conditions=development demo/two-clients.ts"
+    "demo": "node --conditions=development demo/two-clients.ts",
+    "demo:swap-keys": "node --conditions=development demo/swap-keys.ts"
   },
   "dependencies": {
     "express": "^5.3.0",

@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
 import type { ChatMessage } from '../client/key-store.ts';
 import { Composer } from './Composer.tsx';
+import { KeyChangeWarning } from './KeyChangeWarning.tsx';
 import { Message } from './Message.tsx';
+import { SafetyNumber } from './SafetyNumber.tsx';
 import { formatDay, isSameDay } from './format.ts';
-import { useMessages } from './hooks.ts';
+import { useContact, useMessages } from './hooks.ts';
 
 const PAGE_SIZE = 100;
 /** Messages closer together than this share one name. */
@@ -13,7 +15,10 @@ const GROUP_MS = 5 * 60_000;
 export function Conversation({ client, peer }: { client: ChatClient; peer: string }) {
   const [limit, setLimit] = useState(PAGE_SIZE);
   const messages = useMessages(client, peer, limit);
+  const contact = useContact(client, peer);
   const scroller = useRef<HTMLDivElement>(null);
+  const safetyDialog = useRef<HTMLDialogElement>(null);
+  const showSafetyNumber = () => safetyDialog.current?.showModal();
 
   // Seen only when the page is really visible.
   useEffect(() => {
@@ -41,7 +46,12 @@ export function Conversation({ client, peer }: { client: ChatClient; peer: strin
           Back
         </a>
         <h2>{peer}</h2>
-        <p>Encrypted in your browser, for {peer} only</p>
+        {!contact?.hasNewKeys && <p>Encrypted in your browser, for {peer} only</p>}
+        {contact && (
+          <button type="button" className="text-button" onClick={showSafetyNumber}>
+            {contact.isVerified ? 'Verified' : 'Check safety number'}
+          </button>
+        )}
       </header>
 
       {/* The scroll area is reversed in CSS, so it starts at the newest message and stays there. */}
@@ -82,7 +92,18 @@ export function Conversation({ client, peer }: { client: ChatClient; peer: strin
         </div>
       </div>
 
-      <Composer client={client} peer={peer} onSent={() => scroller.current?.scrollTo({ top: 0 })} />
+      {contact?.hasNewKeys ? (
+        <KeyChangeWarning client={client} peer={peer} onCompare={showSafetyNumber} />
+      ) : (
+        <Composer
+          client={client}
+          peer={peer}
+          onSent={() => scroller.current?.scrollTo({ top: 0 })}
+        />
+      )}
+      {contact && (
+        <SafetyNumber client={client} peer={peer} contact={contact} dialog={safetyDialog} />
+      )}
     </main>
   );
 }

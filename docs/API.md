@@ -96,8 +96,8 @@ Returns a user's public keys. This is a `POST` because each call uses up a one-t
 
 `oneTimePrekey` is `null` when none remain. Error: `404 unknown_user`.
 
-**Clients must verify both signatures themselves**, and users must compare signing keys outside the
-app. A hacked server could return its own keys.
+**Clients must verify both signatures themselves**, and users must compare their safety number
+outside the app. A hacked server could return its own keys.
 
 ### `POST /api/prekeys`
 

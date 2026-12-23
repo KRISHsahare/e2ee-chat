@@ -21,9 +21,10 @@ and decrypted on the recipient's device. The server only stores and forwards cip
 
 - **Users must verify each other's keys.** The server distributes public keys, so a hacked server
   could hand out its own key and sit in the middle of a conversation. Encryption alone does not stop
-  this; users need a way to compare keys outside the app. **The app cannot show keys for comparison yet.** The client remembers the first keys it sees
-  for each user and refuses to continue if they change, but it cannot tell whether the first ones were
-  genuine.
+  this; users must compare their safety number in person or on a call. The client remembers the first
+  keys it sees for each user. If they change, it warns and sends nothing until the user accepts the new
+  ones. It cannot tell whether the first ones were genuine, so **a user who never compares the number is
+  not protected against a server that lied from the start.**
 - **The client code must be genuine.** See "Malicious JavaScript" below.
 - **Both devices must be trustworthy.** Plaintext and private keys exist on them.
 

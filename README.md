@@ -53,6 +53,19 @@ To see messages wait and then arrive, close one window, write to that user, and 
 Do not open the same address twice. An account works in one tab at a time, and the second tab asks
 before taking over.
 
+### See what happens when the server swaps someone's keys
+
+1. Start a chat between two test users as above, for example `ann` and `ben`.
+2. In ann's window, press "Check safety number". Ben's window shows the same one. Mark it as verified.
+3. With `npm run dev` still running, let the server cheat:
+
+   ```sh
+   npm run demo:swap-keys -- ben ann
+   ```
+
+Ann's window now warns that ben's keys have changed, and cannot send until she accepts them. The script
+replaces ben's keys for good, so his account cannot log in again. Use accounts you can throw away.
+
 ### Run it like a real site
 
 ```sh
@@ -65,18 +78,19 @@ made at another address are not visible here.
 
 ## Scripts
 
-| Command               | What it does                                                   |
-| --------------------- | -------------------------------------------------------------- |
-| `npm run dev`         | Starts the server and web page together                        |
-| `npm start`           | Starts the server, which also hosts the built page             |
-| `npm test`            | Runs all tests except the browser tests                        |
-| `npm run test:e2e`    | Builds, then runs the browser tests in installed Chrome        |
-| `npm run screenshots` | Builds, then takes the screenshots for this page               |
-| `npm run demo`        | Shows Alice sending Bob an encrypted message                   |
-| `npm run demo:server` | Runs two clients through a real server and prints the database |
-| `npm run lint`        | Runs ESLint and checks Prettier formatting                     |
-| `npm run format`      | Formats every file with Prettier                               |
-| `npm run build`       | Type-checks and then builds every workspace                    |
+| Command                  | What it does                                                   |
+| ------------------------ | -------------------------------------------------------------- |
+| `npm run dev`            | Starts the server and web page together                        |
+| `npm start`              | Starts the server, which also hosts the built page             |
+| `npm test`               | Runs all tests except the browser tests                        |
+| `npm run test:e2e`       | Builds, then runs the browser tests in installed Chrome        |
+| `npm run screenshots`    | Builds, then takes the screenshots for this page               |
+| `npm run demo`           | Shows Alice sending Bob an encrypted message                   |
+| `npm run demo:server`    | Runs two clients through a real server and prints the database |
+| `npm run demo:swap-keys` | Lets the server swap a user's keys, to show the warning        |
+| `npm run lint`           | Runs ESLint and checks Prettier formatting                     |
+| `npm run format`         | Formats every file with Prettier                               |
+| `npm run build`          | Type-checks and then builds every workspace                    |
 
 The server reads the optional environment variables `SERVER_PORT`, `HOST`,
 `DATABASE_PATH` and `ALLOWED_ORIGINS` (comma-separated, by default `http://localhost:5173` and

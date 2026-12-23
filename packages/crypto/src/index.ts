@@ -45,4 +45,5 @@ export {
   acceptRatchet,
   startRatchet,
 } from './ratchet.ts';
+export { safetyNumber } from './safety-number.ts';
 export { type SignaturePurpose, sign, verify } from './signatures.ts';

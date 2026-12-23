@@ -13,6 +13,7 @@ import type {
 import {
   type DBSchema,
   type IDBPDatabase,
+  type IDBPObjectStore,
   type IDBPTransaction,
   type StoreNames,
   deleteDB,
@@ -44,6 +45,10 @@ export type NewPrekey = Omit<OneTimePrekey, 'keyId'>;
 interface Contact {
   username: string;
   identity: PublicIdentity;
+  /** The user has compared the safety number for this identity. */
+  isVerified?: boolean;
+  /** Different keys that we have seen since. Nothing is sent until the user accepts them. */
+  newIdentity?: PublicIdentity;
 }
 
 export interface Session {
@@ -233,8 +238,46 @@ export class KeyStore {
     return numbered;
   }
 
-  async contact(username: string): Promise<PublicIdentity | undefined> {
-    return (await this.#db.get('contacts', username))?.identity;
+  async contact(username: string): Promise<Contact | undefined> {
+    return this.#db.get('contacts', username);
+  }
+
+  async markVerified(username: string): Promise<void> {
+    const tx = await this.#write();
+    const contact = await tx.objectStore('contacts').get(username);
+    if (contact && !contact.newIdentity) {
+      await tx.objectStore('contacts').put({ ...contact, isVerified: true });
+    }
+    await tx.done;
+  }
+
+  /**
+   * Remembers that a user's keys changed, which removes the verified mark and blocks sending. The
+   * first new keys stay until the user decides, so they cannot change while being compared.
+   */
+  async blockChangedIdentity(username: string, newIdentity: PublicIdentity): Promise<void> {
+    const tx = await this.#write();
+    const contact = await tx.objectStore('contacts').get(username);
+    if (contact && !contact.newIdentity) {
+      const { identity } = contact;
+      const blocked = { username, identity, newIdentity: publicPart(newIdentity) };
+      await tx.objectStore('contacts').put(blocked);
+    }
+    await tx.done;
+  }
+
+  /** Trusts the new keys from now on. Sessions with the old ones end. */
+  async acceptNewIdentity(username: string): Promise<void> {
+    const tx = await this.#write();
+    const contact = await tx.objectStore('contacts').get(username);
+    if (contact?.newIdentity) {
+      await tx.objectStore('contacts').put({ username, identity: contact.newIdentity });
+      const sessions = tx.objectStore('sessions');
+      for (const key of await sessions.index('byPeer').getAllKeys(username)) {
+        await sessions.delete(key);
+      }
+    }
+    await tx.done;
   }
 
   /**
@@ -275,8 +318,7 @@ export class KeyStore {
   async saveNewSession(session: Session, identity: PublicIdentity): Promise<void> {
     const tx = await this.#write();
     const contacts = tx.objectStore('contacts');
-    checkIdentity(session.peer, (await contacts.get(session.peer))?.identity, identity);
-    await contacts.put({ username: session.peer, identity: publicPart(identity) });
+    await rememberIdentity(contacts, session.peer, identity);
     await tx.objectStore('sessions').put(session);
     await tx.done;
   }
@@ -293,8 +335,7 @@ export class KeyStore {
   ): Promise<void> {
     const tx = await this.#write();
     const contacts = tx.objectStore('contacts');
-    checkIdentity(peer, (await contacts.get(peer))?.identity, identity);
-    await contacts.put({ username: peer, identity: publicPart(identity) });
+    await rememberIdentity(contacts, peer, identity);
     await tx.objectStore('sessions').put(session);
     if (usedPrekeyId !== null) await tx.objectStore('oneTimePrekeys').delete(usedPrekeyId);
 
@@ -326,9 +367,10 @@ export class KeyStore {
     await tx.done;
   }
 
-  /** Saves our message and puts it in the outbox. */
+  /** Saves our message and puts it in the outbox. Refuses while the peer's new keys are blocked. */
   async addOutgoing(peer: string, text: string): Promise<ChatMessage> {
     const tx = await this.#write();
+    checkNotBlocked(await tx.objectStore('contacts').get(peer));
     const message: Omit<ChatMessage, 'seq'> = {
       peer,
       id: null,
@@ -507,6 +549,17 @@ async function updateMessage(
   if (message) await tx.objectStore('messages').put(change(message));
 }
 
+/** Saves a user's identity on first use, and after that only checks it. */
+async function rememberIdentity(
+  contacts: IDBPObjectStore<Schema, typeof STORES, 'contacts', 'readwrite'>,
+  username: string,
+  identity: PublicIdentity,
+): Promise<void> {
+  const contact = await contacts.get(username);
+  checkIdentity(username, contact?.identity, identity);
+  if (!contact) await contacts.put({ username, identity: publicPart(identity) });
+}
+
 /** Accepts any identity the first time, and only the same one after that. */
 export function checkIdentity(
   username: string,
@@ -520,8 +573,13 @@ export function checkIdentity(
       equalBytes(known.signingKey, seen.signingKey)
     )
   ) {
-    throw new IdentityChangedError(`The identity keys of ${username} have changed`);
+    throw new IdentityChangedError(username, seen);
   }
+}
+
+/** Throws IdentityChangedError while the user has not accepted the contact's new keys. */
+export function checkNotBlocked(contact: Contact | undefined): void {
+  if (contact?.newIdentity) throw new IdentityChangedError(contact.username, contact.newIdentity);
 }
 
 function publicPart({ identityKey, signingKey }: PublicIdentity): PublicIdentity {
