@@ -1,9 +1,10 @@
 import { createServer, type Server } from 'node:http';
+import { statfsSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { type Config, DEFAULT_CONFIG } from './config.ts';
 import { FileStore } from './file-store.ts';
 import { createHttpApi } from './http-api.ts';
-import { type Log, consoleLog } from './log.ts';
+import { type Log, consoleLog, errorFields } from './log.ts';
 import { Metrics } from './metrics.ts';
 import { Relay } from './relay.ts';
 import { isSecure } from './session-cookie.ts';
@@ -50,7 +51,7 @@ export function createChatServer({
   const store = new Store(db, fullConfig);
   const directory = new UserDirectory(store, fullConfig.rateLimits.unknownName);
   const files = filesPath === undefined ? undefined : new FileStore(filesPath, store, fullConfig);
-  const relay = new Relay({ store, config: fullConfig, log, directory });
+  const relay = new Relay({ store, config: fullConfig, log, directory, metrics });
   const http = createServer(
     createHttpApi({
       store,
@@ -78,7 +79,7 @@ export function createChatServer({
       if (old && old.files > 0) log('files_expired', { count: old.files });
       hasMore ||= old?.hasMore ?? false;
     } catch (error) {
-      log('cleanup_failed', { error: error instanceof Error ? error.name : '?' });
+      log('cleanup_failed', errorFields(error));
     }
     // In small steps, so that other work can happen in between.
     cleanupTimer = setTimeout(cleanUp, hasMore ? 10 : CLEANUP_INTERVAL_MS);
@@ -96,7 +97,14 @@ export function createChatServer({
   return {
     http,
     metrics: () =>
-      metrics.render({ ...relay.count(), ...store.countAll(), database_bytes: store.usedBytes() }),
+      metrics.render({
+        ...relay.count(),
+        ...store.countAll(),
+        database_bytes: store.usedBytes(),
+        database_limit_bytes: fullConfig.maxDatabaseBytes,
+        files_limit_bytes: fullConfig.maxFilesBytes,
+        ...(filesPath === undefined ? {} : { disk_free_bytes: freeBytes(filesPath) }),
+      }),
     shutdown: async () => {
       log('server_stopping');
       relay.stop();
@@ -107,4 +115,10 @@ export function createChatServer({
     },
     close,
   };
+}
+
+/** What programs without special rights can still write to the disk that has this folder. */
+function freeBytes(folder: string): number {
+  const { bavail, bsize } = statfsSync(folder);
+  return bavail * bsize;
 }

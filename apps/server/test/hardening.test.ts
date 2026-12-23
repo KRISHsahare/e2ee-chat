@@ -11,6 +11,7 @@ import { addressKey } from '../src/address-key.ts';
 import { type Config, DEFAULT_CONFIG, LIMITS } from '../src/config.ts';
 import { openDatabase } from '../src/database.ts';
 import { readEnvironment } from '../src/environment.ts';
+import { errorFields } from '../src/log.ts';
 import { RateLimiter } from '../src/rate-limiter.ts';
 import { type ChatServer, createChatServer } from '../src/server.ts';
 import { Store } from '../src/store.ts';
@@ -122,6 +123,33 @@ it('nobody can find out names by trying many of them, over HTTP or WebSocket', a
   expect([await lookup('guess_4'), await lookup('bob')]).toEqual([429, 429]);
   expect((await alice.send('bob', payload())).error).toBe('rate_limited');
   expect((await bob.request('GET', '/api/users/alice')).status).toBe(200);
+});
+
+it('strangers cannot find out names by asking for many logins', async () => {
+  await start(withLimit('unknownName', 3));
+  await Client.start(address, 'alice');
+  const ask = async (username: string) => {
+    const body = JSON.stringify({ username });
+    const headers = { 'Content-Type': 'application/json' };
+    return (await fetch(`http://${address}/api/login/challenge`, { method: 'POST', headers, body }))
+      .status;
+  };
+  // An app whose account is gone may ask for the same name again.
+  expect(await Promise.all(['one', 'one', 'one', 'two'].map(ask))).toEqual([404, 404, 404, 404]);
+  expect(await ask('alice')).toBe(200);
+  expect(await ask('three')).toBe(404);
+  expect(await Promise.all(['four', 'alice'].map(ask))).toEqual([429, 429]);
+});
+
+it('errors are logged with their kind and place, but never with their message', () => {
+  const fields = errorFields(new TypeError('secret text of a user'));
+  expect(fields).toEqual({
+    error: 'TypeError',
+    at: expect.stringMatching(/^hardening\.test\.ts:\d+$/) as string,
+  });
+  const inside = new Error('first line\n    at secret.js:1:1');
+  expect(errorFields(inside)['at']).toMatch(/^hardening/);
+  expect(errorFields('secret')).toEqual({ error: '?' });
 });
 
 describe('storage', () => {
@@ -341,8 +369,12 @@ it('metrics and logs contain numbers, but no names, keys or tokens', async () =>
   expect(text).toContain('chat_events_total{event="user_registered"} 2\n');
   expect(text).toMatch(/chat_http_responses_total\{status="2xx"\} \d+/);
   expect(text).toMatch(/chat_database_bytes [1-9]/);
+  expect(text).toMatch(/chat_message_seconds_bucket\{le="\+Inf"\} 1\n/);
+  expect(text).toMatch(/chat_http_request_seconds_count [1-9]/);
   for (const line of text.trim().split('\n')) {
-    expect(line).toMatch(/^(# TYPE chat_\w+ (gauge|counter)|chat_\w+(\{\w+="\w+"\})? [\d.e-]+)$/);
+    expect(line).toMatch(
+      /^(# TYPE chat_\w+ (gauge|counter|histogram)|chat_\w+(\{\w+="[\w.+]+"\})? [\d.e-]+)$/,
+    );
   }
   const everything = text + logs.join('\n');
   const { identityKey } = await bob.fetchBundle('secret_alice');

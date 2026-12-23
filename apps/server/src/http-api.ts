@@ -1,10 +1,12 @@
+import { existsSync, readdirSync } from 'node:fs';
+import { extname, join } from 'node:path';
 import express, { type ErrorRequestHandler, type Express, type Request } from 'express';
 import type { z } from 'zod';
 import { addressKey } from './address-key.ts';
 import { type Config, LIMITS } from './config.ts';
 import { isBusy } from './database.ts';
 import type { FileStore, UploadProblem } from './file-store.ts';
-import type { Log } from './log.ts';
+import { type Log, errorFields } from './log.ts';
 import type { Metrics } from './metrics.ts';
 import {
   areValidPublicKeys,
@@ -23,7 +25,7 @@ import {
   type Store,
   type User,
 } from './store.ts';
-import type { UserDirectory } from './user-directory.ts';
+import { UserDirectory } from './user-directory.ts';
 import {
   accountDeletionSchema,
   challengeRequestSchema,
@@ -83,6 +85,8 @@ export function createHttpApi(options: HttpApiOptions): Express {
     upload: new RateLimiter(config.rateLimits.upload),
     download: new RateLimiter(config.rateLimits.download),
   };
+  /** For those who are not logged in, and are only known by their address. */
+  const directoryForStrangers = new UserDirectory(store, config.rateLimits.unknownName);
   const limit = (name: keyof typeof limiters, key: string | number) => {
     if (!limiters[name].allow(String(key))) throw new ApiError(429, 'rate_limited');
   };
@@ -91,8 +95,8 @@ export function createHttpApi(options: HttpApiOptions): Express {
       limit(name, addressKey(req.ip));
       next();
     };
-  const findUser = (askerId: number, username: unknown): User => {
-    const user = directory.find(askerId, parse(usernameSchema, username));
+  const findUser = (askerId: number | string, username: unknown, names = directory): User => {
+    const user = names.find(askerId, parse(usernameSchema, username));
     if (typeof user !== 'string') return user;
     throw new ApiError(user === 'unknown_user' ? 404 : 429, user);
   };
@@ -108,9 +112,12 @@ export function createHttpApi(options: HttpApiOptions): Express {
   };
 
   const headers = new Headers(securityHeaders());
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
+    const start = performance.now();
     res.on('finish', () => {
       metrics.countResponse(res.statusCode);
+      // How long a file takes says more about the network of the user than about this server.
+      if (!req.originalUrl.startsWith('/api/files')) metrics.countTime('http_request', start);
     });
     res.setHeaders(headers);
     next();
@@ -150,8 +157,7 @@ export function createHttpApi(options: HttpApiOptions): Express {
 
   app.post('/api/login/challenge', limitByIp('login'), json, (req, res) => {
     const { username } = parse(challengeRequestSchema, req.body);
-    const user = store.findUser(username);
-    if (!user) throw new ApiError(404, 'unknown_user');
+    const user = findUser(addressKey(req.ip), username, directoryForStrangers);
     const { challenge, expiresAt } = store.createChallenge(user.id, config.challengeLifetimeMs);
     res.json({ challenge: toBase64(challenge), expiresAt });
   });
@@ -385,7 +391,23 @@ export function createHttpApi(options: HttpApiOptions): Express {
     });
   }
 
-  if (webRoot) app.use(express.static(webRoot));
+  if (webRoot) {
+    const compressed = new Set(listCompressed(webRoot));
+    app.use('/assets', (req, res, next) => {
+      const file = `/assets${req.path}`;
+      if (compressed.has(file)) {
+        res.vary('Accept-Encoding');
+        if (req.acceptsEncodings('br')) {
+          res.set('Content-Encoding', 'br').type(extname(file));
+          req.url += '.br';
+        }
+      }
+      next();
+    });
+    // Their names change with their content, so browsers never have to ask again.
+    app.use('/assets', express.static(join(webRoot, 'assets'), { immutable: true, maxAge: '1y' }));
+    app.use(express.static(webRoot));
+  }
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'not_found' });
@@ -398,12 +420,21 @@ export function createHttpApi(options: HttpApiOptions): Express {
     }
     const { status, code } = describeError(error);
     // Only the error's name is logged. Body parser errors carry the request body.
-    if (status >= 500) log('request_failed', { error: error instanceof Error ? error.name : '?' });
+    if (status >= 500) log('request_failed', errorFields(error));
     res.status(status).json({ error: code });
   };
   app.use(handleError);
 
   return app;
+}
+
+/** The files that the build also stored in a compressed form, as "/assets/name.js". */
+function listCompressed(webRoot: string): string[] {
+  const folder = join(webRoot, 'assets');
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder)
+    .filter((name) => name.endsWith('.br'))
+    .map((name) => `/assets/${name.slice(0, -3)}`);
 }
 
 const UPLOAD_STATUS: Record<UploadProblem, number> = {

@@ -1,6 +1,10 @@
 import { once } from 'node:events';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
+import { brotliCompressSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Config, DEFAULT_CONFIG, LIMITS } from '../src/config.ts';
 import { openDatabase } from '../src/database.ts';
@@ -484,6 +488,42 @@ describe('web page', () => {
     expect(policy).toContain("script-src 'self';");
     expect(policy).toContain("trusted-types 'none'");
     expect(policy).not.toMatch(/unsafe|nonce|\*|https?:/);
+  });
+
+  it('sends scripts compressed to those who can read that, and lets them keep it', async () => {
+    const webRoot = mkdtempSync(join(tmpdir(), 'e2ee-chat-page-'));
+    const script = 'console.log("the page");'.repeat(50);
+    mkdirSync(join(webRoot, 'assets'));
+    writeFileSync(join(webRoot, 'index.html'), '<!doctype html>');
+    writeFileSync(join(webRoot, 'assets', 'a.js'), script);
+    writeFileSync(join(webRoot, 'assets', 'a.js.br'), brotliCompressSync(script));
+    writeFileSync(join(webRoot, 'assets', 'b.js'), script);
+    const page = createChatServer({ db, webRoot, log: () => undefined });
+    try {
+      page.http.listen(0, '127.0.0.1');
+      await once(page.http, 'listening');
+      const url = `http://127.0.0.1:${String((page.http.address() as AddressInfo).port)}`;
+      for (const [name, accepts, encoding] of [
+        ['a.js', 'gzip, br', 'br'],
+        ['a.js', 'gzip', null],
+        ['b.js', 'br', null],
+      ] as const) {
+        const answer = await fetch(`${url}/assets/${name}`, {
+          headers: { 'Accept-Encoding': accepts },
+        });
+        expect(answer.headers.get('content-encoding')).toBe(encoding);
+        expect(answer.headers.get('content-type')).toMatch(/^text\/javascript/);
+        expect(answer.headers.get('cache-control')).toContain('immutable');
+        expect(await answer.text()).toBe(script);
+      }
+      // The page itself has to be asked for each time, or nobody would get a new version.
+      const { headers } = await fetch(url);
+      expect(headers.get('cache-control')).toBe('public, max-age=0');
+      expect((await fetch(`${url}/assets/..%2f..%2fchat.db`)).status).not.toBe(200);
+    } finally {
+      page.close();
+      rmSync(webRoot, { recursive: true });
+    }
   });
 
   it('tells browsers to use only HTTPS from then on', async () => {

@@ -42,10 +42,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker compose up --build --wait
       - run: curl --fail http://localhost:3001/lab.html
-      # Checks that both files fit together. A real certificate needs a real domain.
+      # Goes back to a backup, as described in docs/DEPLOYMENT.md.
+      - run: |
+          chat="docker compose run --rm --no-deps chat node apps/server/dist/backup-command.js"
+          docker compose exec chat node apps/server/dist/backup-command.js create /data/backup
+          docker compose stop chat
+          $chat restore /data/backup
+          docker compose up --wait
+          curl --fail http://localhost:3001/health
+      # Checks that the files fit together. A real certificate needs a real domain.
       - run: docker compose -f compose.yaml -f compose.https.yaml config --quiet
         env:
           DOMAIN: chat.example
+      # The numbers have to arrive, and Prometheus has to accept the alerts.
+      - run: |
+          files="-f compose.yaml -f compose.monitoring.yaml"
+          docker compose $files up --wait
+          for try in $(seq 30); do
+            curl --silent 'http://localhost:9090/api/v1/query?query=chat_users' | grep '"value"' && break
+            sleep 2
+          done
+          curl --fail --silent 'http://localhost:9090/api/v1/query?query=chat_users' | grep '"value"'
+          curl --fail --silent http://localhost:9090/api/v1/rules | grep DiskAlmostFull
       - run: docker tag "$(docker compose images --quiet chat)" e2ee-chat:scan
       # Known security problems in the image, for which there is a fix.
       - uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3

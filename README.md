@@ -113,37 +113,20 @@ replaces ben's keys for good, so that account cannot log in again. Use accounts 
 ```mermaid
 flowchart LR
   subgraph A["Alice's browser"]
-    AU["React UI"] --> AC["Chat client"]
-    AC --> AK["packages/crypto"]
-    AC --> AD[("IndexedDB<br/>private keys, history")]
+    AC["Page and chat client"] --> AD[("Private keys, history")]
   end
   subgraph S["Server"]
-    H["Express<br/>accounts, public keys"] --> DB[("SQLite<br/>public keys,<br/>waiting ciphertext")]
-    W["WebSocket relay"] --> DB
+    H["Express API<br/>WebSocket relay"] --> DB[("Public keys,<br/>waiting ciphertext")]
   end
   subgraph B["Bob's browser"]
-    BC["Chat client"] --> BK["packages/crypto"]
-    BC --> BD[("IndexedDB<br/>private keys, history")]
-    BU["React UI"] --> BC
+    BC["Page and chat client"] --> BD[("Private keys, history")]
   end
-  AC -- "public keys" --> H
-  AC <-- "ciphertext" --> W
-  W <-- "ciphertext" --> BC
-  BC -- "public keys" --> H
+  AC <-- "public keys, ciphertext" --> H
+  H <-- "public keys, ciphertext" --> BC
 ```
 
-Plaintext and private keys stay inside the browsers. ESLint enforces the boundaries: the server cannot
-import the crypto package, the crypto package cannot use the network, storage or the page, and the Security Lab
-cannot reach real accounts.
-
-- `packages/crypto`: the crypto library, without UI or network code
-- `apps/server`: Express, ws and SQLite
-- `apps/web`: React and Vite
-  - `src/client`: the chat client, without UI
-  - `src/ui`: the screens
-  - `src/styles`: the design system, with every colour, size and duration in `tokens.css`
-  - `src/lab`: the Security Lab
-  - `e2e`: browser tests and the screenshot script
+Plaintext and private keys stay inside the browsers. ESLint enforces the boundaries between the crypto library, the server, the
+page and the Security Lab. [ARCHITECTURE.md](docs/ARCHITECTURE.md) shows the parts and the reasons for the main decisions.
 
 ## How a message travels
 
@@ -235,44 +218,46 @@ and databases in the whole git history.
 | `npm run check:secrets`                  | Searches files and git history for secrets and databases        |
 | `npm run screenshots`                    | Builds, then takes the screenshots for this page                |
 | `npm run load-test -w @e2ee-chat/server` | Measures how many messages the server can pass on               |
+| `npm run measure -w @e2ee-chat/server`   | Measures delays, 1,000 connections, files, a restart and memory |
+| `npm run backup -w @e2ee-chat/server`    | Creates, checks or restores a backup                            |
 | `npm run demo`                           | Shows Alice sending Bob an encrypted message, in the terminal   |
 | `npm run demo:server`                    | Runs two clients through a real server and prints its database  |
 | `npm run demo:swap-keys`                 | Lets the server swap a user's keys, to show the warning         |
 
-### Settings of the server
+## On a real server
 
-All are optional environment variables:
-
-| Name              | Default                                                   | Meaning                                                        |
-| ----------------- | --------------------------------------------------------- | -------------------------------------------------------------- |
-| `SERVER_PORT`     | `3001`                                                    |                                                                |
-| `HOST`            | `127.0.0.1`                                               | The address it listens on                                      |
-| `ALLOWED_ORIGINS` | `http://localhost:5173`, `http://localhost:<SERVER_PORT>` | Separated by commas, all HTTP or all HTTPS                     |
-| `TRUSTED_PROXIES` | None                                                      | Addresses of your own proxies, so that limits work behind them |
-| `MESSAGE_DAYS`    | `30`                                                      | When waiting messages and files are deleted, from 1 to 30      |
-| `DATABASE_PATH`   | `apps/server/data/chat.db`                                |                                                                |
-| `MAX_DATABASE_MB` | `1024`                                                    | Above it, new messages and accounts are refused                |
-| `FILES_PATH`      | `files`, beside the database                              | The folder for encrypted files                                 |
-| `MAX_FILES_MB`    | `4096`                                                    | Above it, uploads are refused                                  |
-| `METRICS_PORT`    | Off                                                       | Numbers for Prometheus, only for the same computer             |
-
-`npm run dev` takes its allowed origins from `apps/server/dev.env`. The server API is described in [API.md](docs/API.md).
-
-### On a real server
-
-Browsers allow encryption only on `localhost` or with HTTPS. `compose.https.yaml` adds a proxy that gets a certificate by itself:
+Browsers allow encryption only on `localhost` or with HTTPS. The compose files add a proxy that gets a certificate by itself:
 
 ```sh
-DOMAIN=chat.example docker compose -f compose.yaml -f compose.https.yaml up --build
+cp .env.example .env   # then set DOMAIN in it
+docker compose up --build -d
 ```
 
-**This has not been tried on a real domain yet.** Only the files were checked. The app is still an unaudited project for learning.
+[DEPLOYMENT.md](docs/DEPLOYMENT.md) explains settings, backups, updates and monitoring. **None of this has been tried on a real
+domain yet.** The app is still an unaudited project for learning.
 
-### How much it can carry
+## How much it can carry
 
-Measured with `npm run load-test -w @e2ee-chat/server -- 100 15` on an Intel i5-13420H with Windows and Node.js 24, with the clients on the same computer: 200 connections
-passed on 249 messages a second. Half arrived within 431 ms and 99 % within 543 ms. The server used 100 MB of memory, and nothing was left
-waiting. The disk is the limit, because each message is written safely before it is confirmed. A real network will give other numbers.
+On an Intel i5-13420H with Windows, with the clients on the same computer, 200 connections passed on 330 to 650 messages a second, depending on
+what else the computer did. On a quiet server, half of the messages arrived within 2.3 ms, also with 1,000 connections open. The disk is the limit, because
+each message is written safely before it is confirmed. A real network will give other numbers. The
+[final audit](docs/AEGIS_FINAL_AUDIT.md#4-performance-results) has all results.
+
+## Documents
+
+| Document                                          | About                                                     |
+| ------------------------------------------------- | --------------------------------------------------------- |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md)           | The parts, what each may do, and why it is built this way |
+| [PROTOCOL.md](docs/PROTOCOL.md)                   | Keys, handshake, ratchet, groups and files                |
+| [MESSAGE_FORMAT.md](docs/MESSAGE_FORMAT.md)       | Every byte of a message                                   |
+| [API.md](docs/API.md)                             | The server's endpoints and limits                         |
+| [THREAT_MODEL.md](docs/THREAT_MODEL.md)           | What is protected, what is not, and known weaknesses      |
+| [SECURITY.md](SECURITY.md)                        | How to report a problem                                   |
+| [DEPLOYMENT.md](docs/DEPLOYMENT.md)               | Running, backing up, updating and watching a server       |
+| [TESTING.md](docs/TESTING.md)                     | What is tested, and how                                   |
+| [CONTRIBUTING.md](CONTRIBUTING.md)                | How to help                                               |
+| [CHANGELOG.md](CHANGELOG.md)                      | What changed                                              |
+| [AEGIS_FINAL_AUDIT.md](docs/AEGIS_FINAL_AUDIT.md) | The state of the project, with open risks                 |
 
 ## Credits
 

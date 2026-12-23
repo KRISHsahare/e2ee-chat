@@ -1,6 +1,9 @@
 # HTTPS for a real server. Use it together with the first file:
 #
-#   DOMAIN=chat.example docker compose -f compose.yaml -f compose.https.yaml up --build
+#   cp .env.example .env      (then set DOMAIN in it)
+#   docker compose up --build -d
+#
+# docs/DEPLOYMENT.md explains all steps, backups and updates.
 #
 # The domain has to point to this computer, and ports 80 and 443 have to be reachable from the
 # internet. Caddy then gets a certificate by itself. Do not try this with DOMAIN=localhost in a

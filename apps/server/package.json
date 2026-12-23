@@ -10,7 +10,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json",
+    "backup": "node dist/backup-command.js",
     "load-test": "node --conditions=development demo/load-test.ts",
+    "measure": "node --conditions=development demo/measure.ts",
     "demo": "node --conditions=development demo/two-clients.ts",
     "demo:swap-keys": "node --conditions=development demo/swap-keys.ts"
   },

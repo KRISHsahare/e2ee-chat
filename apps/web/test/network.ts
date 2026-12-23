@@ -60,6 +60,19 @@ export function startNetwork(): void {
   });
 }
 
+/** Stops the server and starts it again at the same address with other data, as after a restore. */
+export async function replaceServer(database: DatabaseSync, files: string): Promise<void> {
+  const { port } = new URL(serverUrl);
+  server.close();
+  db.close();
+  rmSync(filesPath, { recursive: true, force: true, maxRetries: 5 });
+  db = database;
+  filesPath = files;
+  server = createChatServer({ db, filesPath, log: () => undefined });
+  server.http.listen(Number(port), '127.0.0.1');
+  await once(server.http, 'listening');
+}
+
 export async function open(name: string): Promise<TestUser> {
   let cookie = '';
   const user: Omit<TestUser, 'client'> = { name, errors: [], notices: [], sockets: [], sent: [] };

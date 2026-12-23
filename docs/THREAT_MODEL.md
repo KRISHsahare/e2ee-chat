@@ -187,7 +187,9 @@ the contents of messages.
   of new conversations, as described under "Stolen keys". Unused prekeys stay on the owner's device, so such an attack
   also uses up its storage.
 - **A contact can push out their own sessions.** Only 5 are kept for each contact, so whoever starts many makes their own older messages unreadable.
-- **Usernames can be guessed.** Sign-up, login and search all tell whether an exact name exists.
+- **Usernames can be guessed.** Sign-up, login and search all tell whether an exact name exists. After 60 wrong names in an hour, an address or user gets no more
+  answers. Someone with many addresses can go on. In a network where many people share one address, someone can use this up on purpose, and nobody there can log in
+  for up to an hour.
 - **Message times come from the sender's clock.** Only times in the future are corrected.
 - **Prekey dates come from the owner's clock.** If the clocks of two users differ by weeks, a good prekey can be refused, and messages wait.
 
@@ -244,6 +246,11 @@ the contents of messages.
   something is deleted.
 - **After 30 days a message is lost** if nobody collected it. The sender's app says so.
 - **Whoever can reach the metrics** learns how busy the server is, but no names. They are off at first, and only for the same computer.
+- **A backup of the server holds all the metadata, and is not encrypted.** It has no message text, private key or login. Whoever copies it learns who has messages waiting from
+  whom at that time. It also keeps messages and accounts that were deleted later, as long as it exists.
+- **Going back to a backup undoes deletions.** Deleted accounts and lifted blocks return. Accounts made after the backup are gone, and someone else can take their names.
+  Contacts are then warned about the changed keys.
+- **Whoever runs the server can start other programs beside it,** such as Prometheus. Each one is more code to trust and to update.
 - **The database file has the system's default permissions,** so other accounts on the same machine may
   be able to read the metadata in it.
 

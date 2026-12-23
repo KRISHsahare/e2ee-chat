@@ -3,7 +3,8 @@ import type { Duplex } from 'node:stream';
 import { type RawData, WebSocket, WebSocketServer } from 'ws';
 import { type Config, LIMITS } from './config.ts';
 import { isBusy } from './database.ts';
-import type { Log } from './log.ts';
+import { type Log, errorFields } from './log.ts';
+import type { Metrics } from './metrics.ts';
 import { RateLimiter } from './rate-limiter.ts';
 import { readSession } from './session-cookie.ts';
 import type { Session, SessionSummary, Store } from './store.ts';
@@ -30,6 +31,7 @@ export interface RelayOptions {
   config: Config;
   log: Log;
   directory: UserDirectory;
+  metrics: Metrics;
 }
 
 /**
@@ -41,6 +43,7 @@ export class Relay {
   readonly #config: Config;
   readonly #log: Log;
   readonly #directory: UserDirectory;
+  readonly #metrics: Metrics;
   readonly #wss = new WebSocketServer({ noServer: true, maxPayload: LIMITS.frameBytes });
   readonly #connections = new Map<number, Set<Connection>>();
   readonly #connectLimiter: RateLimiter;
@@ -48,11 +51,12 @@ export class Relay {
   readonly #heartbeat: NodeJS.Timeout;
   #isStopping = false;
 
-  constructor({ store, config, log, directory }: RelayOptions) {
+  constructor({ store, config, log, directory, metrics }: RelayOptions) {
     this.#store = store;
     this.#config = config;
     this.#log = log;
     this.#directory = directory;
+    this.#metrics = metrics;
     this.#connectLimiter = new RateLimiter(config.rateLimits.connect);
     this.#messageLimiter = new RateLimiter(config.rateLimits.socketMessage);
     this.#heartbeat = setInterval(() => {
@@ -72,7 +76,7 @@ export class Relay {
     try {
       session = this.#admit(request, socket);
     } catch (error) {
-      this.#log('connection_failed', { error: error instanceof Error ? error.name : '?' });
+      this.#log('connection_failed', errorFields(error));
       refuse(socket, 503);
     }
     if (!session) return;
@@ -178,7 +182,7 @@ export class Relay {
       connection.isAlive = true;
     });
     socket.on('error', (error) => {
-      this.#log('connection_error', { error: error.name });
+      this.#log('connection_error', errorFields(error));
     });
     socket.on('close', () => {
       clearTimeout(expiry);
@@ -203,7 +207,7 @@ export class Relay {
     try {
       work();
     } catch (error) {
-      this.#log('message_failed', { error: error instanceof Error ? error.name : '?' });
+      this.#log('message_failed', errorFields(error));
       // After connecting again, the app sends again what was not confirmed, and so does the server.
       if (isBusy(error)) socket.close(CLOSE_TRY_AGAIN, 'Busy');
       else reply(socket, { type: 'error', error: 'internal_error' });
@@ -253,6 +257,7 @@ export class Relay {
     }
 
     const { ref } = message;
+    const start = performance.now();
     const recipient = this.#directory.find(session.userId, message.to);
     if (typeof recipient === 'string') {
       reply(socket, { type: 'error', ref, error: recipient });
@@ -271,6 +276,7 @@ export class Relay {
     }
     this.#log('message_queued', { bytes: message.payload.length });
     reply(socket, { type: 'queued', ref, ...queued });
+    this.#metrics.countTime('message', start);
     for (const target of this.#connections.get(recipient.id) ?? []) this.#deliver(target);
   }
 
@@ -309,7 +315,7 @@ export class Relay {
       this.#store.touchSession(session);
     } catch (error) {
       // Happens while the server shuts down. The login then ends a little earlier.
-      this.#log('session_touch_failed', { error: error instanceof Error ? error.name : '?' });
+      this.#log('session_touch_failed', errorFields(error));
     }
   }
 

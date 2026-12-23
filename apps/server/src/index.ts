@@ -1,29 +1,31 @@
 import { createServer } from 'node:http';
-import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase } from './database.ts';
 import { readEnvironment } from './environment.ts';
+import { consoleLog, errorFields } from './log.ts';
 import { createChatServer } from './server.ts';
 
+let isRunning = false;
 const fail = (error: unknown) => {
-  console.error('Server failed:', error instanceof Error ? error.message : error);
+  // Before the start, the message says which setting is wrong. Later it could hold data of a user.
+  const message = !isRunning && error instanceof Error ? { message: error.message } : {};
+  consoleLog('server_failed', { ...errorFields(error), ...message });
   process.exit(1);
 };
 process.on('uncaughtException', fail);
 
-const { port, host, metricsPort, config, ...paths } = readEnvironment(process.env);
-const databasePath =
-  paths.databasePath ?? fileURLToPath(new URL('../data/chat.db', import.meta.url));
+const { port, host, metricsPort, config, databasePath, filesPath } = readEnvironment(process.env);
 const db = openDatabase(databasePath);
 const server = createChatServer({
   db,
   config,
-  filesPath: paths.filesPath ?? join(dirname(databasePath), 'files'),
+  filesPath,
   webRoot: fileURLToPath(new URL('../../web/dist', import.meta.url)),
 });
 server.http.listen(port, host, () => {
   // Not the host: sign-up works only at an allowed origin, and 0.0.0.0 is not an address to open.
-  console.log(`Server listening on http://localhost:${String(port)}`);
+  isRunning = true;
+  consoleLog('server_started', { address: `http://localhost:${String(port)}` });
 });
 
 // Not part of the public server, and only for programs on this computer or in this container.

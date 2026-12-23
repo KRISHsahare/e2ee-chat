@@ -48,7 +48,7 @@ Alice wants to write to Bob, who may be offline.
    | DH4    | Ephemeral key       | One-time prekey, if any |
 
 4. The session secret is `DH1 || DH2 || DH3 || DH4`, used only as HKDF-SHA-256 input. The first root key
-   of the Double Ratchet is derived from it.
+   of the Double Ratchet is derived from it, without a salt and with the info `e2ee-chat/v3/ratchet/initial-root-key`.
 5. Alice saves the session, then sends the message with the handshake in its header: her identity key,
    signing key and signature, the ephemeral key, and the IDs of the prekeys she used.
 

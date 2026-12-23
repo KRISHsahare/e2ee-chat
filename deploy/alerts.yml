@@ -1,0 +1,31 @@
+# What the operator should know about. The names of the metrics are explained in docs/DEPLOYMENT.md.
+groups:
+  - name: aegis
+    rules:
+      - alert: ServerDown
+        expr: up{job="aegis"} == 0
+        for: 1m
+        annotations: { summary: The server does not answer }
+      - alert: RequestsFail
+        expr: increase(chat_events_total{event=~"request_failed|message_failed|cleanup_failed|health_check_failed"}[10m]) > 5
+        annotations: { summary: 'The server had several errors. Look for "at" in its log' }
+      - alert: MessagesSlow
+        # The disk is usually the reason.
+        expr: histogram_quantile(0.95, rate(chat_message_seconds_bucket[5m])) > 0.1
+        for: 10m
+        annotations: { summary: Storing a message takes longer than 100 ms }
+      - alert: DatabaseAlmostFull
+        expr: chat_database_bytes / chat_database_limit_bytes > 0.8
+        for: 10m
+        annotations: { summary: Above the limit nobody can send messages }
+      - alert: FilesAlmostFull
+        expr: chat_files_bytes / chat_files_limit_bytes > 0.8
+        for: 10m
+        annotations: { summary: Above the limit nobody can upload files }
+      - alert: DiskAlmostFull
+        expr: chat_disk_free_bytes < 1e9
+        for: 5m
+        annotations: { summary: Less than 1 GB is free on the disk }
+      - alert: ManyLoginsFail
+        expr: increase(chat_events_total{event="login_failed"}[10m]) > 50
+        annotations: { summary: Many logins with a wrong signature }

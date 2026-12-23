@@ -127,11 +127,6 @@ export class SampleChat {
     };
   }
 
-  /** Whether the first reply is still to come, so that every message carries the handshake. */
-  get sendsHandshake(): boolean {
-    return this.#handshake !== null;
-  }
-
   /** Encrypts a message. Runs one at a time, so that no key is ever used twice. */
   send(from: string, text: string): Promise<SentMessage> {
     const result = this.#lastSend.then(() => this.#seal(from, text));

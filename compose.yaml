@@ -7,11 +7,21 @@ services:
     ports:
       # Only reachable from this computer. Browsers allow encryption only on localhost or HTTPS.
       - '127.0.0.1:3001:3001'
+    environment:
+      MESSAGE_DAYS: ${MESSAGE_DAYS:-30}
+      MAX_DATABASE_MB: ${MAX_DATABASE_MB:-1024}
+      MAX_FILES_MB: ${MAX_FILES_MB:-4096}
     volumes:
       - chat-data:/data
     read_only: true
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
+    # A mistake in here should not take the whole computer down.
+    mem_limit: 1g
+    pids_limit: 100
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: '5' }
 
 volumes:
   chat-data:

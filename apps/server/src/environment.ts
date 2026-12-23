@@ -1,3 +1,5 @@
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { type Config, DEFAULT_CONFIG, LIMITS } from './config.ts';
 
 type Environment = Partial<Record<string, string>>;
@@ -24,11 +26,13 @@ export function readEnvironment(env: Environment) {
     maxDatabaseBytes: numberFrom(env, 'MAX_DATABASE_MB', 1024, 1, 1024 * 1024) * MEGABYTE,
     maxFilesBytes: numberFrom(env, 'MAX_FILES_MB', 4096, 1, 1024 * 1024) * MEGABYTE,
   };
+  const databasePath =
+    env['DATABASE_PATH'] ?? fileURLToPath(new URL('../data/chat.db', import.meta.url));
   return {
     port,
     host: env['HOST'] ?? '127.0.0.1',
-    databasePath: env['DATABASE_PATH'],
-    filesPath: env['FILES_PATH'],
+    databasePath,
+    filesPath: env['FILES_PATH'] ?? join(dirname(databasePath), 'files'),
     metricsPort: env['METRICS_PORT'] ? numberFrom(env, 'METRICS_PORT', 0, 1, 65_535) : undefined,
     config,
   };

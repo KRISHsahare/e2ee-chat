@@ -68,7 +68,8 @@ There are no passwords. A client proves it holds the identity signing key.
 ### `POST /api/login/challenge`
 
 Send `{ "username" }`. Returns `200 { "challenge", "expiresAt" }`. The challenge is 32 random bytes,
-works once, and expires after 60 seconds. Error: `404 unknown_user`.
+works once, and expires after 60 seconds. Errors: `404 unknown_user`, and `429 rate_limited` after 60 different names in an hour that
+do not exist. After that, asking for an existing name fails as well.
 
 ### `POST /api/login`
 
@@ -303,6 +304,7 @@ stopped, and `1013` when the database was busy. After the last two, the app shou
 | Login requests per IP address          | 30 per minute             |
 | WebSocket connections per user         | 30 per minute             |
 | Names that do not exist, per user      | 60 per hour               |
+| The same at the login, per IP address  | 60 per hour               |
 | User and identity lookups per user     | 60 per minute             |
 | Bundles per user                       | 30 per minute             |
 | One-time prekeys of one user, per user | 10 per hour               |
@@ -324,8 +326,16 @@ share one address and its limits. With a wrong value, anyone can invent addresse
 
 `GET /health` returns `200 { "status": "ok" }`, or `503` if the database does not work.
 
+## Page and scripts
+
+Files under `/assets` have their content's hash in the name, so browsers keep them for a year. They are sent with Brotli if the browser accepts it. The
+precompressed files come from the build, so nothing secret is ever compressed together with text of others.
+
+## Metrics
+
 With `METRICS_PORT`, a second server answers `GET /metrics` in the text format of Prometheus, only for programs on the same computer or in the
-same container. It has numbers of users online, connections, files, events and answers, but no name, address, key or token.
+same container. It has numbers of users online, connections, files, events, answers, times and free space, but no name, address, key or token.
+[DEPLOYMENT.md](DEPLOYMENT.md#monitoring) lists them.
 
 ## What the server cannot check
 

@@ -53,6 +53,29 @@ function writeOld(steps: number, version: number, more = ''): void {
   old.close();
 }
 
+it('gives the same tables from every earlier version, and keeps the user', () => {
+  const tables = (db: DatabaseSync) =>
+    db.prepare('SELECT type, name, sql FROM sqlite_schema ORDER BY name').all();
+  const fresh = openDatabase(':memory:');
+  for (let version = 1; version < MIGRATIONS.length; version += 1) {
+    const old = new DatabaseSync(path);
+    for (const step of MIGRATIONS.slice(0, version)) old.exec(step);
+    const columns = `(id, username, identity_key, identity_key_signature, signing_key,
+      signed_prekey_id, signed_prekey, signed_prekey_signature, created_at)`;
+    old.exec(`INSERT INTO users ${columns} VALUES (1, 'alice', x'', x'', x'', 1, x'', x'', 0);
+      PRAGMA user_version = ${String(version)}`);
+    old.close();
+
+    const db = openDatabase(path);
+    expect(tables(db), `from version ${String(version)}`).toEqual(tables(fresh));
+    expect(db.prepare('SELECT username FROM users').all()).toEqual([{ username: 'alice' }]);
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    db.close();
+    rmSync(path);
+  }
+  fresh.close();
+});
+
 it('refuses a database from a newer server, and leaves it alone', () => {
   const newer = openDatabase(path);
   newer.exec('PRAGMA user_version = 99');
