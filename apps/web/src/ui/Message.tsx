@@ -1,37 +1,60 @@
 import { memo } from 'react';
 import {
-  type ChatMessage,
   type MessageStatus,
   type Problem,
+  type Quote,
+  type ShownMessage,
   isIncoming,
 } from '../client/key-store.ts';
 import { Icon, type IconName } from './Icon.tsx';
-import { formatTime } from './format.ts';
+import { formatMoment, formatTime } from './format.ts';
+import { countOf, excerpt } from './texts.ts';
 
 const STATUS: Partial<Record<MessageStatus, { text: string; icon: IconName }>> = {
   sending: { text: 'Sending', icon: 'clock' },
   sent: { text: 'Sent', icon: 'check' },
   delivered: { text: 'Delivered', icon: 'checks' },
+  read: { text: 'Read', icon: 'eye' },
   failed: { text: 'Not sent', icon: 'alert' },
   unreadable: { text: 'Could not decrypt', icon: 'alert' },
 };
 const BLOCKED = { text: 'Blocked, the keys changed', icon: 'shieldAlert' } as const;
 
 interface MessageProps {
-  message: ChatMessage;
+  message: ShownMessage;
   startsGroup: boolean;
+  /** Our own username. */
+  us?: string;
   /** Left out while sending is blocked. */
   onSendAgain?: ((seq: number) => void) | undefined;
+  /** Left out where nothing can be sent. */
+  onReply?: ((seq: number) => void) | undefined;
+  onReact?: ((seq: number, emoji: string | null) => void) | undefined;
+  onMore?: ((seq: number) => void) | undefined;
+  /** Scrolls to another message. */
+  onShow?: ((seq: number) => void) | undefined;
 }
 
 /** One message. The text is always plain text: React escapes it, and links and formatting are
  * deliberately not supported. */
 export const Message = memo(
-  function Message({ message, startsGroup, onSendAgain }: MessageProps) {
-    const { seq, peer, status, text, sentAt, problem } = message;
+  function Message({
+    message,
+    startsGroup,
+    us = '',
+    onSendAgain,
+    onReply,
+    onReact,
+    onMore,
+    onShow,
+  }: MessageProps) {
+    const { seq, peer, status, text, sentAt, problem, from, quote, deliveries } = message;
     const isTheirs = isIncoming(message);
+    const author = isTheirs ? (from ?? peer) : 'You';
     const isBlocked = status === 'unreadable' && problem === 'identity_changed';
     const shown = isBlocked ? BLOCKED : STATUS[status];
+    const isPlain = !message.isDeleted && status !== 'unreadable' && status !== 'unsupported';
+    const failures = Object.values(deliveries ?? {}).filter((step) => step === 'failed').length;
     const classes = [
       'message',
       `is-${status}`,
@@ -40,33 +63,92 @@ export const Message = memo(
     ];
 
     return (
-      <article className={classes.join(' ')}>
-        <h4 className="visually-hidden">{isTheirs ? peer : 'You'}</h4>
-        <div className="message-body" dir="auto">
-          {status === 'unreadable' ? (
-            <p>{problem && explain(problem, peer)}</p>
-          ) : status === 'unsupported' ? (
-            <p>
-              <em>This message needs a newer version of the app, so it cannot be shown.</em>
-            </p>
-          ) : (
-            <p className="message-text" data-time={formatTime(sentAt)} data-status={shown?.text}>
-              {text}
-            </p>
-          )}
-          <p className="message-meta">
-            <time dateTime={new Date(sentAt).toISOString()}>{formatTime(sentAt)}</time>
-            {shown && (
-              <span className="message-status" title={shown.text}>
-                <Icon name={shown.icon} />
-                <span className="message-status-text">{shown.text}</span>
-              </span>
+      <article id={`message-${String(seq)}`} className={classes.join(' ')} tabIndex={-1}>
+        <h4 className={from && isTheirs && startsGroup ? 'message-author' : 'visually-hidden'}>
+          {author}
+        </h4>
+        <div className="message-row">
+          <div className="message-body" dir="auto">
+            {message.isForwarded && (
+              <p className="message-note">
+                <Icon name="forward" />
+                Forwarded
+              </p>
             )}
-          </p>
+            {message.replyTo !== undefined && quote !== undefined && (
+              <Quoted quote={quote} us={us} onShow={onShow} />
+            )}
+            {status === 'unreadable' ? (
+              <p>{problem && explain(problem, peer)}</p>
+            ) : status === 'unsupported' ? (
+              <p>
+                <em>This message needs a newer version of the app, so it cannot be shown.</em>
+              </p>
+            ) : message.isDeleted ? (
+              <p>
+                <em>This message was deleted.</em>
+              </p>
+            ) : (
+              <p
+                className="message-text"
+                data-time={`${message.isLate ? 'Arrived late ' : ''}${message.version === undefined ? '' : 'Edited '}${formatTime(sentAt)}`}
+                data-status={shown?.text}
+              >
+                {text}
+              </p>
+            )}
+            <p className="message-meta">
+              {message.isLate && (
+                <span title="Later messages were here first. The server may have held this one back.">
+                  Arrived late
+                </span>
+              )}
+              {isPlain && message.version !== undefined && <span>Edited</span>}
+              <time dateTime={new Date(sentAt).toISOString()} title={formatMoment(sentAt)}>
+                {formatTime(sentAt)}
+              </time>
+              {shown && (
+                <span className="message-status" title={shown.text}>
+                  <Icon name={shown.icon} />
+                  <span className="message-status-text">{shown.text}</span>
+                </span>
+              )}
+            </p>
+          </div>
+          {onMore && (
+            <div className="message-tools">
+              {onReply && isPlain && status !== 'failed' && message.id !== null && (
+                <button
+                  type="button"
+                  className="icon-button reply-button"
+                  onClick={() => {
+                    onReply(seq);
+                  }}
+                >
+                  <Icon name="reply" />
+                  <span className="visually-hidden">Reply</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => {
+                  onMore(seq);
+                }}
+              >
+                <Icon name="more" />
+                <span className="visually-hidden">More about this message</span>
+              </button>
+            </div>
+          )}
         </div>
+        <Reactions message={message} us={us} onReact={onReact} />
+        {failures > 0 && status !== 'failed' && (
+          <p className="message-problem">Not sent to {countOf(failures, 'member')}</p>
+        )}
         {status === 'failed' && problem && (
           <p className="message-problem">
-            {explain(problem, peer)}{' '}
+            {deliveries ? 'This could not be sent to anyone in the group.' : explain(problem, peer)}{' '}
             {onSendAgain && (
               <button
                 type="button"
@@ -87,9 +169,81 @@ export const Message = memo(
   (before, after) =>
     before.startsGroup === after.startsGroup &&
     before.onSendAgain === after.onSendAgain &&
+    before.onReply === after.onReply &&
+    before.onReact === after.onReact &&
+    before.onMore === after.onMore &&
     before.message.seq === after.message.seq &&
-    before.message.status === after.message.status,
+    before.message.status === after.message.status &&
+    before.message.revision === after.message.revision &&
+    before.message.quote?.text === after.message.quote?.text &&
+    before.message.quote?.isDeleted === after.message.quote?.isDeleted &&
+    (before.message.quote === null) === (after.message.quote === null),
 );
+
+function Quoted({
+  quote,
+  us,
+  onShow,
+}: {
+  quote: Quote | null;
+  us: string;
+  onShow: MessageProps['onShow'];
+}) {
+  // The other user could claim anything about it, so nothing they say about it is shown.
+  if (!quote) return <p className="quote">A message that is not in this browser</p>;
+  return (
+    <button
+      type="button"
+      className="quote"
+      onClick={() => {
+        onShow?.(quote.seq);
+      }}
+    >
+      <span className="visually-hidden">Reply to </span>
+      <strong>{quote.author === us ? 'You' : quote.author}</strong>
+      <span className="quote-text">{excerpt(quote)}</span>
+    </button>
+  );
+}
+
+function Reactions({
+  message: { seq, reactions = {} },
+  us,
+  onReact,
+}: {
+  message: ShownMessage;
+  us: string;
+  onReact: MessageProps['onReact'];
+}) {
+  const users = Map.groupBy(Object.keys(reactions), (user) => reactions[user]?.emoji ?? null);
+  users.delete(null);
+  if (users.size === 0) return null;
+  return (
+    <ul className="reactions" aria-label="Reactions">
+      {Array.from(users, ([emoji, names]) => {
+        const isOurs = names.includes(us);
+        const label = names.map((name) => (name === us ? 'you' : name)).join(', ');
+        return (
+          <li key={emoji}>
+            <button
+              type="button"
+              aria-pressed={isOurs}
+              title={label}
+              disabled={!onReact}
+              onClick={() => {
+                onReact?.(seq, isOurs ? null : emoji);
+              }}
+            >
+              {emoji}
+              <span className="visually-hidden"> from {label}</span>
+              {names.length > 1 && <span aria-hidden> {names.length}</span>}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 function explain(problem: Problem, peer: string): string {
   switch (problem) {
@@ -99,6 +253,8 @@ function explain(problem: Problem, peer: string): string {
       return `The server sent keys for ${peer} that are not genuine, so nothing was sent.`;
     case 'unknown_user':
       return `${peer} does not have an account.`;
+    case 'blocked':
+      return `You cannot exchange messages with ${peer}.`;
     case 'unreadable':
       return `A message arrived from ${peer}, but it could not be decrypted. Ask them to send it again.`;
   }

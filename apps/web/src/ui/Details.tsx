@@ -1,14 +1,20 @@
 import { useRef } from 'react';
 import type { ChatClient, ContactInfo } from '../client/chat-client.ts';
+import type { Person, Relation } from '../client/key-store.ts';
 import { useAttempt } from './attempt.ts';
 import { Avatar } from './Avatar.tsx';
+import { BlockDialog } from './ChatBar.tsx';
+import { ChatOptions } from './ChatOptions.tsx';
 import { Icon, type IconName } from './Icon.tsx';
+import { formatMoment } from './format.ts';
 import { peerLink, useFocusIfLost } from './hooks.ts';
+import { countOf } from './texts.ts';
 
 interface DetailsProps {
   client: ChatClient;
   peer: string;
   contact: ContactInfo | undefined;
+  person: Person | undefined;
   /** Whether this was opened. */
   isShown: boolean;
   onCompare: () => void;
@@ -16,7 +22,15 @@ interface DetailsProps {
   onDelete: (() => void) | undefined;
 }
 
-export function Details({ client, peer, contact, isShown, onCompare, onDelete }: DetailsProps) {
+export function Details({
+  client,
+  peer,
+  contact,
+  person,
+  isShown,
+  onCompare,
+  onDelete,
+}: DetailsProps) {
   const attempt = useAttempt();
   const heading = useRef<HTMLHeadingElement>(null);
   useFocusIfLost(heading, isShown);
@@ -38,7 +52,10 @@ export function Details({ client, peer, contact, isShown, onCompare, onDelete }:
       <div className="details-person">
         <Avatar name={peer} isLarge />
         <p>{peer}</p>
+        <Profile person={person} />
       </div>
+
+      <ContactSection client={client} peer={peer} person={person} />
 
       <section>
         <h3>Keys</h3>
@@ -65,6 +82,30 @@ export function Details({ client, peer, contact, isShown, onCompare, onDelete }:
         )}
       </section>
 
+      {contact && (contact.missingMessages > 0 || contact.unconfirmedMessages > 0) && (
+        <section>
+          <h3>Gaps</h3>
+          {contact.missingMessages > 0 && (
+            <p>
+              {countOf(contact.missingMessages, 'message')} from {peer} did not arrive, although
+              later ones did.
+            </p>
+          )}
+          {contact.unconfirmedMessages > 0 && (
+            <p>
+              {countOf(contact.unconfirmedMessages, 'message')} from you did not reach {peer},
+              although later ones did.
+            </p>
+          )}
+          <p className="hint">
+            The server may be holding them back. It can also be something small, like a delivery
+            confirmation. If nothing arrives at all, that only looks like being offline.
+          </p>
+        </section>
+      )}
+
+      <ChatOptions client={client} chat={peer} />
+
       {onDelete && (
         <section>
           <h3>This chat</h3>
@@ -78,6 +119,94 @@ export function Details({ client, peer, contact, isShown, onCompare, onDelete }:
     </aside>
   );
 }
+
+/** What someone says about themselves. Nobody has checked it, so the username stays above it. */
+function Profile({ person }: { person: Person | undefined }) {
+  if (!person?.name && !person?.about) return null;
+  return (
+    <div className="profile">
+      {person.name && <p>Calls themselves “{person.name}”</p>}
+      {person.about && <p>{person.about}</p>}
+    </div>
+  );
+}
+
+function ContactSection({
+  client,
+  peer,
+  person,
+}: {
+  client: ChatClient;
+  peer: string;
+  person: Person | undefined;
+}) {
+  const attempt = useAttempt();
+  const blockDialog = useRef<HTMLDialogElement>(null);
+  const relation = person?.relation ?? 'none';
+
+  return (
+    <section>
+      <h3>Contact</h3>
+      <p className="hint">{RELATION_TEXT[relation](peer)}</p>
+      <div className="button-row">
+        {!person?.isBlocked && relation !== 'accepted' && relation !== 'requested' && (
+          <button
+            type="button"
+            className="button is-quiet"
+            onClick={() => {
+              attempt(client.addContact(peer));
+            }}
+          >
+            {relation === 'incoming' ? 'Accept request' : 'Ask to be contacts'}
+          </button>
+        )}
+        {(relation === 'accepted' || relation === 'requested') && (
+          <button
+            type="button"
+            className="button is-quiet"
+            onClick={() => {
+              attempt(client.removeContact(peer));
+            }}
+          >
+            Remove contact
+          </button>
+        )}
+        {person?.isBlocked ? (
+          <button
+            type="button"
+            className="button is-quiet"
+            onClick={() => {
+              attempt(client.setBlocked(peer, false));
+            }}
+          >
+            Unblock
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="button is-quiet"
+            onClick={() => blockDialog.current?.showModal()}
+          >
+            <Icon name="block" />
+            Block
+          </button>
+        )}
+      </div>
+      {person?.isBlockPending && (
+        <p className="hint">The server learns about this as soon as you are online.</p>
+      )}
+      <BlockDialog client={client} peer={peer} dialog={blockDialog} />
+    </section>
+  );
+}
+
+const RELATION_TEXT: Record<Relation, (peer: string) => string> = {
+  accepted: (peer) => `You and ${peer} are contacts. You see each other’s profile.`,
+  requested: (peer) => `${peer} has not answered yet.`,
+  incoming: (peer) => `${peer} wants to contact you.`,
+  declined: (peer) => `You declined. ${peer} is only heard again if you write.`,
+  none: (peer) => `${peer} is not one of your contacts.`,
+};
 
 function describeCheck(
   peer: string,
@@ -96,7 +225,7 @@ function describeCheck(
       state: 'changed',
       icon: 'shieldAlert',
       title: 'Changed',
-      explanation: 'Nothing is sent until you accept the new keys.',
+      explanation: `${contact.wasVerified ? 'You had compared the old ones. ' : ''}Nothing is sent until you accept the new keys.`,
     };
   }
   return contact.isVerified
@@ -104,7 +233,7 @@ function describeCheck(
         state: 'verified',
         icon: 'shieldCheck',
         title: 'Compared by you',
-        explanation: `If ${peer}’s keys ever change, this mark disappears and sending stops.`,
+        explanation: `${contact.verifiedAt === null ? '' : `On ${formatMoment(contact.verifiedAt)}. `}If ${peer}’s keys ever change, this mark disappears and sending stops.`,
       }
     : {
         state: 'unknown',

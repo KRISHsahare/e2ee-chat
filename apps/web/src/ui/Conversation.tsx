@@ -1,20 +1,31 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatClient, ContactInfo } from '../client/chat-client.ts';
-import { type ChatMessage, isIncoming } from '../client/key-store.ts';
+import {
+  type ChatMessage,
+  type GroupInfo,
+  type Person,
+  groupIdOf,
+  isIncoming,
+} from '../client/key-store.ts';
 import { useAttempt } from './attempt.ts';
 import { Avatar } from './Avatar.tsx';
+import { BlockedBar, GroupBar, RequestBar } from './ChatBar.tsx';
 import { Composer } from './Composer.tsx';
 import { STATUS_TEXT } from './ConnectionStatus.tsx';
 import { Icon } from './Icon.tsx';
 import { KeyChangeWarning } from './KeyChangeWarning.tsx';
 import { Message } from './Message.tsx';
+import { MessageActions } from './MessageActions.tsx';
 import { formatDay, isSameDay } from './format.ts';
+import { countOf, describeEvent, excerpt } from './texts.ts';
 import {
   HOME_LINK,
   detailsLink,
   peerLink,
   useFocusIfLost,
+  useIsTyping,
   useMessages,
+  usePinned,
   useStatus,
 } from './hooks.ts';
 
@@ -26,23 +37,39 @@ interface ConversationProps {
   client: ChatClient;
   peer: string;
   contact: ContactInfo | undefined;
+  person: Person | undefined;
+  /** For groups, once it is loaded. */
+  group: GroupInfo | undefined;
+  /** The message to show first. */
+  firstShown: number | undefined;
   /** False while the details are open. Wide screens show both. */
   isShown: boolean;
   unreadElsewhere: number;
   onCompare: () => void;
+  onDecline: () => void;
 }
 
 export function Conversation({
   client,
   peer,
   contact,
+  person,
+  group,
+  firstShown,
   isShown,
   unreadElsewhere,
   onCompare,
+  onDecline,
 }: ConversationProps) {
   const [limit, setLimit] = useState(PAGE_SIZE);
   const messages = useMessages(client, peer, limit);
+  const pinned = usePinned(client, peer);
+  const isTyping = useIsTyping(client, peer);
   const status = useStatus(client);
+  /** The messages that are answered, edited, or have their actions open. */
+  const [replyTo, setReplyTo] = useState<number>();
+  const [editing, setEditing] = useState<number>();
+  const [selected, setSelected] = useState<number>();
   const scroller = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useFocusIfLost(heading, isShown);
@@ -70,6 +97,27 @@ export function Conversation({
     [attempt, client, peer],
   );
 
+  const goTo = useGoTo(client, peer, messages, firstShown, setLimit);
+  const react = useCallback(
+    (seq: number, emoji: string | null) => {
+      attempt(client.react(peer, seq, emoji));
+    },
+    [attempt, client, peer],
+  );
+  const reply = useCallback((seq: number) => {
+    setEditing(undefined);
+    setReplyTo(seq);
+  }, []);
+
+  const isGroup = groupIdOf(peer) !== undefined;
+  const name = isGroup ? (group?.name ?? '') : peer;
+  const isBlocked = person?.isBlocked ?? false;
+  const canSend = isGroup ? group?.status === 'joined' : !isBlocked && !contact?.hasNewKeys;
+  const find = (seq: number | undefined) => messages?.find((message) => message.seq === seq);
+  const answered = find(replyTo);
+  const edited = find(editing);
+  const chosen = find(selected);
+
   return (
     <main className="conversation-view">
       <header className="conversation-header">
@@ -83,12 +131,20 @@ export function Conversation({
             </span>
           )}
         </a>
-        <Avatar name={peer} />
+        <Avatar name={name} />
         <div className="conversation-title">
           <h2 ref={heading} tabIndex={-1}>
-            {peer}
+            {name}
           </h2>
-          {!contact?.hasNewKeys && <p>{describeProtection(peer, contact)}</p>}
+          {!contact?.hasNewKeys && (
+            <p>
+              {isTyping
+                ? `${peer} is writing`
+                : group
+                  ? describeGroup(group)
+                  : !isGroup && describeProtection(peer, contact)}
+            </p>
+          )}
         </div>
         {contact && (
           <button
@@ -119,6 +175,8 @@ export function Conversation({
         {status !== 'online' && <p>{STATUS_TEXT[status]}</p>}
       </div>
 
+      <Pinned messages={pinned} onShow={goTo} />
+
       {contact && contact.missingMessages > 0 && (
         <p className="warning missing" role="status">
           <strong>
@@ -136,7 +194,7 @@ export function Conversation({
         ref={scroller}
         className="scroller"
         role="log"
-        aria-label={`Messages with ${peer}`}
+        aria-label={isGroup ? `Messages in ${name}` : `Messages with ${peer}`}
         aria-relevant="additions"
         tabIndex={0}
       >
@@ -155,8 +213,25 @@ export function Conversation({
           )}
           {messages?.length === 0 && (
             <div className="no-messages">
-              <Avatar name={peer} isLarge />
-              <p>No messages with {peer} yet. Write the first one below.</p>
+              {isGroup ? (
+                <p>This group is not in this browser.</p>
+              ) : (
+                <>
+                  <Avatar name={peer} isLarge />
+                  <p>No messages with {peer} yet. Write the first one below.</p>
+                  {canSend && !isContact(person) && (
+                    <button
+                      type="button"
+                      className="button is-quiet"
+                      onClick={() => {
+                        attempt(client.addContact(peer));
+                      }}
+                    >
+                      Ask to be contacts
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           )}
           {messages?.map((message, index) => {
@@ -166,25 +241,163 @@ export function Conversation({
                 {(!previous || !isSameDay(previous.sentAt, message.sentAt)) && (
                   <h3 className="day">{formatDay(message.sentAt)}</h3>
                 )}
-                <Message
-                  message={message}
-                  startsGroup={startsGroup(previous, message)}
-                  onSendAgain={contact?.hasNewKeys ? undefined : sendAgain}
-                />
+                {message.event ? (
+                  <p className="event">{describeEvent(message.event, client.username)}</p>
+                ) : (
+                  <Message
+                    message={message}
+                    startsGroup={startsGroup(previous, message)}
+                    us={client.username}
+                    onSendAgain={canSend ? sendAgain : undefined}
+                    onReply={canSend ? reply : undefined}
+                    onReact={canSend ? react : undefined}
+                    onMore={setSelected}
+                    onShow={goTo}
+                  />
+                )}
               </div>
             );
           })}
         </div>
       </div>
 
-      {contact?.hasNewKeys ? (
-        <KeyChangeWarning client={client} peer={peer} onCompare={onCompare} />
+      {isBlocked ? (
+        <BlockedBar client={client} peer={peer} />
+      ) : contact?.hasNewKeys ? (
+        <KeyChangeWarning
+          client={client}
+          peer={peer}
+          wasVerified={contact.wasVerified}
+          onCompare={onCompare}
+        />
+      ) : isGroup && group?.status !== 'joined' ? (
+        group && <GroupBar client={client} group={group} />
       ) : (
-        <Composer client={client} peer={peer} onSent={scrollToNewest} />
+        <>
+          {person?.relation === 'incoming' && (
+            <RequestBar client={client} peer={peer} onDecline={onDecline} />
+          )}
+          <Composer
+            key={edited ? edited.seq : 'new'}
+            client={client}
+            peer={peer}
+            name={name}
+            replyTo={
+              answered && {
+                ...answered,
+                author: isIncoming(answered) ? (answered.from ?? peer) : 'yourself',
+              }
+            }
+            editing={edited}
+            onCancel={() => {
+              setReplyTo(undefined);
+              setEditing(undefined);
+            }}
+            onSent={scrollToNewest}
+          />
+        </>
+      )}
+
+      {chosen && (
+        <MessageActions
+          key={chosen.seq}
+          client={client}
+          chat={peer}
+          message={chosen}
+          canSend={canSend}
+          canPin={!isGroup || (group?.isAdmin ?? false)}
+          onReply={() => {
+            reply(chosen.seq);
+          }}
+          onEdit={() => {
+            setReplyTo(undefined);
+            setEditing(chosen.seq);
+          }}
+          onClose={() => {
+            setSelected(undefined);
+          }}
+        />
       )}
     </main>
   );
 }
+
+/** Returns a function that scrolls to a message, and first loads it if it is an older one. */
+function useGoTo(
+  client: ChatClient,
+  peer: string,
+  messages: ChatMessage[] | undefined,
+  firstShown: number | undefined,
+  setLimit: (change: (limit: number) => number) => void,
+): (seq: number) => void {
+  const attempt = useAttempt();
+  /** Where to go as soon as it is loaded. */
+  const target: RefObject<number | undefined> = useRef(undefined);
+  const goTo = useCallback(
+    (seq: number) => {
+      if (scrollToMessage(seq)) return;
+      target.current = seq;
+      const load = async () => {
+        const distance = await client.distanceTo(peer, seq);
+        // Some more, to see what it was about.
+        setLimit((limit) => Math.max(limit, distance + 20));
+      };
+      attempt(load());
+    },
+    [attempt, client, peer, setLimit],
+  );
+  useEffect(() => {
+    if (firstShown !== undefined) goTo(firstShown);
+  }, [firstShown, goTo]);
+  useEffect(() => {
+    if (target.current !== undefined && scrollToMessage(target.current)) {
+      target.current = undefined;
+    }
+  }, [messages]);
+  return goTo;
+}
+
+/** The focus also marks the message. Returns false if it is not on the page. */
+function scrollToMessage(seq: number): boolean {
+  const element = document.getElementById(`message-${String(seq)}`);
+  element?.scrollIntoView({ block: 'center' });
+  element?.focus({ preventScroll: true });
+  return element !== null;
+}
+
+/** The newest pinned message. Pressing it goes there, and shows the one pinned before. */
+function Pinned({ messages, onShow }: { messages: ChatMessage[]; onShow: (seq: number) => void }) {
+  const [steps, setSteps] = useState(0);
+  const index = steps % Math.max(messages.length, 1);
+  const message = messages.at(-1 - index);
+  if (!message) return null;
+  return (
+    <button
+      type="button"
+      className="pinned"
+      onClick={() => {
+        onShow(message.seq);
+        setSteps(steps + 1);
+      }}
+    >
+      <Icon name="pin" />
+      <span className="pinned-text">
+        <strong>
+          {messages.length === 1
+            ? 'Pinned'
+            : `Pinned ${String(messages.length - index)} of ${String(messages.length)}`}
+        </strong>{' '}
+        {excerpt(message)}
+      </span>
+    </button>
+  );
+}
+
+const isContact = (person: Person | undefined) =>
+  person?.relation === 'accepted' || person?.relation === 'requested';
+
+const describeGroup = ({ members }: GroupInfo) =>
+  `${countOf(members.length, 'member')}. Encrypted for each of them`;
 
 /** Claims no more than the app has checked. */
 function describeProtection(peer: string, contact: ContactInfo | undefined): string {
@@ -197,6 +410,8 @@ function describeProtection(peer: string, contact: ContactInfo | undefined): str
 function startsGroup(previous: ChatMessage | undefined, message: ChatMessage): boolean {
   return (
     !previous ||
+    previous.event !== undefined ||
+    previous.from !== message.from ||
     isIncoming(previous) !== isIncoming(message) ||
     message.sentAt - previous.sentAt > GROUP_MS ||
     !isSameDay(previous.sentAt, message.sentAt)

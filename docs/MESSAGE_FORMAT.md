@@ -55,12 +55,30 @@ decryption fails.
 
 ## Content
 
-The encrypted text is JSON, in one of these forms:
+The encrypted text is JSON, in one of these forms. IDs of messages are 32 hex digits:
 
-| Content                               | Meaning                                                        |
-| ------------------------------------- | -------------------------------------------------------------- |
-| `{ "type": "text", "text": "Hi" }`    | A message to show, always as plain text                        |
-| `{ "type": "receipt", "ids": [...] }` | The sender of this has saved the messages with these IDs (hex) |
+| Type         | Other fields                                      | Meaning                                                          |
+| ------------ | ------------------------------------------------- | ---------------------------------------------------------------- |
+| `text`       | `text`, `replyTo`?, `isForwarded`?                | A message to show, always as plain text                          |
+| `receipt`    | `ids`                                             | The sender of this has saved these messages                      |
+| `read`       | `ids`                                             | The sender of this has seen these messages                       |
+| `edit`       | `id`, `text`, `version`                           | Replaces the text of an own message. The highest version counts  |
+| `delete`     | `id`                                              | Removes the text of an own message                               |
+| `reaction`   | `id`, `emoji`                                     | One emoji for each person and message. `null` takes it back      |
+| `pin`        | `id`, `isPinned`                                  | Pins a message for everyone in the chat                          |
+| `contact`    | `action`: `request` or `accept`                   | Asks to be a contact, or agrees                                  |
+| `profile`    | `name`, `about`                                   | What someone calls themselves. At most 48 and 160 characters     |
+| `group-log`  | `group`, `changes`: up to 100 `{body, signature}` | Signed changes to a group, see [PROTOCOL.md](PROTOCOL.md#groups) |
+| `group-sync` | `group`                                           | Asks for all changes to a group                                  |
+
+The first seven can also have `in: { group, head }`. Then they belong to that group and not to the private chat. `head` is the
+hash of the newest group change that the sender knew. A `text` in a group also has an `id`, because every member gets an encrypted copy
+with a different message ID. Everyone calls that message `author:id`.
+
+A reply names a message but does not repeat its text. The app shows its own copy, so nobody can put words into someone else's mouth.
+A forwarded message says that it was forwarded, and not who wrote it.
+
+`decodeContent` checks every field. If `in` is there but not valid, the message is not shown as a private one.
 
 Anything else is saved as a message that this version of the app cannot show, together with the new ratchet state. So a
 newer app can add types without losing messages in an older one. The server cannot see the type, but it may guess it from the size

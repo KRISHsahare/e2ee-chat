@@ -17,6 +17,7 @@ export const LIMITS = {
   /** Replies waiting for a client to read them. A full set of messages needs about 2.2 MB. */
   unreadBytes: 4 * 1024 * 1024,
   connectionsPerUser: 5,
+  blockedUsers: 1000,
 } as const;
 
 const MINUTE = 60_000;
@@ -26,6 +27,8 @@ export interface Config {
   allowedOrigins: string[];
   challengeLifetimeMs: number;
   sessionLifetimeMs: number;
+  /** A login that nobody uses ends earlier. An open connection counts as use. */
+  sessionIdleMs: number;
   rateLimits: {
     /** Per IP address. */
     register: RateLimit;
@@ -37,7 +40,11 @@ export interface Config {
     /** Per logged-in user and the user they ask about. Over it, bundles have no one-time prekey. */
     oneTimePrekey: RateLimit;
     prekeyUpload: RateLimit;
+    /** Looking at logins, and ending them. */
+    sessions: RateLimit;
     socketMessage: RateLimit;
+    /** Blocking and unblocking. */
+    block: RateLimit;
   };
 }
 
@@ -45,6 +52,7 @@ export const DEFAULT_CONFIG: Config = {
   allowedOrigins: ['http://localhost:5173'],
   challengeLifetimeMs: MINUTE,
   sessionLifetimeMs: 24 * 60 * MINUTE,
+  sessionIdleMs: 2 * 60 * MINUTE,
   rateLimits: {
     register: { max: 20, windowMs: 60 * MINUTE },
     login: { max: 30, windowMs: MINUTE },
@@ -53,6 +61,9 @@ export const DEFAULT_CONFIG: Config = {
     bundle: { max: 30, windowMs: MINUTE },
     oneTimePrekey: { max: 10, windowMs: 60 * MINUTE },
     prekeyUpload: { max: 10, windowMs: MINUTE },
-    socketMessage: { max: 240, windowMs: MINUTE },
+    sessions: { max: 60, windowMs: MINUTE },
+    // A message to a group of 20 is 19 of these.
+    socketMessage: { max: 600, windowMs: MINUTE },
+    block: { max: 60, windowMs: MINUTE },
   },
 };

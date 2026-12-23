@@ -39,12 +39,7 @@ export function createChatServer({
       config: fullConfig,
       log,
       webRoot,
-      onLogout: (session) => {
-        relay.closeSession(session);
-      },
-      onPrekeyRequested: (userId) => {
-        relay.reportPrekeys(userId);
-      },
+      relay,
     }),
   );
   http.on('upgrade', (request, socket, head) => {

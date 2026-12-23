@@ -5,7 +5,7 @@ import { type Config, LIMITS } from './config.ts';
 import type { Log } from './log.ts';
 import { RateLimiter } from './rate-limiter.ts';
 import { readSession } from './session-cookie.ts';
-import type { Session, Store } from './store.ts';
+import type { Session, SessionSummary, Store } from './store.ts';
 import { socketMessageSchema } from './validation.ts';
 
 const HEARTBEAT_MS = 30_000;
@@ -87,12 +87,24 @@ export class Relay {
     });
   }
 
-  /** Closes the connections that belong to a session. */
-  closeSession(session: Session): void {
-    for (const connection of this.#connections.get(session.userId) ?? []) {
-      if (connection.session.tokenHash === session.tokenHash) {
-        connection.socket.close(CLOSE_SESSION_ENDED, 'Session ended');
+  /** Closes the connections that belong to one of a user's sessions, or to all of them. */
+  closeSession(userId: number, tokenHash?: string): void {
+    for (const { socket, session } of this.#connections.get(userId) ?? []) {
+      if (tokenHash === undefined || session.tokenHash === tokenHash) {
+        socket.close(CLOSE_SESSION_ENDED, 'Session ended');
       }
+    }
+  }
+
+  isConnected(userId: number, { tokenHash }: SessionSummary): boolean {
+    const connections = this.#connections.get(userId) ?? [];
+    return [...connections].some(({ session }) => session.tokenHash === tokenHash);
+  }
+
+  /** Tells a user's open connections that there is a new login. */
+  reportLogin(userId: number, id: string): void {
+    for (const { socket } of this.#connections.get(userId) ?? []) {
+      if (socket.readyState === WebSocket.OPEN) reply(socket, { type: 'login', id });
     }
   }
 
@@ -137,6 +149,7 @@ export class Relay {
     socket.on('close', () => {
       clearTimeout(expiry);
       userConnections.delete(connection);
+      this.#touch(session);
       if (userConnections.size === 0) this.#connections.delete(session.userId);
       this.#log('connection_closed');
     });
@@ -181,11 +194,19 @@ export class Relay {
       return;
     }
     if (message.type === 'ack') return;
+    if (message.type === 'typing') {
+      this.#passOnTyping(session, message.to);
+      return;
+    }
 
     const { ref } = message;
     const recipient = this.#store.findUser(message.to);
     if (!recipient) {
       reply(socket, { type: 'error', ref, error: 'unknown_user' });
+      return;
+    }
+    if (this.#store.isBlockedBetween(session.userId, recipient.id)) {
+      reply(socket, { type: 'error', ref, error: 'blocked' });
       return;
     }
     // The sender always comes from the session. The message has no field for it.
@@ -197,6 +218,17 @@ export class Relay {
     this.#log('message_queued', { bytes: message.payload.length });
     reply(socket, { type: 'queued', ref, id });
     for (const target of this.#connections.get(recipient.id) ?? []) this.#deliver(target);
+  }
+
+  /** Says nothing if it fails, or this would tell whether the other user is online. */
+  #passOnTyping(session: Session, to: string): void {
+    const recipient = this.#store.findUser(to);
+    if (!recipient || this.#store.isBlockedBetween(session.userId, recipient.id)) return;
+    for (const { socket } of this.#connections.get(recipient.id) ?? []) {
+      if (socket.readyState === WebSocket.OPEN) {
+        reply(socket, { type: 'typing', from: session.username });
+      }
+    }
   }
 
   /** Sends waiting messages, oldest first, until too many are unacknowledged. */
@@ -217,11 +249,22 @@ export class Relay {
     }
   }
 
+  /** The time without use starts when the connection ends. */
+  #touch(session: Session): void {
+    try {
+      this.#store.touchSession(session);
+    } catch (error) {
+      // Happens while the server shuts down. The login then ends a little earlier.
+      this.#log('session_touch_failed', { error: error instanceof Error ? error.name : '?' });
+    }
+  }
+
   #dropDeadConnections(): void {
     for (const connections of this.#connections.values()) {
       for (const connection of connections) {
         if (connection.isAlive) {
           connection.isAlive = false;
+          this.#touch(connection.session);
           connection.socket.ping();
         } else {
           connection.socket.terminate();

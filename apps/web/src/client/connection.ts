@@ -16,13 +16,18 @@ type ServerMessage =
   | ({ type: 'message' } & IncomingMessage)
   | { type: 'queued'; ref: string }
   | { type: 'pong' }
+  | { type: 'typing'; from: string }
   | { type: 'prekeys'; remaining: number }
+  | { type: 'login' }
   | { type: 'error'; ref?: string; error: string };
 
 export interface ConnectionHandlers {
   onMessage: (message: IncomingMessage) => void;
   /** How many of our one-time prekeys the server has left. */
   onPrekeys: (remaining: number) => void;
+  onTyping: (from: string) => void;
+  /** Someone logged in to this account. */
+  onLogin: () => void;
   onError: (error: Error) => void;
 }
 
@@ -119,6 +124,11 @@ export class Connection {
     if (this.#isOpen) this.#write({ type: 'ack', id });
   }
 
+  /** Tells someone that we are writing to them. The server only passes it on. */
+  sendTyping(to: string): void {
+    if (this.#isOpen) this.#write({ type: 'typing', to });
+  }
+
   /** Asks the server for an answer, and closes if none comes. */
   checkAlive(): void {
     if (!this.#isOpen) return;
@@ -157,8 +167,14 @@ export class Connection {
         break;
       case 'pong':
         break;
+      case 'typing':
+        this.#handlers.onTyping(message.from);
+        break;
       case 'prekeys':
         this.#handlers.onPrekeys(message.remaining);
+        break;
+      case 'login':
+        this.#handlers.onLogin();
         break;
       case 'error': {
         const error = new RefusedError(message.error);
@@ -189,7 +205,10 @@ export function parseServerMessage(data: unknown): ServerMessage | undefined {
     case 'queued':
       return typeof ref === 'string' ? { type, ref } : undefined;
     case 'pong':
+    case 'login':
       return { type };
+    case 'typing':
+      return typeof from === 'string' && isUsername(from) ? { type, from } : undefined;
     case 'prekeys':
       return typeof remaining === 'number' ? { type, remaining } : undefined;
     case 'error':

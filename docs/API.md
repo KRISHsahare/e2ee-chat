@@ -20,11 +20,19 @@ Security Policy, which is explained in [THREAT_MODEL.md](THREAT_MODEL.md).
 A signature covers a label, one zero byte, and then the data. `sign` in `packages/crypto` adds the
 label.
 
-| Signs             | Label                                    | `sign` purpose   |
-| ----------------- | ---------------------------------------- | ---------------- |
-| Identity ECDH key | `e2ee-chat/v1/signature/ecdh-public-key` | `ecdhPublicKey`  |
-| Signed prekey     | `e2ee-chat/v1/signature/signed-prekey`   | `signedPrekey`   |
-| Login challenge   | `e2ee-chat/v1/signature/login-challenge` | `loginChallenge` |
+| Signs                   | Label                                     | `sign` purpose    |
+| ----------------------- | ----------------------------------------- | ----------------- |
+| Identity ECDH key       | `e2ee-chat/v1/signature/ecdh-public-key`  | `ecdhPublicKey`   |
+| Signed prekey           | `e2ee-chat/v2/signature/signed-prekey`    | `datedPrekey`     |
+| Signed prekey, old form | `e2ee-chat/v1/signature/signed-prekey`    | `signedPrekey`    |
+| Account deletion        | `e2ee-chat/v1/signature/account-deletion` | `accountDeletion` |
+| Login challenge         | `e2ee-chat/v1/signature/login-challenge`  | `loginChallenge`  |
+| Group change            | `e2ee-chat/v1/signature/group-change`     | `groupChange`     |
+
+The server never sees group changes. They travel inside encrypted messages.
+
+For a signed prekey, the data is its ID (4 bytes), its creation time in milliseconds (8 bytes) and its public key (65 bytes), all
+big-endian. In the old form it is the public key only, and there is no `createdAt`. For a login or an account deletion, it is the challenge.
 
 ## Registration
 
@@ -36,15 +44,21 @@ label.
   "identityKey": "<ECDH public key>",
   "identityKeySignature": "<signature of identityKey>",
   "signingKey": "<ECDSA public key>",
-  "signedPrekey": { "keyId": 1, "publicKey": "<ECDH public key>", "signature": "<signature>" },
+  "signedPrekey": {
+    "keyId": 1,
+    "createdAt": 1798000000000,
+    "publicKey": "<ECDH public key>",
+    "signature": "<signature>"
+  },
   "oneTimePrekeys": [{ "keyId": 1, "publicKey": "<ECDH public key>" }]
 }
 ```
 
 Up to 100 one-time prekeys. The server checks that every key is on the curve and that both signatures
-are valid.
+are valid. `createdAt` is missing in the old form.
 
-Returns `201 { "username" }`. Errors: `400 invalid_request`, `400 invalid_keys`, `409 username_taken`.
+Returns `201 { "username" }`. Errors: `400 invalid_request`, `400 invalid_keys`, `409 username_taken`, also for
+the name of a deleted account.
 
 ## Login
 
@@ -60,8 +74,11 @@ works once, and expires after 60 seconds. Error: `404 unknown_user`.
 Send `{ "username", "challenge", "signature" }`. The challenge is used up even if the signature is
 wrong.
 
-Returns `200 { "username", "oneTimePrekeysRemaining" }` and sets the session cookie, which lasts 24
-hours. Every failure returns `401 login_failed`.
+Returns `200 { "username", "sessionId", "signedPrekeyId", "oneTimePrekeysRemaining" }` and sets the session cookie. Every failure
+returns `401 login_failed`.
+
+A login lasts 24 hours at most, and ends after 2 hours without a request or an open connection. Logging in again as the same user in the same
+browser ends the login before.
 
 The cookie is `HttpOnly` and `SameSite=Strict`. It is also `Secure` when every allowed origin uses
 HTTPS.
@@ -69,6 +86,43 @@ HTTPS.
 ### `POST /api/logout`
 
 Ends the session and closes its WebSocket connections. Returns `204`.
+
+## Logins and account
+
+These need login too.
+
+### `GET /api/sessions`
+
+Lists the account's logins, newest first:
+
+```json
+{
+  "sessions": [
+    {
+      "id": "<UUID>",
+      "createdAt": 1798000000000,
+      "lastUsedAt": 1798000060000,
+      "isCurrent": true,
+      "isConnected": true
+    }
+  ]
+}
+```
+
+The ID only names a login, and cannot be used to log in. There is no IP address or browser name, because the server does not store them. The last use
+is known to the minute.
+
+### `DELETE /api/sessions/:id` and `DELETE /api/sessions`
+
+The first ends one login, the second all except the current one. Their WebSocket connections close at once. Returns `204`. Error:
+`404 unknown_session`, also for the login of another user.
+
+### `DELETE /api/account`
+
+Send `{ "challenge", "signature" }`, with a new login challenge signed with the label for account deletion. The cookie alone is not enough.
+
+Deletes the keys, logins, blocks and all waiting messages from and to this user. Only the username stays, so that nobody else can
+take it. Returns `204`. Error: `403 not_confirmed`.
 
 ## Users and prekeys
 
@@ -89,13 +143,21 @@ Returns a user's public keys. This is a `POST` because each call uses up a one-t
   "identityKey": "...",
   "identityKeySignature": "...",
   "signingKey": "...",
-  "signedPrekey": { "keyId": 1, "publicKey": "...", "signature": "..." },
+  "signedPrekey": {
+    "keyId": 1,
+    "createdAt": 1798000000000,
+    "publicKey": "...",
+    "signature": "..."
+  },
   "oneTimePrekey": { "keyId": 7, "publicKey": "..." }
 }
 ```
 
+`createdAt` is `null` for a prekey in the old form.
+
 `oneTimePrekey` is `null` when none remain, or when you already got 10 from this user within an hour. The owner is
-told how many are left, with a `prekeys` message. Error: `404 unknown_user`.
+told how many are left, with a `prekeys` message. Errors: `404 unknown_user`, and `403 blocked` if either of you blocked
+the other.
 
 **Clients must verify both signatures themselves**, and users must compare their safety number
 outside the app. A hacked server could return its own keys.
@@ -107,6 +169,29 @@ Adds one-time prekeys: `{ "oneTimePrekeys": [{ "keyId", "publicKey" }] }`. Up to
 
 If any key or key ID was uploaded before, or there would be too many, nothing is saved and the answer
 is `409 prekeys_rejected`.
+
+### `PUT /api/signed-prekey`
+
+Replaces the signed prekey: `{ "keyId", "createdAt", "publicKey", "signature" }`. The ID has to be higher than the one before. Returns
+`204`. Errors: `400 invalid_keys`, `409 prekeys_rejected`.
+
+## Blocking
+
+These need login as well.
+
+### `PUT /api/blocks/:username`
+
+Blocks a user. The server then refuses every message, typing signal and request for keys between the two of you, **in both
+directions**, and deletes the messages from them that were still waiting for you. Blocking someone twice changes nothing.
+
+Returns `204`. Errors: `400 invalid_request` for yourself, `404 unknown_user`, `409 too_many_blocks` after 1,000.
+
+### `DELETE /api/blocks/:username`
+
+Ends it. Returns `204`, also if the user was not blocked. Error: `404 unknown_user`.
+
+There is no endpoint for contacts, requests, groups, reactions, read receipts or profiles. All of them are inside encrypted
+messages, see [MESSAGE_FORMAT.md](MESSAGE_FORMAT.md#content).
 
 ## WebSocket: `/ws`
 
@@ -120,6 +205,7 @@ too many connections. All messages are JSON text.
 | -------------------------------------------- | ------------------------------------------------------------------------------- |
 | `{ "type": "send", "ref", "to", "payload" }` | Queue an encrypted payload. `ref` is any 1–64 characters, returned in the reply |
 | `{ "type": "ack", "id" }`                    | The message is safely stored, so the server can delete it                       |
+| `{ "type": "typing", "to" }`                 | You are writing to this user. Passed on if they are connected, never stored     |
 | `{ "type": "ping" }`                         | Asks for a `pong`, to find out whether the connection still works               |
 
 There is no sender field. The server takes the sender from the session and refuses messages that try
@@ -132,11 +218,14 @@ to name one.
 | `{ "type": "queued", "ref", "id" }`                          | The message is saved in the queue                                                             |
 | `{ "type": "message", "id", "from", "payload", "queuedAt" }` | A message for you                                                                             |
 | `{ "type": "error", "ref"?, "error" }`                       | A request failed                                                                              |
+| `{ "type": "typing", "from" }`                               | This user is writing to you                                                                   |
 | `{ "type": "pong" }`                                         | The answer to `ping`                                                                          |
 | `{ "type": "prekeys", "remaining" }`                         | How many of your one-time prekeys are left. Sent on connecting, and when someone asks for one |
+| `{ "type": "login", "id" }`                                  | Someone logged in to your account. `id` is the one in the list of logins                      |
 
-Errors: `invalid_message`, `unknown_user`, `queue_full`, `rate_limited`, `internal_error`. The `ref`
-is only present when a `send` message was understood.
+Errors: `invalid_message`, `unknown_user`, `queue_full`, `blocked`, `rate_limited`, `internal_error`. The `ref`
+is only present when a `send` message was understood. `blocked` does not say who blocked whom. A `typing` message that cannot be
+passed on gets no answer.
 
 The server closes the connection with code `4001` when the session ends, and `1009` when a frame is
 too large.
@@ -167,7 +256,10 @@ too large.
 | Bundles per user                       | 30 per minute  |
 | One-time prekeys of one user, per user | 10 per hour    |
 | Prekey uploads per user                | 10 per minute  |
-| WebSocket messages per user            | 240 per minute |
+| Listing and ending logins, per user    | 60 per minute  |
+| WebSocket messages per user            | 600 per minute |
+| Blocking and unblocking, per user      | 60 per minute  |
+| Users that one user can block          | 1,000          |
 
 Acknowledging a waiting message does not count as a WebSocket message, so a long queue can always be
 emptied.

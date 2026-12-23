@@ -4,7 +4,9 @@ import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { Conversation } from './Conversation.tsx';
 import { Details } from './Details.tsx';
 import { SafetyNumber } from './SafetyNumber.tsx';
-import { useContact } from './hooks.ts';
+import { GroupDetails } from './GroupDetails.tsx';
+import { groupIdOf } from '../client/key-store.ts';
+import { useContact, useGroup, usePerson } from './hooks.ts';
 
 interface ChatProps {
   client: ChatClient;
@@ -12,6 +14,8 @@ interface ChatProps {
   showsDetails: boolean;
   hasMessages: boolean;
   unreadElsewhere: number;
+  firstShown: number | undefined;
+  onDecline: () => void;
   onDelete: () => void;
 }
 
@@ -22,9 +26,15 @@ export function Chat({
   showsDetails,
   hasMessages,
   unreadElsewhere,
+  firstShown,
+  onDecline,
   onDelete,
 }: ChatProps) {
   const contact = useContact(client, peer);
+  const person = usePerson(client, peer);
+  const group = useGroup(client, peer);
+  const isGroup = groupIdOf(peer) !== undefined;
+  const name = group?.name ?? peer;
   const safetyDialog = useRef<HTMLDialogElement>(null);
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const showSafetyNumber = () => safetyDialog.current?.showModal();
@@ -35,30 +45,47 @@ export function Chat({
         client={client}
         peer={peer}
         contact={contact}
+        person={person}
+        group={group}
+        firstShown={firstShown}
         isShown={!showsDetails}
         unreadElsewhere={unreadElsewhere}
         onCompare={showSafetyNumber}
+        onDecline={onDecline}
       />
-      <Details
-        client={client}
-        peer={peer}
-        contact={contact}
-        isShown={showsDetails}
-        onCompare={showSafetyNumber}
-        onDelete={hasMessages ? () => deleteDialog.current?.showModal() : undefined}
-      />
+      {isGroup ? (
+        group && (
+          <GroupDetails
+            client={client}
+            group={group}
+            isShown={showsDetails}
+            onDelete={() => deleteDialog.current?.showModal()}
+          />
+        )
+      ) : (
+        <Details
+          client={client}
+          peer={peer}
+          contact={contact}
+          person={person}
+          isShown={showsDetails}
+          onCompare={showSafetyNumber}
+          onDelete={hasMessages ? () => deleteDialog.current?.showModal() : undefined}
+        />
+      )}
       {contact && (
         <SafetyNumber client={client} peer={peer} contact={contact} dialog={safetyDialog} />
       )}
       <ConfirmDialog
         dialog={deleteDialog}
-        title={`Delete the chat with ${peer}?`}
+        title={isGroup ? `Delete the chat ${name}?` : `Delete the chat with ${peer}?`}
         cancel="Keep the chat"
         confirm="Delete chat"
         onConfirm={onDelete}
       >
         <p>
-          This deletes its messages from this browser and cannot be undone. {peer} keeps their copy.
+          This deletes its messages from this browser and cannot be undone.{' '}
+          {isGroup ? 'The members keep their copies.' : `${peer} keeps their copy.`}
           Messages of yours that are still waiting will not be sent.
         </p>
       </ConfirmDialog>

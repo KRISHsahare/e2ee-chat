@@ -1,7 +1,9 @@
 import { type KeyboardEvent, type SubmitEvent, useEffect, useRef, useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
 import { SendError } from '../client/errors.ts';
+import type { ChatMessage } from '../client/key-store.ts';
 import { Icon } from './Icon.tsx';
+import { excerpt } from './texts.ts';
 
 /** Unsent text for each conversation, while the page is open. */
 const drafts = new Map<string, string>();
@@ -19,11 +21,28 @@ const hasKeyboard = () => matchMedia('(pointer: fine)').matches;
 interface ComposerProps {
   client: ChatClient;
   peer: string;
+  /** What the message box is called. */
+  name: string;
+  /** The message that this answers. */
+  replyTo?: (ChatMessage & { author: string }) | undefined;
+  /** Our message whose text is changed, instead of writing a new one. */
+  editing?: ChatMessage | undefined;
+  /** Ends answering or editing. */
+  onCancel: () => void;
   onSent: () => void;
 }
 
-export function Composer({ client, peer, onSent }: ComposerProps) {
-  const [text, setText] = useState(drafts.get(peer) ?? '');
+/** Give it a new key when "editing" changes, so that it starts with the right text. */
+export function Composer({
+  client,
+  peer,
+  name,
+  replyTo,
+  editing,
+  onCancel,
+  onSent,
+}: ComposerProps) {
+  const [text, setText] = useState(editing?.text ?? drafts.get(peer) ?? '');
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -31,9 +50,13 @@ export function Composer({ client, peer, onSent }: ComposerProps) {
   useEffect(() => {
     if (hasKeyboard()) input.current?.focus();
   }, []);
+  const hasContext = replyTo !== undefined || editing !== undefined;
+  useEffect(() => {
+    if (hasContext) input.current?.focus();
+  }, [hasContext]);
 
   const update = (value: string) => {
-    drafts.set(peer, value);
+    if (!editing) drafts.set(peer, value);
     setText(value);
     setError(null);
   };
@@ -43,13 +66,19 @@ export function Composer({ client, peer, onSent }: ComposerProps) {
     // Cleared at once, so pressing Enter twice cannot send it twice.
     update('');
     try {
-      await client.send(peer, text);
+      if (editing) {
+        if (text !== editing.text) await client.editMessage(peer, editing.seq, text);
+        onCancel();
+        return;
+      }
+      await client.send(peer, text, replyTo?.id ? { replyTo: replyTo.id } : {});
+      onCancel();
       onSent();
     } catch (reason) {
       update(text);
       setError(
         reason instanceof SendError
-          ? 'This message is too long. Split it into shorter ones.'
+          ? `${reason.message}.`
           : 'The message could not be saved in this browser. Free some space and try again.',
       );
     }
@@ -62,6 +91,10 @@ export function Composer({ client, peer, onSent }: ComposerProps) {
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && hasContext) {
+      onCancel();
+      return;
+    }
     // While composing, for example in Japanese, Enter accepts a word.
     const isPlainEnter = event.key === 'Enter' && !event.shiftKey;
     if (isPlainEnter && !event.nativeEvent.isComposing && hasKeyboard()) {
@@ -72,8 +105,20 @@ export function Composer({ client, peer, onSent }: ComposerProps) {
 
   return (
     <form className="composer" onSubmit={submit}>
+      {(replyTo ?? editing) && (
+        <div className="composer-context">
+          <p>
+            <strong>{replyTo ? `Reply to ${replyTo.author}` : 'Edit your message'}</strong>
+            <span className="quote-text">{excerpt(replyTo ?? editing ?? { text: '' })}</span>
+          </p>
+          <button type="button" className="icon-button" onClick={onCancel}>
+            <Icon name="close" />
+            <span className="visually-hidden">Cancel</span>
+          </button>
+        </div>
+      )}
       <label htmlFor="message" className="visually-hidden">
-        Message to {peer}
+        {editing ? 'Edit your message' : `Message to ${name}`}
       </label>
       <textarea
         ref={input}
@@ -82,6 +127,10 @@ export function Composer({ client, peer, onSent }: ComposerProps) {
         value={text}
         onChange={(event) => {
           update(event.target.value);
+          // Not worth a word if it fails: it only tells that we are writing.
+          if (!editing && event.target.value !== '') {
+            void client.startedTyping(peer).catch(() => undefined);
+          }
         }}
         onKeyDown={onKeyDown}
         placeholder="Write a message"
@@ -89,11 +138,12 @@ export function Composer({ client, peer, onSent }: ComposerProps) {
         aria-describedby="composer-hint composer-error"
       />
       <button type="submit" className="button send">
-        <Icon name="send" />
-        <span className="visually-hidden">Send</span>
+        <Icon name={editing ? 'check' : 'send'} />
+        <span className="visually-hidden">{editing ? 'Save' : 'Send'}</span>
       </button>
       <p id="composer-hint" className="hint">
-        Enter sends. Shift and Enter starts a new line.
+        {editing ? 'Enter saves. Escape cancels.' : 'Enter sends.'} Shift and Enter starts a new
+        line.
       </p>
       <p id="composer-error" className="error" role="alert">
         {error}

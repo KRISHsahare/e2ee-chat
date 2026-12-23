@@ -1,7 +1,7 @@
 .sidebar {
   display: grid;
   grid-template-columns: minmax(0, 1fr); /* Long names must not widen it. */
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   gap: var(--space-4);
   padding-block-start: var(--space-4);
 }
@@ -22,6 +22,24 @@
 .find-user-row {
   display: flex;
   gap: var(--space-2);
+}
+
+.sidebar-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.sidebar-top .icon-button,
+.sidebar-tools .icon-button {
+  position: relative;
+}
+
+.sidebar-top .unread,
+.sidebar-tools .unread {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
 }
 
 .sidebar > .conversations {
@@ -66,6 +84,33 @@
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.display-name {
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.conversation time .icon {
+  inline-size: 0.9375rem;
+  block-size: 0.9375rem;
+  margin-inline-end: var(--space-1);
+  vertical-align: -0.15em;
+}
+
+.archived summary {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--target);
+  padding-inline: var(--space-3);
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.request-mark {
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .conversation time {
@@ -150,4 +195,15 @@
   .conversation[aria-current] {
     outline: 1px solid;
   }
+}
+
+.sidebar-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--target);
+}
+
+.sidebar-top .brand {
+  flex: 1;
 }

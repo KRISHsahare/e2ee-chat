@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
  * Never change a step that was released; add another. The first one also has to work for databases
  * from before versions were numbered, which have the tables already.
  */
-const MIGRATIONS = [
+export const MIGRATIONS = [
   `
   CREATE TABLE IF NOT EXISTS users (
     id                      INTEGER PRIMARY KEY,
@@ -54,6 +54,36 @@ const MIGRATIONS = [
     queued_at    INTEGER NOT NULL
   ) STRICT;
   CREATE INDEX IF NOT EXISTS messages_by_recipient ON messages (recipient_id, seq);
+`,
+  `
+  -- Who does not want to hear from whom. The server has to know this to refuse the messages.
+  CREATE TABLE blocks (
+    user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    blocked_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, blocked_id)
+  ) STRICT, WITHOUT ROWID;
+`,
+  `
+  -- Null for prekeys with the older signature, which has no date.
+  ALTER TABLE users ADD COLUMN signed_prekey_created_at INTEGER;
+
+  -- All logins end once. Apps log in again by themselves.
+  DROP TABLE sessions;
+  CREATE TABLE sessions (
+    token_hash   BLOB    PRIMARY KEY,
+    -- Names the login in the list that its user sees. Useless without the token.
+    id           TEXT    NOT NULL UNIQUE,
+    user_id      INTEGER NOT NULL REFERENCES users (id),
+    created_at   INTEGER NOT NULL,
+    last_used_at INTEGER NOT NULL,
+    expires_at   INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX sessions_by_user ON sessions (user_id);
+
+  -- Names of deleted accounts. Nobody gets them again, or they could take a known contact's place.
+  CREATE TABLE retired_usernames (
+    username TEXT PRIMARY KEY
+  ) STRICT, WITHOUT ROWID;
 `,
 ];
 

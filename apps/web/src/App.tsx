@@ -1,12 +1,19 @@
 import { useSyncExternalStore } from 'react';
+import type { ChatClient } from './client/chat-client.ts';
 import type { Session } from './session.ts';
 import { ChatScreen } from './ui/ChatScreen.tsx';
 import { forgetDrafts } from './ui/Composer.tsx';
+import { LockScreen } from './ui/LockScreen.tsx';
 import { ErrorBoundary, Notice, ReloadNotice } from './ui/Notice.tsx';
 import { SignUpScreen } from './ui/SignUpScreen.tsx';
 
 export function App({ session }: { session: Session }) {
   const state = useSyncExternalStore(session.subscribe, session.state);
+  const deleteAccount = (client: ChatClient) => () => {
+    forgetDrafts();
+    location.hash = '';
+    void session.deleteLocalAccount(client);
+  };
 
   switch (state.name) {
     case 'loading':
@@ -40,16 +47,24 @@ export function App({ session }: { session: Session }) {
           </button>
         </Notice>
       );
+    case 'locked':
+      return (
+        <LockScreen
+          client={state.client}
+          onUnlock={(passphrase) => session.unlock(state.client, passphrase)}
+          onDeleteAccount={deleteAccount(state.client)}
+        />
+      );
     case 'ready':
       // Its own boundary, so that another tab can still take over after an error.
       return (
         <ErrorBoundary>
           <ChatScreen
             client={state.client}
-            onDeleteAccount={() => {
+            onDeleteAccount={deleteAccount(state.client)}
+            onLock={() => {
               forgetDrafts();
-              location.hash = '';
-              void session.deleteLocalAccount(state.client);
+              void session.lock(state.client);
             }}
           />
         </ErrorBoundary>

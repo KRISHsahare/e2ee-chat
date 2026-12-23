@@ -20,6 +20,8 @@ import { IdentityChangedError, TakenOverError } from '../src/client/errors.ts';
 import type { ChatMessage, MessageStatus, Session } from '../src/client/key-store.ts';
 import { KeyStore, UPGRADES } from '../src/client/key-store.ts';
 
+import { itPlain, enterPassphrase } from './passphrase.ts';
+
 const ORIGIN = 'http://localhost:5173';
 
 let db: DatabaseSync;
@@ -80,6 +82,7 @@ async function open(username: string, options: Partial<ChatClientOptions> = {}):
     },
     ...options,
   });
+  await enterPassphrase(client);
   const user = { client, errors, requests, sockets };
   users.push(user);
   return user;
@@ -535,7 +538,7 @@ describe('ratchet state', () => {
     expect([...second.errors, ...bob.errors]).toEqual([]);
   });
 
-  it('starts again after an upgrade from the version without a ratchet', async () => {
+  itPlain('starts again after an upgrade from the version without a ratchet', async () => {
     const [alice, bob] = [await online('alice'), await online('bob')];
     await alice.client.send('bob', 'Old');
     await received(bob, ['Old']);
@@ -786,7 +789,11 @@ describe('safety numbers', () => {
     expect(await aliceAgain.client.contact('stranger')).toBeUndefined();
 
     await aliceAgain.client.markVerified('bob', false);
-    expect(await aliceAgain.client.contact('bob')).toEqual({ ...ofAlice, isVerified: false });
+    expect(await aliceAgain.client.contact('bob')).toEqual({
+      ...ofAlice,
+      isVerified: false,
+      verifiedAt: null,
+    });
   });
 
   it('a changed key blocks sending until the user accepts it', async () => {
@@ -824,14 +831,18 @@ describe('safety numbers', () => {
     expect(await aliceAgain.client.contact('bob')).toEqual(blocked);
 
     await aliceAgain.client.acceptNewKeys('bob');
-    expect(await aliceAgain.client.contact('bob')).toEqual({ ...blocked, hasNewKeys: false });
+    expect(await aliceAgain.client.contact('bob')).toEqual({
+      ...blocked,
+      hasNewKeys: false,
+      wasVerified: false,
+    });
     await aliceAgain.client.send('bob', 'Accepted');
     await received(fakeBob, ['Accepted']);
     await fakeBob.client.send('alice', 'Thanks');
     await received(aliceAgain, ['Hello', 'Thanks']);
   });
 
-  it('a message written for the old keys is never encrypted for the new ones', async () => {
+  itPlain('a message written for the old keys is never encrypted for the new ones', async () => {
     const { alice } = await verifiedChat();
     await alice.client.close();
     await swapKeys();
@@ -1005,23 +1016,26 @@ describe('when both users start a chat at the same moment', () => {
   });
 });
 
-it('content from a newer version is kept as such, and the next message still opens', async () => {
-  const [alice, bob] = [await signUp('alice'), await online('bob')];
-  await alice.client.send('bob', 'x');
-  const raw = await openDB('e2ee-chat:alice');
-  const [entry] = (await raw.getAll('outbox')) as object[];
-  await raw.put('outbox', { ...entry, content: { type: 'hologram', shape: 'cube' } });
-  raw.close();
-  await connect(alice);
-  await allDelivered(alice);
-  await alice.client.send('bob', 'Plain');
-  await received(bob, ['Plain']);
-  expect(await allMessages(bob)).toMatchObject([
-    { status: 'unsupported', text: '', problem: null },
-    { status: 'received' },
-  ]);
-  expect(bob.errors).toEqual([]);
-});
+itPlain(
+  'content from a newer version is kept as such, and the next message still opens',
+  async () => {
+    const [alice, bob] = [await signUp('alice'), await online('bob')];
+    await alice.client.send('bob', 'x');
+    const raw = await openDB('e2ee-chat:alice');
+    const [entry] = (await raw.getAll('outbox')) as object[];
+    await raw.put('outbox', { ...entry, content: { type: 'hologram', shape: 'cube' } });
+    raw.close();
+    await connect(alice);
+    await allDelivered(alice);
+    await alice.client.send('bob', 'Plain');
+    await received(bob, ['Plain']);
+    expect(await allMessages(bob)).toMatchObject([
+      { status: 'unsupported', text: '', problem: null },
+      { status: 'received' },
+    ]);
+    expect(bob.errors).toEqual([]);
+  },
+);
 
 describe('attacks by the server', () => {
   const allDeliveredExcept = (user: TestUser, text: string) =>

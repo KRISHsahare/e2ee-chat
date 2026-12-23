@@ -8,6 +8,9 @@ import {
   acceptHandshake,
   acceptRatchet,
   createSignedIdentity,
+  openBackup,
+  sealBackup,
+  signPrekey,
   exportPublicKey,
   generateEcdhKeyPair,
   generateSigningKeyPair,
@@ -20,38 +23,77 @@ import {
   startHandshake,
   startRatchet,
 } from '@e2ee-chat/crypto';
-import { Api } from './api.ts';
+import { Api, type Login, type LoginResult } from './api.ts';
+import { parseBackup } from './backup.ts';
 import { Connection, type IncomingMessage } from './connection.ts';
-import { decodeContent, encodeContent } from './content.ts';
-import { fromBase64, fromHex, toHex } from './encoding.ts';
+import {
+  type Content,
+  type MessageChange,
+  LIMITS,
+  cleanLine,
+  decodeContent,
+  encodeContent,
+} from './content.ts';
+import { fromBase64, fromHex, toBase64, toHex } from './encoding.ts';
 import {
   ApiError,
   ConnectionLostError,
   IdentityChangedError,
+  MemberKeysError,
+  OldPrekeyError,
   RefusedError,
   SendError,
   TakenOverError,
   UnknownSessionError,
 } from './errors.ts';
 import {
+  type Change,
+  type GroupAction,
+  type GroupState,
+  type MemberKeys,
+  makeChange,
+  openChanges,
+} from './groups.ts';
+import {
   type Account,
   type ChatMessage,
   type ConversationSummary,
   KeyStore,
+  type GroupInfo,
+  type NewMessage,
   type NewPrekey,
+  type Notice,
   type OneTimePrekey,
   type OutboxEntry,
+  type OwnPrekey,
+  type Person,
   type Problem,
+  type SecurityEvent,
+  type SecurityEventKind,
+  IMPORTANT_EVENTS,
   type Session,
-  checkIdentity,
-  checkNotBlocked,
+  type Settings,
+  type ShownMessage,
+  groupChat,
+  groupIdOf,
 } from './key-store.ts';
+import type { Effects } from './incoming.ts';
+import { MAX_PREKEY_AGE_MS, RENEW_PREKEY_MS } from './lifecycle.ts';
+import { RESTORED, checkIdentity, checkNotBlocked, hasKeys } from './records.ts';
 
-const SIGNED_PREKEY_ID = 1;
 /** The server accepts 32 KiB. This leaves room for the header, the IV and the tag. */
 const MAX_CONTENT_BYTES = 31 * 1024;
 const MAX_RECONNECT_DELAY_MS = 30_000;
 const RETRY_DELAY_MS = 10_000;
+/** Asking for a contact's prekeys uses one up, so this is not repeated often. */
+const OLD_PREKEY_RETRY_MS = 60 * 60_000;
+/** How often we look whether keys are old enough to be replaced or deleted. */
+const UPKEEP_INTERVAL_MS = 60 * 60_000;
+/** Enough for any backup that a browser could have made. */
+const MAX_BACKUP_BYTES = 256 * 1024 * 1024;
+/** How often we tell that we are writing, and how long we believe it of others. */
+const TYPING_INTERVAL_MS = 3000;
+const TYPING_LIFETIME_MS = 5000;
 
 /** Problems with the message itself. Trying again would fail in the same way. */
 const PERMANENT_ERRORS = [
@@ -74,6 +116,10 @@ export interface ContactInfo {
   /** For the new keys if they changed, so the user can compare it before accepting them. */
   safetyNumber: string;
   isVerified: boolean;
+  /** When the user compared it, if that was recorded. */
+  verifiedAt: number | null;
+  /** With new keys: whether the old ones had been compared. */
+  wasVerified: boolean;
   /** The keys changed, and nothing is sent until the user accepts the new ones. */
   hasNewKeys: boolean;
   /**
@@ -81,6 +127,25 @@ export interface ContactInfo {
    * arrived or could not be read. The newest ones cannot be noticed.
    */
   missingMessages: number;
+  /** Our messages that this user's device never confirmed, although it confirmed later ones. */
+  unconfirmedMessages: number;
+}
+
+/** How sure the user can be about the keys of a contact. */
+export interface VerificationState {
+  username: string;
+  state: 'verified' | 'not-verified' | 'changed';
+  verifiedAt: number | null;
+}
+
+/** About our own keys. Only numbers and dates, never a key. */
+export interface KeyState {
+  signedPrekeyCreatedAt: number | null;
+  previousPrekeys: number;
+  oneTimePrekeys: number;
+  oneTimePrekeysOnServer: number;
+  sessions: number;
+  skippedKeys: number;
 }
 
 export interface ChatClientOptions {
@@ -114,7 +179,11 @@ export class ChatClient {
   /** How many one-time prekeys the server has left, as far as it told us. */
   #prekeysOnServer = 0;
   #lastTask: Promise<unknown> = Promise.resolve();
+  #lastBlocks: Promise<void> = Promise.resolve();
   readonly #listeners = new Set<() => void>();
+  readonly #noticeListeners = new Set<(notice: Notice) => void>();
+  readonly #typing = new Map<string, ReturnType<typeof setTimeout>>();
+  readonly #lastTyping = new Map<string, number>();
   #revision = 0;
   readonly #revisions = new Map<string, number>();
   #status: ConnectionStatus = 'offline';
@@ -126,6 +195,9 @@ export class ChatClient {
   #outboxLoop: Promise<void> | undefined;
   #hasOutboxWork = false;
   #outboxTimer: ReturnType<typeof setTimeout> | undefined;
+  #upkeepTimer: ReturnType<typeof setInterval> | undefined;
+  /** Contacts whose prekey was too old, and when to ask again. */
+  readonly #waitingForPrekey = new Map<string, number>();
 
   private constructor(options: ChatClientOptions, store: KeyStore) {
     this.username = options.username;
@@ -173,18 +245,201 @@ export class ChatClient {
 
   /** Proves our identity to the server by signing a challenge, then tops up the prekeys. */
   async logIn(): Promise<void> {
+    const login = await this.#authenticate();
+    await this.#store.rememberLogin(login.sessionId);
+    await this.#oneAtATime(() => this.#renewKeys(login));
+    await this.#refillPrekeys();
+    await this.#checkLogins().catch((error: unknown) => {
+      this.#report(error); // Not worth losing the connection for. The next login checks again.
+    });
+  }
+
+  /** Only proves who we are. Works while the app is locked. */
+  async #authenticate(): Promise<LoginResult> {
     const { signingPrivateKey } = await this.#account();
     const challenge = await this.#api.requestChallenge(this.username);
     const signature = await sign(signingPrivateKey, 'loginChallenge', challenge);
-    this.#prekeysOnServer = await this.#api.logIn(this.username, challenge, signature);
+    const login = await this.#api.logIn(this.username, challenge, signature);
+    this.#prekeysOnServer = login.oneTimePrekeysRemaining;
     this.#isLoggedIn = true;
-    await this.#refillPrekeys();
+    return login;
+  }
+
+  /** Replaces our signed prekey when it is old, and deletes keys whose time is over. */
+  async #renewKeys(login?: LoginResult): Promise<void> {
+    await this.#store.forgetOldKeys();
+    const { signedPrekey: current, signingPrivateKey } = await this.#account();
+    let prekey: OwnPrekey = current;
+    const { createdAt, keyId } = current;
+    // The clock may have been wrong when it was made, so one from the future is replaced too.
+    const age = createdAt === null ? Infinity : Math.abs(Date.now() - createdAt);
+    if (age >= RENEW_PREKEY_MS) {
+      prekey = await createSignedPrekey(signingPrivateKey, keyId + 1);
+      await this.#store.replaceSignedPrekey(prekey);
+    } else if (!login || login.signedPrekeyId === keyId) {
+      return;
+    }
+    // Also repeats an upload that failed the last time.
+    try {
+      await this.#api.replaceSignedPrekey(prekey);
+      this.#changed();
+    } catch (error) {
+      // Not worth losing the connection for. The next login tries again.
+      if (!(error instanceof ApiError)) throw error;
+      this.#report(error);
+    }
+  }
+
+  /** Reports logins that are not ours. */
+  async #checkLogins(): Promise<void> {
+    const logins = await this.#api.logins();
+    for (const { id, isCurrent } of logins) {
+      if (isCurrent || !(await this.#store.rememberLogin(id))) continue;
+      await this.#record('other-login');
+    }
+    await this.#store.forgetLogins(new Set(logins.map(({ id }) => id)));
+  }
+
+  /** Writes a security event down, and tells the user at once if it is important. */
+  async #record(
+    kind: SecurityEventKind,
+    details: { user?: string; count?: number } = {},
+  ): Promise<void> {
+    const event = await this.#store.addSecurityEvent(kind, details);
+    if (!event) return;
+    this.#changed();
+    if (!IMPORTANT_EVENTS.includes(kind)) return;
+    const { user = '' } = details;
+    this.#tell({ kind: 'security', chat: user, from: user, text: '', event });
+  }
+
+  #tell(notice: Notice): void {
+    for (const listener of this.#noticeListeners) listener(notice);
+  }
+
+  /** Whether the data is encrypted with a passphrase. */
+  get hasPassphrase(): boolean {
+    return this.#store.vault.exists;
+  }
+
+  /** Until the passphrase is entered, nothing else works. */
+  get isLocked(): boolean {
+    return this.#store.vault.isLocked;
+  }
+
+  /** Throws WrongPassphraseError. */
+  async unlock(passphrase: string): Promise<void> {
+    const failed = await this.#store.vault.unlock(passphrase);
+    if (failed > 0) await this.#record('wrong-passphrase', { count: failed });
+  }
+
+  /** Encrypts everything stored on this device except private keys, which cannot be. */
+  async setPassphrase(passphrase: string): Promise<void> {
+    await this.#store.vault.enable(passphrase);
+    await this.#record('vault-on');
+  }
+
+  async changePassphrase(oldPassphrase: string, newPassphrase: string): Promise<void> {
+    await this.#store.vault.change(oldPassphrase, newPassphrase);
+    await this.#record('passphrase-changed');
+  }
+
+  async removePassphrase(passphrase: string): Promise<void> {
+    await this.#store.vault.disable(passphrase);
+    await this.#record('vault-off');
+  }
+
+  /** Newest first. */
+  async securityEvents(): Promise<SecurityEvent[]> {
+    return this.#store.securityEvents();
+  }
+
+  async markEventsSeen(): Promise<void> {
+    if (await this.#store.markEventsSeen()) this.#changed();
+  }
+
+  async keyState(): Promise<KeyState> {
+    const { signedPrekey, previousPrekeys } = await this.#account();
+    return {
+      ...(await this.#store.countKeys()),
+      signedPrekeyCreatedAt: signedPrekey.createdAt,
+      previousPrekeys: previousPrekeys.length,
+      oneTimePrekeysOnServer: this.#prekeysOnServer,
+    };
+  }
+
+  /** Everyone whose keys we know, by name. */
+  async verificationStates(): Promise<VerificationState[]> {
+    return (await this.#store.contacts()).map((contact) => ({
+      username: contact.username,
+      state: contact.newIdentity ? 'changed' : contact.isVerified ? 'verified' : 'not-verified',
+      verifiedAt: contact.verifiedAt ?? null,
+    }));
+  }
+
+  /** Where this account is logged in, according to the server. */
+  async logins(): Promise<Login[]> {
+    return this.#api.logins();
+  }
+
+  /** Ends one login, or all except this one. */
+  async endLogin(id?: string): Promise<void> {
+    await this.#api.endLogin(id);
+    this.#changed();
+  }
+
+  /** Ends our login on the server. Without a connection it ends by itself after some time. */
+  async logOut(): Promise<void> {
+    if (!this.#isLoggedIn) return;
+    this.#isLoggedIn = false;
+    await this.#api.logOut();
+  }
+
+  /** Deletes the account on the server, for good. The data on this device stays. */
+  async deleteAccount(): Promise<void> {
+    const { signingPrivateKey } = await this.#account();
+    try {
+      if (!this.#isLoggedIn) await this.#authenticate();
+      const challenge = await this.#api.requestChallenge(this.username);
+      const signature = await sign(signingPrivateKey, 'accountDeletion', challenge);
+      await this.#api.deleteAccount(challenge, signature);
+    } catch (error) {
+      // Already deleted, for example when we did not hear the answer the last time.
+      const isGone =
+        error instanceof ApiError && ['unknown_user', 'login_failed'].includes(error.code);
+      if (isGone) return;
+      throw error;
+    }
+  }
+
+  /** An encrypted file with all chats, and the code that opens it. The code is not kept. */
+  async makeBackup(): Promise<{ code: string; file: Bytes }> {
+    const backup = await sealBackup(new TextEncoder().encode(await this.#store.exportBackup()));
+    await this.#record('backup-made');
+    return backup;
+  }
+
+  /** Adds the chats that are not here yet. Throws if the code is wrong or the file was changed. */
+  async restoreBackup(file: Bytes, code: string): Promise<{ chats: number; messages: number }> {
+    if (file.length > MAX_BACKUP_BYTES) throw new InvalidMessageError('The file is too large');
+    const backup = await parseBackup(new TextDecoder().decode(await openBackup(code, file)));
+    const added = await this.#store.importBackup(backup);
+    await this.#record('backup-restored', { count: added.messages });
+    this.#changed(...backup.conversations.map(({ peer }) => peer));
+    if (this.#connection?.isOpen) void this.#sendBlocks();
+    return added;
   }
 
   /** Calls the listener after any change. Returns a function that stops it. */
   readonly subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
+  };
+
+  /** Calls the listener for everything the user may want to know at once. */
+  readonly onNotice = (listener: (notice: Notice) => void): (() => void) => {
+    this.#noticeListeners.add(listener);
+    return () => this.#noticeListeners.delete(listener);
   };
 
   /** Goes up with every change to any conversation. */
@@ -205,6 +460,12 @@ export class ChatClient {
   start(): void {
     if (this.#isRunning) return;
     this.#isRunning = true;
+    this.#upkeepTimer = setInterval(() => {
+      if (!this.#connection?.isOpen) return;
+      void this.#oneAtATime(() => this.#renewKeys()).catch((error: unknown) => {
+        this.#report(error);
+      });
+    }, UPKEEP_INTERVAL_MS);
     this.#reconnectLoop = this.#stayConnected();
   }
 
@@ -223,13 +484,15 @@ export class ChatClient {
    * Saves a message and sends it as soon as possible, even if that is after a restart. Its
    * status shows how far it got.
    */
-  async send(to: string, text: string): Promise<ChatMessage> {
+  async send(
+    to: string,
+    text: string,
+    options: Omit<NewMessage, 'text'> = {},
+  ): Promise<ChatMessage> {
     if (to === this.username) throw new SendError('You cannot message yourself');
-    const content = encodeContent({ type: 'text', text });
-    if (new TextEncoder().encode(content).length > MAX_CONTENT_BYTES) {
-      throw new SendError('The message is too long');
-    }
-    const message = await this.#store.addOutgoing(to, text);
+    checkLength(text);
+    const message = await this.#store.addOutgoing(to, { text, ...options });
+    this.#lastTyping.delete(to);
     this.#changed(to);
     this.#sendOutbox();
     return message;
@@ -240,6 +503,320 @@ export class ChatClient {
     if (!(await this.#store.replaceFailed(peer, seq))) return;
     this.#changed(peer);
     this.#sendOutbox();
+  }
+
+  /** Changes the text of one of our own messages, for everyone. */
+  async editMessage(chat: string, seq: number, text: string): Promise<void> {
+    checkLength(text);
+    await this.#change(chat, seq, ({ id, version = 0 }) => ({
+      type: 'edit',
+      id,
+      text,
+      version: version + 1,
+    }));
+  }
+
+  /**
+   * Deletes one of our own messages for everyone. This is a request: an app that was changed can
+   * keep the text.
+   */
+  async deleteForAll(chat: string, seq: number): Promise<void> {
+    await this.#change(chat, seq, ({ id }) => ({ type: 'delete', id }));
+  }
+
+  /** Deletes a message from this device only. */
+  async deleteHere(chat: string, seq: number): Promise<void> {
+    await this.#oneAtATime(() => this.#store.removeMessage(chat, seq));
+    this.#changed(chat);
+  }
+
+  /** Sets our reaction to a message. Null takes it back. */
+  async react(chat: string, seq: number, emoji: string | null): Promise<void> {
+    await this.#change(chat, seq, ({ id }) => ({ type: 'reaction', id, emoji }));
+  }
+
+  /** In groups, only administrators can do this. */
+  async pin(chat: string, seq: number, isPinned: boolean): Promise<void> {
+    const group = groupIdOf(chat);
+    if (group !== undefined && !(await this.#store.groupInfo(group))?.isAdmin) {
+      throw new SendError('Only administrators can pin messages in a group');
+    }
+    await this.#change(chat, seq, ({ id }) => ({ type: 'pin', id, isPinned }));
+  }
+
+  async #change(
+    chat: string,
+    seq: number,
+    make: (message: ChatMessage & { id: string }) => MessageChange,
+  ): Promise<void> {
+    if (!(await this.#store.changeForAll(chat, seq, make))) return;
+    this.#changed(chat);
+    this.#sendOutbox();
+  }
+
+  /** Messages that contain a text, newest first. The search never leaves this device. */
+  async search(query: string): Promise<ChatMessage[]> {
+    return this.#store.search(query);
+  }
+
+  async pinned(chat: string): Promise<ChatMessage[]> {
+    return this.#store.pinned(chat);
+  }
+
+  /** How many messages have to be loaded to show this one. */
+  async distanceTo(chat: string, seq: number): Promise<number> {
+    return this.#store.distanceTo(chat, seq);
+  }
+
+  async setArchived(chat: string, isArchived: boolean): Promise<void> {
+    await this.#store.setConversation(chat, { isArchived });
+    this.#changed(chat);
+  }
+
+  /** No notifications from this chat until then. 0 ends it. */
+  async mute(chat: string, mutedUntil: number): Promise<void> {
+    await this.#store.setConversation(chat, { mutedUntil });
+    this.#changed(chat);
+  }
+
+  async settings(): Promise<Settings> {
+    return this.#store.settings();
+  }
+
+  async changeSettings(change: Partial<Settings>): Promise<void> {
+    const { name, about } = change;
+    await this.#store.changeSettings({
+      ...change,
+      ...(name === undefined ? {} : { name: cleanLine(name, LIMITS.name) }),
+      ...(about === undefined ? {} : { about: cleanLine(about, LIMITS.about) }),
+    });
+    this.#changed();
+    this.#sendOutbox();
+  }
+
+  /** Everyone we are in contact with, or have blocked. */
+  async people(): Promise<Person[]> {
+    return this.#store.people();
+  }
+
+  async person(username: string): Promise<Person | undefined> {
+    return this.#store.person(username);
+  }
+
+  /** Asks someone to be our contact, or agrees if they asked first. */
+  async addContact(username: string): Promise<void> {
+    if (username === this.username) throw new SendError('You cannot add yourself');
+    await this.#store.addContact(username);
+    this.#changed(username);
+    this.#sendOutbox();
+  }
+
+  /**
+   * Turns down a request and deletes its messages. What they send from now on is thrown away. They
+   * are not told, and only see that nothing is delivered.
+   */
+  async declineContact(username: string): Promise<void> {
+    await this.#oneAtATime(async () => {
+      await this.#store.deleteConversation(username);
+      await this.#store.setRelation(username, 'declined');
+    });
+    this.#changed(username);
+  }
+
+  /** They no longer get our name, and have to ask again before they learn what we have read. */
+  async removeContact(username: string): Promise<void> {
+    await this.#store.setRelation(username, 'none');
+    this.#changed(username);
+  }
+
+  /** Takes effect here at once, and on the server as soon as it can be reached. */
+  async setBlocked(username: string, isBlocked: boolean): Promise<void> {
+    if (username === this.username) throw new SendError('You cannot block yourself');
+    await this.#oneAtATime(() => this.#store.setBlocked(username, isBlocked));
+    this.#changed(username);
+    if (this.#connection?.isOpen) await this.#sendBlocks();
+  }
+
+  /** One at a time, or a block and its end could reach the server in the wrong order. */
+  #sendBlocks(): Promise<void> {
+    this.#lastBlocks = this.#lastBlocks.then(() => this.#sendBlocksOnce());
+    return this.#lastBlocks;
+  }
+
+  /** Tells the server about blocks that it does not know yet. */
+  async #sendBlocksOnce(): Promise<void> {
+    try {
+      for (const { username, isBlocked, isBlockPending } of await this.#store.people()) {
+        if (!isBlockPending) continue;
+        await this.#api.setBlocked(username, isBlocked).catch((error: unknown) => {
+          // Without such a user there is nothing to block.
+          if (!(error instanceof ApiError && error.code === 'unknown_user')) throw error;
+        });
+        await this.#store.blockIsKnown(username, isBlocked);
+        this.#changed(username);
+      }
+    } catch (error) {
+      this.#report(error); // Tried again with the next connection.
+    }
+  }
+
+  /** Tells the other user that we are writing, if the settings allow it. Not in groups. */
+  async startedTyping(chat: string): Promise<void> {
+    const now = Date.now();
+    if (now - (this.#lastTyping.get(chat) ?? 0) < TYPING_INTERVAL_MS) return;
+    this.#lastTyping.set(chat, now);
+    const person = await this.#store.person(chat);
+    if (person?.relation !== 'accepted' || person.isBlocked) return;
+    if ((await this.#store.settings()).sendsTyping) this.#connection?.sendTyping(chat);
+  }
+
+  /** Whether the other user told us a moment ago that they are writing. */
+  isTyping(peer: string): boolean {
+    return this.#typing.has(peer);
+  }
+
+  async #receiveTyping(from: string): Promise<void> {
+    const person = await this.#store.person(from);
+    if (person?.relation !== 'accepted' || person.isBlocked || !this.#isRunning) return;
+    clearTimeout(this.#typing.get(from));
+    const timer = setTimeout(() => {
+      this.#stoppedTyping(from);
+    }, TYPING_LIFETIME_MS);
+    this.#typing.set(from, timer);
+    this.#notify();
+  }
+
+  #stoppedTyping(from: string): void {
+    clearTimeout(this.#typing.get(from));
+    if (this.#typing.delete(from)) this.#notify();
+  }
+
+  async group(chat: string): Promise<GroupInfo | undefined> {
+    const id = groupIdOf(chat);
+    return id === undefined ? undefined : this.#store.groupInfo(id);
+  }
+
+  /** Creates a group and invites contacts. Returns the key of its chat. */
+  async createGroup(name: string, usernames: string[]): Promise<string> {
+    const { keys } = await this.#author();
+    const nonce = toHex(crypto.getRandomValues(new Uint8Array(16)));
+    const first: GroupAction = {
+      do: 'create',
+      name: cleanLine(name, LIMITS.name),
+      about: '',
+      keys,
+      nonce,
+    };
+    const invitations = await this.#invitations(usernames);
+    const id = await this.#changeGroup(null, [first, ...invitations]);
+    return groupChat(id);
+  }
+
+  async invite(chat: string, usernames: string[]): Promise<void> {
+    await this.#changeGroup(chat, await this.#invitations(usernames));
+  }
+
+  /** Accepts an invitation. */
+  async joinGroup(chat: string): Promise<void> {
+    await this.#changeGroup(chat, [{ do: 'join' }]);
+  }
+
+  /** Leaves a group, or turns down an invitation. */
+  async leaveGroup(chat: string): Promise<void> {
+    await this.#changeGroup(chat, [{ do: 'leave' }]);
+  }
+
+  async removeMember(chat: string, user: string): Promise<void> {
+    await this.#changeGroup(chat, [{ do: 'remove', user }]);
+  }
+
+  async setAdmin(chat: string, user: string, isAdmin: boolean): Promise<void> {
+    await this.#changeGroup(chat, [{ do: 'role', user, isAdmin }]);
+  }
+
+  async describeGroup(chat: string, name: string, about: string): Promise<void> {
+    await this.#changeGroup(chat, [
+      { do: 'info', name: cleanLine(name, LIMITS.name), about: cleanLine(about, LIMITS.about) },
+    ]);
+  }
+
+  async #author() {
+    const { identity, signingPrivateKey } = await this.#account();
+    const keys: MemberKeys = {
+      identityKey: toBase64(identity.identityKey),
+      signingKey: toBase64(identity.signingKey),
+    };
+    return { username: this.username, signingKey: keys.signingKey, signingPrivateKey, keys };
+  }
+
+  /** An invitation names the keys that we know, so that all members use the same ones. */
+  async #invitations(usernames: string[]): Promise<GroupAction[]> {
+    const actions: GroupAction[] = [];
+    for (const user of usernames) {
+      const person = await this.#store.person(user);
+      if (person?.relation !== 'accepted' || person.isBlocked) {
+        throw new SendError(`${user} is not one of your contacts`);
+      }
+      const contact = await this.#store.contact(user);
+      checkNotBlocked(contact);
+      if (!contact) throw new SendError(`The keys of ${user} are not known yet`);
+      const { identityKey, signingKey } = contact.identity;
+      const keys = { identityKey: toBase64(identityKey), signingKey: toBase64(signingKey) };
+      actions.push({ do: 'invite', user, keys });
+    }
+    return actions;
+  }
+
+  /** Makes changes that build on each other. Either all of them count or none. */
+  async #changeGroup(chat: string | null, actions: GroupAction[]): Promise<string> {
+    const id = await this.#oneAtATime(async () => {
+      const known = chat === null ? undefined : groupIdOf(chat);
+      const stored = known === undefined ? undefined : await this.#store.group(known);
+      const view = stored && this.#store.viewOf(stored);
+      if (chat !== null && !view) throw new SendError('This group is not known');
+      if (stored?.restoredFrom) throw new SendError(RESTORED);
+      const author = await this.#author();
+      const changes: Change[] = [];
+      let state: GroupState | null = view?.chain ?? null;
+      for (const action of actions) {
+        const made = await makeChange(state, author, action);
+        if (!made) throw new SendError('The group does not allow this');
+        changes.push(made.change);
+        ({ state } = made);
+      }
+      if (!state) throw new SendError('There is nothing to change');
+      await this.#store.saveOwnChanges(state.id, changes);
+      return state.id;
+    });
+    this.#changed(groupChat(id));
+    this.#sendOutbox();
+    return id;
+  }
+
+  /**
+   * Two administrators can change a group at the same moment, and then only one change counts. If
+   * that was not ours, we make ours again on top of it, as far as the rules still allow it.
+   */
+  async #repeatLostChanges(id: string): Promise<void> {
+    const stored = await this.#store.group(id);
+    const view = stored && this.#store.viewOf(stored);
+    if (!view || stored.restoredFrom) return;
+    const done = new Set([...stored.settled, ...view.path.map(({ hash }) => hash)]);
+    const lost = stored.changes
+      .filter(({ hash, content }) => content.by === this.username && !done.has(hash))
+      .sort((a, b) => a.content.number - b.content.number);
+    if (lost.length === 0) return;
+    const author = await this.#author();
+    const changes: Change[] = [];
+    let state: GroupState = view.chain;
+    for (const { content } of lost) {
+      const made = await makeChange(state, author, content.action);
+      if (!made) continue; // No longer needed, or no longer allowed.
+      changes.push(made.change);
+      ({ state } = made);
+    }
+    const settled = lost.map(({ hash }) => hash);
+    await this.#store.saveOwnChanges(id, changes, settled);
   }
 
   /**
@@ -255,13 +832,15 @@ export class ChatClient {
     return this.#store.conversations();
   }
 
-  /** The newest messages with one user, oldest first. */
-  async messages(peer: string, limit = 100): Promise<ChatMessage[]> {
+  /** The newest messages of a chat, oldest first. */
+  async messages(peer: string, limit = 100): Promise<ShownMessage[]> {
     return this.#store.messages(peer, limit);
   }
 
   async markRead(peer: string): Promise<void> {
-    if (await this.#store.markRead(peer)) this.#changed(peer);
+    if (!(await this.#store.markRead(peer))) return;
+    this.#changed(peer);
+    this.#sendOutbox();
   }
 
   /** What we know about a user's keys. Undefined until the first message with them. */
@@ -275,20 +854,48 @@ export class ChatClient {
         { username: peer, identity: contact.newIdentity ?? contact.identity },
       ),
       isVerified: contact.isVerified ?? false,
+      verifiedAt: contact.verifiedAt ?? null,
+      wasVerified: contact.wasVerified ?? false,
       hasNewKeys: contact.newIdentity !== undefined,
       missingMessages: await this.#store.missingMessages(peer),
+      unconfirmedMessages: await this.#store.unconfirmedMessages(peer),
     };
   }
 
   /** Records whether the user has compared the safety number. */
   async markVerified(peer: string, isVerified = true): Promise<void> {
     await this.#store.markVerified(peer, isVerified);
+    await this.#record(isVerified ? 'verified' : 'unverified', { user: peer });
     this.#changed(peer);
+  }
+
+  /**
+   * Compares the number that the contact read out or sent another way with ours. Marks the contact
+   * as verified if they are the same, and warns if they are not.
+   */
+  async compareSafetyNumber(
+    peer: string,
+    typed: string,
+  ): Promise<'same' | 'different' | 'incomplete'> {
+    const info = await this.contact(peer);
+    const digits = typed.replace(/\D/g, '');
+    const ours = info?.safetyNumber.replace(/\D/g, '');
+    if (!ours || digits.length !== ours.length) return 'incomplete';
+    if (digits !== ours) {
+      await this.#store.markVerified(peer, false);
+      await this.#record('verification-failed', { user: peer });
+      this.#changed(peer);
+      return 'different';
+    }
+    if (!info?.hasNewKeys) await this.markVerified(peer);
+    return 'same';
   }
 
   /** Allows sending again, using the new keys. They are not verified yet. */
   async acceptNewKeys(peer: string): Promise<void> {
     await this.#oneAtATime(() => this.#store.acceptNewIdentity(peer));
+    this.#waitingForPrekey.delete(peer);
+    await this.#record('keys-accepted', { user: peer });
     this.#changed(peer);
   }
 
@@ -296,17 +903,19 @@ export class ChatClient {
   async close(): Promise<void> {
     this.#isRunning = false;
     clearTimeout(this.#outboxTimer);
+    clearInterval(this.#upkeepTimer);
+    for (const from of this.#typing.keys()) this.#stoppedTyping(from);
     this.#connection?.close();
     this.#retryNow();
     await Promise.all([this.#reconnectLoop, this.#outboxLoop]);
-    await this.#lastTask;
+    await Promise.all([this.#lastTask, this.#lastBlocks]);
     this.#store.close();
   }
 
-  /** Something about one user changed. */
-  #changed(peer: string): void {
+  /** Something about these chats changed. */
+  #changed(...chats: string[]): void {
     this.#revision += 1;
-    this.#revisions.set(peer, this.revisionOf(peer) + 1);
+    for (const chat of chats) this.#revisions.set(chat, this.revisionOf(chat) + 1);
     this.#notify();
   }
 
@@ -329,6 +938,7 @@ export class ChatClient {
         this.#connection = await this.#connect();
         failures = 0;
         this.#setStatus('online');
+        void this.#sendBlocks();
         this.#sendOutbox();
         await this.#connection.closed;
       } catch (error) {
@@ -356,6 +966,16 @@ export class ChatClient {
         this.#prekeysOnServer = remaining;
         void this.#oneAtATime(() => this.#refillPrekeys()).catch((error: unknown) => {
           this.#report(error); // The server tells us again after the next use or connection.
+        });
+      },
+      onLogin: () => {
+        void this.#checkLogins().catch((error: unknown) => {
+          this.#report(error); // The next login checks again.
+        });
+      },
+      onTyping: (from) => {
+        void this.#receiveTyping(from).catch((error: unknown) => {
+          this.#report(error);
         });
       },
       onError: (error) => {
@@ -407,7 +1027,11 @@ export class ChatClient {
    * again, and the recipient ignores the copy because it has the same ID.
    */
   async #sendOutboxOnce(): Promise<void> {
-    const blockedPeers = new Set<string>();
+    const now = Date.now();
+    const blockedPeers = new Set<string>(
+      [...this.#waitingForPrekey].flatMap(([peer, until]) => (until > now ? [peer] : [])),
+    );
+    if (blockedPeers.size > 0) this.#retryOutboxLater(OLD_PREKEY_RETRY_MS);
     if (!this.#connection?.isOpen) return;
     for (const entry of await this.#store.outbox()) {
       if (blockedPeers.has(entry.peer)) continue;
@@ -416,18 +1040,22 @@ export class ChatClient {
         if (!payload) continue;
         await this.#connection.send(entry.peer, payload);
         await this.#store.markSent(entry);
-        if (entry.messageSeq !== null) this.#changed(entry.peer); // Receipts are not shown.
+        if (entry.messageSeq !== null) this.#changed(chatOf(entry)); // Receipts are not shown.
       } catch (error) {
         const problem = permanentProblem(error);
         if (problem) {
-          if (error instanceof IdentityChangedError) {
-            await this.#store.blockChangedIdentity(entry.peer, error.newIdentity);
-          }
+          if (error instanceof IdentityChangedError) await this.#blockChanged(entry.peer, error);
           await this.#store.markFailed(entry, problem);
-          this.#changed(entry.peer);
+          this.#changed(entry.peer, chatOf(entry));
           this.#report(error);
         } else if (error instanceof ConnectionLostError) {
           return; // Continues after reconnecting.
+        } else if (error instanceof OldPrekeyError) {
+          this.#waitingForPrekey.set(entry.peer, Date.now() + OLD_PREKEY_RETRY_MS);
+          blockedPeers.add(entry.peer);
+          this.#retryOutboxLater(OLD_PREKEY_RETRY_MS);
+          this.#report(error);
+          await this.#record('old-prekey', { user: entry.peer });
         } else {
           this.#retryOutboxLater();
           // A full queue only concerns this recipient. Anything else concerns every message.
@@ -438,11 +1066,17 @@ export class ChatClient {
     }
   }
 
-  #retryOutboxLater(): void {
+  async #blockChanged(peer: string, { newIdentity }: IdentityChangedError): Promise<void> {
+    if (await this.#store.blockChangedIdentity(peer, newIdentity)) {
+      await this.#record('keys-changed', { user: peer });
+    }
+  }
+
+  #retryOutboxLater(delay = RETRY_DELAY_MS): void {
     clearTimeout(this.#outboxTimer);
     this.#outboxTimer = setTimeout(() => {
       this.#sendOutbox();
-    }, RETRY_DELAY_MS);
+    }, delay);
   }
 
   /** The encrypted form of an outbox entry, or null if it must no longer be sent. */
@@ -454,10 +1088,13 @@ export class ChatClient {
   }
 
   /** Encrypts an outbox entry, starting a session first if needed. */
-  async #seal({ peer, content, ...rest }: OutboxEntry) {
+  async #seal({ peer, content, ...rest }: OutboxEntry): Promise<Bytes> {
     const session = (await this.#store.sendingSession(peer)) ?? (await this.#startSession(peer));
     const recipient = (await this.#store.contact(peer))?.identity;
     if (!recipient) throw new UnknownSessionError(`No identity is saved for ${peer}`);
+    if (rest.expects && !hasKeys(recipient, rest.expects)) {
+      throw new MemberKeysError(`The group knows other keys for ${peer}`);
+    }
     const { identity } = await this.#account();
     const reference: SessionReference = session.handshake
       ? { type: 'handshake', handshake: session.handshake }
@@ -480,22 +1117,16 @@ export class ChatClient {
   }
 
   async #createAccount(): Promise<Account> {
-    const [identityPair, signingPair, signedPrekeyPair] = await Promise.all([
+    const [identityPair, signingPair] = await Promise.all([
       generateEcdhKeyPair(),
       generateSigningKeyPair(),
-      generateEcdhKeyPair(),
     ]);
-    const publicKey = await exportPublicKey(signedPrekeyPair.publicKey);
     const account: Account = {
       identity: await createSignedIdentity(identityPair, signingPair),
       identityPrivateKey: identityPair.privateKey,
       signingPrivateKey: signingPair.privateKey,
-      signedPrekey: {
-        keyId: SIGNED_PREKEY_ID,
-        publicKey,
-        signature: await sign(signingPair.privateKey, 'signedPrekey', publicKey),
-        privateKey: signedPrekeyPair.privateKey,
-      },
+      signedPrekey: await createSignedPrekey(signingPair.privateKey, 1),
+      previousPrekeys: [],
       nextPrekeyId: 1,
       isRegistered: false,
     };
@@ -532,8 +1163,15 @@ export class ChatClient {
 
   async #startSession(peer: string): Promise<Session> {
     const bundle = await this.#api.fetchBundle(peer);
-    checkIdentity(peer, (await this.#store.contact(peer))?.identity, bundle.identity);
+    const contact = await this.#store.contact(peer);
+    checkIdentity(peer, contact?.identity, bundle.identity);
     const { secret, sessionId, handshake } = await startHandshake(await this.#account(), bundle);
+    const { keyId, createdAt } = bundle.signedPrekey;
+    const isOlder =
+      contact?.prekeyId !== undefined && (createdAt === null || keyId < contact.prekeyId);
+    if (isOlder || (createdAt !== null && createdAt < Date.now() - MAX_PREKEY_AGE_MS)) {
+      throw new OldPrekeyError(`The server offers an old key of ${peer}`);
+    }
     const session: Session = {
       peer,
       id: toHex(sessionId),
@@ -541,16 +1179,23 @@ export class ChatClient {
       handshake,
     };
     // Saved before anything is sent, so we can always read the reply.
-    await this.#store.saveNewSession(session, bundle.identity);
+    await this.#store.saveNewSession(
+      session,
+      bundle.identity,
+      createdAt === null ? undefined : keyId,
+    );
+    this.#waitingForPrekey.delete(peer);
+    if (!bundle.oneTimePrekey) await this.#record('no-one-time-prekey', { user: peer });
     return session;
   }
 
   /** Decrypts, saves and then acknowledges one message. Never throws. */
   async #receive({ id, from, payload }: IncomingMessage): Promise<void> {
     try {
-      await this.#openAndSave(from, payload);
+      const effects = await this.#openAndSave(from, payload);
       this.#connection?.acknowledge(id);
-      this.#changed(from);
+      this.#changed(from, ...(effects?.chats ?? []));
+      if (effects?.notice) this.#tell(effects.notice);
       this.#sendOutbox(); // Tells the sender that the message arrived.
     } catch (error) {
       this.#report(error);
@@ -559,9 +1204,7 @@ export class ChatClient {
       if (!PERMANENT_ERRORS.some((type) => error instanceof type)) return;
       const problem = error instanceof IdentityChangedError ? 'identity_changed' : 'unreadable';
       try {
-        if (error instanceof IdentityChangedError) {
-          await this.#store.blockChangedIdentity(from, error.newIdentity);
-        }
+        if (error instanceof IdentityChangedError) await this.#blockChanged(from, error);
         await this.#store.saveUnreadable(from, id, problem);
         this.#connection?.acknowledge(id);
         this.#changed(from);
@@ -572,11 +1215,11 @@ export class ChatClient {
     }
   }
 
-  async #openAndSave(from: string, encodedPayload: string): Promise<void> {
+  async #openAndSave(from: string, encodedPayload: string): Promise<Effects | undefined> {
     const payload = fromBase64(encodedPayload);
     const { session: reference, messageId } = readUnverifiedHeader(payload);
     // The server repeats a message when our acknowledgement was lost.
-    if (await this.#store.isHandled(from, toHex(messageId))) return;
+    if (await this.#store.isHandled(from, toHex(messageId))) return undefined;
 
     const handshake = reference.type === 'handshake' ? reference.handshake : null;
     const sessionId = toHex(
@@ -592,19 +1235,26 @@ export class ChatClient {
     if (!ratchet) {
       if (!handshake) throw new UnknownSessionError('The message belongs to an unknown session');
       checkIdentity(from, known.identity, handshake.identity);
+      if (known.hasEnded) {
+        await this.#record('replay-refused', { user: from });
+        throw new UnknownSessionError('The message starts a session that has ended');
+      }
       const isMissingPrekey = handshake.oneTimePrekeyId !== null && !known.oneTimePrekey;
-      if (handshake.signedPrekeyId !== account.signedPrekey.keyId || isMissingPrekey) {
+      const signedPrekey = [account.signedPrekey, ...account.previousPrekeys].find(
+        ({ keyId }) => keyId === handshake.signedPrekeyId,
+      );
+      if (!signedPrekey || isMissingPrekey) {
         throw new UnknownSessionError('The message uses a prekey this device does not have');
       }
       const { secret } = await acceptHandshake(
         account,
         {
-          signedPrekey: account.signedPrekey.privateKey,
+          signedPrekey: signedPrekey.privateKey,
           oneTimePrekey: known.oneTimePrekey?.privateKey ?? null,
         },
         handshake,
       );
-      ratchet = await acceptRatchet(secret, account.signedPrekey);
+      ratchet = await acceptRatchet(secret, signedPrekey);
       sender = handshake.identity;
     }
     if (!sender) throw new UnknownSessionError(`No identity is saved for ${from}`);
@@ -614,17 +1264,41 @@ export class ChatClient {
       { senderId: from, recipientId: this.username, sender, recipient: account.identity },
       payload,
     );
+    const content = decodeContent(text);
+    // The signatures have to be checked first, because the database does not wait for that.
+    const isLog = content.type === 'group-log';
+    if (content.type === 'text' && !content.in) this.#stoppedTyping(from);
     const message = {
       peer: from,
       id: toHex(header.messageId),
       // The sender's clock may be wrong, but a message cannot come from the future.
       sentAt: Math.min(header.sentAt, Date.now()),
-      content: decodeContent(text),
+      content,
+      // Only a message that was skipped uses up one of these keys.
+      ...(state.skippedKeys.length < ratchet.skippedKeys.length ? { isLate: true as const } : {}),
+      ...(isLog ? { changes: await openChanges(content.changes) } : {}),
     };
     // The sender has the session, so our own messages no longer need the handshake.
-    const session: Session = { peer: from, id: sessionId, ratchet: state, handshake: null };
+    const session: Session = {
+      ...known.session,
+      peer: from,
+      id: sessionId,
+      ratchet: state,
+      handshake: null,
+    };
     const usedPrekeyId = known.session ? null : (handshake?.oneTimePrekeyId ?? null);
-    await this.#store.saveReceived(message, session, sender, usedPrekeyId);
+    const effects = await this.#store.saveReceived(message, session, sender, usedPrekeyId);
+    if (state.skippedKeys.length > ratchet.skippedKeys.length) {
+      const count = await this.#store.missingMessages(from);
+      if (count > 0) await this.#record('messages-missing', { user: from, count });
+    }
+    if (isLog) {
+      // Whatever goes wrong here, the message itself is saved. The next change tries again.
+      await this.#repeatLostChanges(content.group).catch((error: unknown) => {
+        this.#report(error);
+      });
+    }
+    return effects;
   }
 
   /** Runs tasks that read and change sessions in order, never overlapping. */
@@ -635,15 +1309,35 @@ export class ChatClient {
   }
 }
 
+/** The chat that an entry in the outbox belongs to. */
+function chatOf({ peer, content }: OutboxEntry): string {
+  return 'in' in content ? groupChat(content.in.group) : peer;
+}
+
+/** Throws if a text does not fit into one message, with room for what comes with it. */
+function checkLength(text: string): void {
+  const content: Content = { type: 'text', text };
+  if (new TextEncoder().encode(encodeContent(content)).length > MAX_CONTENT_BYTES) {
+    throw new SendError('The message is too long');
+  }
+}
+
 /** Why a message can never be sent, or null if trying again may help. */
 function permanentProblem(error: unknown): Problem | null {
-  if (error instanceof IdentityChangedError) return 'identity_changed';
+  if (error instanceof IdentityChangedError || error instanceof MemberKeysError) {
+    return 'identity_changed';
+  }
   if (error instanceof InvalidSignatureError || error instanceof InvalidPublicKeyError) {
     return 'invalid_keys';
   }
-  const isUnknownUser =
-    (error instanceof ApiError || error instanceof RefusedError) && error.code === 'unknown_user';
-  return isUnknownUser ? 'unknown_user' : null;
+  if (!(error instanceof ApiError || error instanceof RefusedError)) return null;
+  return error.code === 'unknown_user' || error.code === 'blocked' ? error.code : null;
+}
+
+async function createSignedPrekey(signingKey: CryptoKey, keyId: number): Promise<OwnPrekey> {
+  const { publicKey, privateKey } = await generateEcdhKeyPair();
+  const prekey = { keyId, createdAt: Date.now(), publicKey: await exportPublicKey(publicKey) };
+  return { ...prekey, signature: await signPrekey(signingKey, prekey), privateKey };
 }
 
 async function generatePrekeys(count: number): Promise<NewPrekey[]> {

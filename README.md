@@ -11,23 +11,32 @@
 
 ![A conversation between two people, with a delivery state beside each message](docs/images/chat-light.png)
 
-| Sign-up                                                                           | Dark theme                                                  | Settings                                                                                                 | Phone                                                    |
-| --------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| ![Sign-up page with a warning about losing browser data](docs/images/sign-up.png) | ![The same conversation in dark](docs/images/chat-dark.png) | ![Settings with the username, the theme and what the encryption does not hide](docs/images/settings.png) | ![A conversation on a phone](docs/images/phone-dark.png) |
+| Sign-up                                                                           | Dark theme                                                  | Settings                                                                                                 | Security                                                                                                          | Phone                                                    |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| ![Sign-up page with a warning about losing browser data](docs/images/sign-up.png) | ![The same conversation in dark](docs/images/chat-dark.png) | ![Settings with the username, the theme and what the encryption does not hide](docs/images/settings.png) | ![Security page with the passphrase, contacts whose keys were not compared, and logins](docs/images/security.png) | ![A conversation on a phone](docs/images/phone-dark.png) |
 
 ## Features
 
 - **End-to-end encryption** in the browser, using only the built-in Web Crypto API for cryptography
 - **A new key for every message**, with a Double Ratchet
-- **Safety numbers** with a QR code, and a warning that blocks sending when someone's keys change
+- **Safety numbers** with a QR code, which the app can compare for you, and a warning that blocks sending when someone's keys change
+- **An optional passphrase** that encrypts what the browser stores, with a lock after some time without use
+- **A security page** with everything that happened, who you have not compared keys with, and all logins to your account
+- **Keys that expire:** signed prekeys are replaced every week, and old keys are deleted
+- **Missing and late messages** are pointed out to both sides
+- **Encrypted backups** of your chats, without any private key
 - **Offline delivery:** messages wait on the server, encrypted, until the other person is back
-- **Delivery states**, reconnection, and sending again without duplicates
+- **Contacts:** requests to accept or decline, blocking that the server enforces, and profiles that it never sees
+- **Groups** of up to 20, encrypted for each member separately, with signed changes and no shared key
+- **Replies, reactions, editing, deleting, forwarding and pinning**
+- **Order in your chats:** search on your device, archive, mute, and notifications while the page is open
+- **Delivery and read states**, typing signals you can turn off, reconnection, and sending again without duplicates
 - **No passwords:** you log in by signing a challenge with a key that stays in your browser
 - **Control over your copy:** send a failed message again, or delete a chat from your browser
 - **Light and dark themes**, for phones, tablets and desktops, usable with the keyboard alone
 
-**Your account and messages exist only in your browser. Clearing its data deletes both, and there is no
-backup.**
+**Your account and messages exist only in your browser. Clearing its data deletes both. A backup file can bring back the
+messages, but not the account.**
 
 ## Security Lab
 
@@ -177,13 +186,16 @@ The details are in [PROTOCOL.md](docs/PROTOCOL.md), including every
 ## Security limits
 
 - **It has not been audited.** The review of this code was done by its own authors.
-- **The server sees metadata:** who writes to whom, when, how often, and how long each message is.
+- **The server sees metadata:** who writes to whom, when, how often, how long each message is, and who blocked whom. It can guess who
+  is in a group.
 - **You have to trust the page.** The server delivers the JavaScript, so a hacked server could send code that leaks
   messages.
 - **Swapped keys go unnoticed until you compare safety numbers.** The app can only detect later changes by itself.
-- **History is not encrypted on the device.** Whoever controls the browser can read it.
-- **It is not post-quantum secure**, and the signed prekey is never replaced.
-- **One device per user**, with no backup and no way to move an account.
+- **History is only encrypted on the device if you set a passphrase.** While the app is unlocked, whoever controls the browser can
+  read it. Private keys are not covered by the passphrase.
+- **A server that holds back every message looks like a friend who is offline.** The app only notices gaps.
+- **It is not post-quantum secure.**
+- **One device per user**, with no way to move an account.
 
 [THREAT_MODEL.md](docs/THREAT_MODEL.md) has the full list, including known weaknesses that are still open. To
 report a new one, see [SECURITY.md](SECURITY.md).

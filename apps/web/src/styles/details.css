@@ -95,3 +95,18 @@
     margin-inline: auto;
   }
 }
+
+.details-person .profile {
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.details-person .form,
+.details-person .button {
+  font-size: var(--text-md);
+}
+
+.details-person .form {
+  text-align: start;
+}

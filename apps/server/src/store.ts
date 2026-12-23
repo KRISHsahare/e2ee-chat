@@ -2,11 +2,18 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { LIMITS } from './config.ts';
 import { transaction } from './database.ts';
-import { CHALLENGE_BYTES, type OneTimePrekey, type Registration } from './validation.ts';
+import {
+  CHALLENGE_BYTES,
+  type OneTimePrekey,
+  type Registration,
+  type SignedPrekey,
+} from './validation.ts';
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
 const SESSION_TOKEN_BYTES = 32;
+/** How exactly the last use of a login is known. Saves a write for every request. */
+const LAST_USE_MS = 60_000;
 
 export interface User {
   id: number;
@@ -15,10 +22,18 @@ export interface User {
 }
 
 export interface Session {
+  id: string;
   tokenHash: string;
   userId: number;
   username: string;
   expiresAt: number;
+}
+
+export interface SessionSummary {
+  id: string;
+  tokenHash: string;
+  createdAt: number;
+  lastUsedAt: number;
 }
 
 export interface KeyBundle {
@@ -27,7 +42,7 @@ export interface KeyBundle {
   identityKey: Bytes;
   identityKeySignature: Bytes;
   signingKey: Bytes;
-  signedPrekey: { keyId: number; publicKey: Bytes; signature: Bytes };
+  signedPrekey: { keyId: number; createdAt: number | null; publicKey: Bytes; signature: Bytes };
   /** Null when the user has none left. */
   oneTimePrekey: OneTimePrekey | null;
 }
@@ -61,11 +76,16 @@ export class Store {
   createUser(registration: Registration): boolean {
     const { username, identityKey, identityKeySignature, signingKey, signedPrekey } = registration;
     return transaction(this.#db, () => {
+      const isRetired = this.#db
+        .prepare('SELECT 1 FROM retired_usernames WHERE username = ?')
+        .get(username);
+      if (isRetired) return false;
       const row = this.#db
         .prepare(
           `INSERT INTO users (username, identity_key, identity_key_signature, signing_key,
-             signed_prekey_id, signed_prekey, signed_prekey_signature, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             signed_prekey_id, signed_prekey, signed_prekey_signature,
+             signed_prekey_created_at, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT (username) DO NOTHING RETURNING id`,
         )
         .get(
@@ -76,6 +96,7 @@ export class Store {
           signedPrekey.keyId,
           signedPrekey.publicKey,
           signedPrekey.signature,
+          signedPrekey.createdAt ?? null,
           Date.now(),
         ) as { id: number } | undefined;
       if (!row) return false;
@@ -88,6 +109,49 @@ export class Store {
     return this.#db
       .prepare('SELECT id, username, signing_key AS signingKey FROM users WHERE username = ?')
       .get(username) as User | undefined;
+  }
+
+  /**
+   * Deletes a user with everything the server has about them, including what they sent that is
+   * still waiting. Only the name stays, so that nobody else can register it.
+   */
+  deleteUser({ id, username }: User): void {
+    transaction(this.#db, () => {
+      for (const sql of [
+        'DELETE FROM messages WHERE sender_id = ?1 OR recipient_id = ?1',
+        'DELETE FROM sessions WHERE user_id = ?1',
+        'DELETE FROM login_challenges WHERE user_id = ?1',
+        'DELETE FROM one_time_prekeys WHERE user_id = ?1',
+        'DELETE FROM users WHERE id = ?1',
+      ]) {
+        this.#db.prepare(sql).run(id);
+      }
+      this.#db
+        .prepare('INSERT INTO retired_usernames (username) VALUES (?) ON CONFLICT DO NOTHING')
+        .run(username);
+    });
+  }
+
+  signedPrekeyId(userId: number): number | undefined {
+    const row = this.#db
+      .prepare('SELECT signed_prekey_id AS id FROM users WHERE id = ?')
+      .get(userId) as { id: number } | undefined;
+    return row?.id;
+  }
+
+  /** Returns false unless the ID is higher than the last, so an old prekey never comes back. */
+  replaceSignedPrekey(
+    userId: number,
+    { keyId, createdAt, publicKey, signature }: SignedPrekey,
+  ): boolean {
+    const { changes } = this.#db
+      .prepare(
+        `UPDATE users SET signed_prekey_id = ?1, signed_prekey = ?2, signed_prekey_signature = ?3,
+           signed_prekey_created_at = ?4
+         WHERE id = ?5 AND signed_prekey_id < ?1`,
+      )
+      .run(keyId, publicKey, signature, createdAt, userId);
+    return changes === 1;
   }
 
   /** Adds one-time prekeys. Throws PrekeyRejectedError and saves none if any is not allowed. */
@@ -129,7 +193,7 @@ export class Store {
         .prepare(
           `SELECT id, identity_key AS identityKey, identity_key_signature AS identityKeySignature,
              signing_key AS signingKey, signed_prekey_id AS keyId, signed_prekey AS publicKey,
-             signed_prekey_signature AS signature
+             signed_prekey_signature AS signature, signed_prekey_created_at AS createdAt
            FROM users WHERE username = ?`,
         )
         .get(username) as
@@ -141,14 +205,15 @@ export class Store {
 
       const oneTimePrekey = withOneTimePrekey ? this.#takePrekey(user.id) : undefined;
 
-      const { identityKey, identityKeySignature, signingKey, keyId, publicKey, signature } = user;
+      const { identityKey, identityKeySignature, signingKey } = user;
+      const { keyId, createdAt, publicKey, signature } = user;
       return {
         userId: user.id,
         username,
         identityKey,
         identityKeySignature,
         signingKey,
-        signedPrekey: { keyId, publicKey, signature },
+        signedPrekey: { keyId, createdAt, publicKey, signature },
         oneTimePrekey: oneTimePrekey ?? null,
       };
     });
@@ -187,32 +252,106 @@ export class Store {
   }
 
   /** Creates a session and returns its token. The token itself is not stored. */
-  createSession(userId: number, lifetimeMs: number): string {
+  createSession(userId: number, lifetimeMs: number, idleMs: number): { id: string; token: string } {
     const now = Date.now();
+    const id = randomUUID();
     const token = randomBytes(SESSION_TOKEN_BYTES).toString('base64url');
-    this.#db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
     this.#db
-      .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
-      .run(hashToken(token), userId, now + lifetimeMs);
-    return token;
+      .prepare('DELETE FROM sessions WHERE expires_at <= ? OR last_used_at <= ?')
+      .run(now, now - idleMs);
+    this.#db
+      .prepare(
+        `INSERT INTO sessions (token_hash, id, user_id, created_at, last_used_at, expires_at)
+         VALUES (?1, ?2, ?3, ?4, ?4, ?5)`,
+      )
+      .run(hashToken(token), id, userId, now, now + lifetimeMs);
+    return { id, token };
   }
 
-  findSession(token: string): Session | undefined {
+  /** Finds the session for a token, and records that it was used. */
+  findSession(token: string, idleMs: number): Session | undefined {
     const tokenHash = hashToken(token);
+    const now = Date.now();
     const row = this.#db
       .prepare(
-        `SELECT user_id AS userId, username, expires_at AS expiresAt
+        `SELECT sessions.id AS id, user_id AS userId, username, expires_at AS expiresAt
          FROM sessions JOIN users ON users.id = user_id
-         WHERE token_hash = ? AND expires_at > ?`,
+         WHERE token_hash = ? AND expires_at > ? AND last_used_at > ?`,
       )
-      .get(tokenHash, Date.now()) as Omit<Session, 'tokenHash'> | undefined;
-    return row && { ...row, tokenHash: tokenHash.toString('hex') };
+      .get(tokenHash, now, now - idleMs) as Omit<Session, 'tokenHash'> | undefined;
+    if (!row) return undefined;
+    const session = { ...row, tokenHash: tokenHash.toString('hex') };
+    this.touchSession(session);
+    return session;
   }
 
-  deleteSession(session: Session): void {
+  touchSession({ tokenHash }: Session): void {
+    const now = Date.now();
+    this.#db
+      .prepare('UPDATE sessions SET last_used_at = ? WHERE token_hash = ? AND last_used_at <= ?')
+      .run(now, Buffer.from(tokenHash, 'hex'), now - LAST_USE_MS);
+  }
+
+  /** A user's logins that still work, newest first. */
+  sessionsOf(userId: number, idleMs: number): SessionSummary[] {
+    const now = Date.now();
+    const rows = this.#db
+      .prepare(
+        `SELECT id, token_hash AS tokenHash, created_at AS createdAt, last_used_at AS lastUsedAt
+         FROM sessions WHERE user_id = ? AND expires_at > ? AND last_used_at > ?
+         ORDER BY created_at DESC`,
+      )
+      .all(userId, now, now - idleMs) as unknown as (Omit<SessionSummary, 'tokenHash'> & {
+      tokenHash: Bytes;
+    })[];
+    return rows.map((row) => ({ ...row, tokenHash: Buffer.from(row.tokenHash).toString('hex') }));
+  }
+
+  deleteSession({ tokenHash }: Pick<Session, 'tokenHash'>): void {
     this.#db
       .prepare('DELETE FROM sessions WHERE token_hash = ?')
-      .run(Buffer.from(session.tokenHash, 'hex'));
+      .run(Buffer.from(tokenHash, 'hex'));
+  }
+
+  /**
+   * Blocks a user, and deletes what they sent that is still waiting. Returns false if there are too
+   * many blocked users.
+   */
+  block(userId: number, blockedId: number): boolean {
+    return transaction(this.#db, () => {
+      this.#db
+        .prepare(
+          `INSERT INTO blocks (user_id, blocked_id)
+           SELECT ?1, ?2 WHERE (SELECT count(*) FROM blocks WHERE user_id = ?1) < ?3
+           ON CONFLICT DO NOTHING`,
+        )
+        .run(userId, blockedId, LIMITS.blockedUsers);
+      const isBlocked = this.#db
+        .prepare('SELECT 1 FROM blocks WHERE user_id = ? AND blocked_id = ?')
+        .get(userId, blockedId);
+      if (!isBlocked) return false;
+      this.#db
+        .prepare('DELETE FROM messages WHERE recipient_id = ? AND sender_id = ?')
+        .run(userId, blockedId);
+      return true;
+    });
+  }
+
+  unblock(userId: number, blockedId: number): void {
+    this.#db
+      .prepare('DELETE FROM blocks WHERE user_id = ? AND blocked_id = ?')
+      .run(userId, blockedId);
+  }
+
+  /** Whether either of two users has blocked the other. */
+  isBlockedBetween(userId: number, otherId: number): boolean {
+    const row = this.#db
+      .prepare(
+        `SELECT 1 FROM blocks
+         WHERE (user_id = ?1 AND blocked_id = ?2) OR (user_id = ?2 AND blocked_id = ?1)`,
+      )
+      .get(userId, otherId);
+    return row !== undefined;
   }
 
   /** Queues a message and returns its ID, or undefined if the sender has too many waiting. */

@@ -28,10 +28,23 @@ export interface SignedIdentity extends PublicIdentity {
   identityKeySignature: Bytes;
 }
 
+export interface PrekeyDetails {
+  keyId: number;
+  /** Milliseconds since 1970, by its owner's clock. */
+  createdAt: number;
+  publicKey: Bytes;
+}
+
+export interface SignedPrekey extends Omit<PrekeyDetails, 'createdAt'> {
+  /** Null in the older form, whose signature covers neither the ID nor a date. */
+  createdAt: number | null;
+  signature: Bytes;
+}
+
 /** What a sender needs to start a conversation. The server provides it, so it is not trusted. */
 export interface PrekeyBundle {
   identity: SignedIdentity;
-  signedPrekey: { keyId: number; publicKey: Bytes; signature: Bytes };
+  signedPrekey: SignedPrekey;
   oneTimePrekey: { keyId: number; publicKey: Bytes } | null;
 }
 
@@ -68,12 +81,38 @@ export async function createSignedIdentity(
   };
 }
 
+/** Signs a prekey together with its ID and date, so that the server can change none of them. */
+export async function signPrekey(
+  signingPrivateKey: CryptoKey,
+  prekey: PrekeyDetails,
+): Promise<Bytes> {
+  return sign(signingPrivateKey, 'datedPrekey', prekeyBytes(prekey));
+}
+
+/** ID (4 bytes), date (8 bytes), key (65 bytes). Fixed lengths leave only one way to read it. */
+function prekeyBytes({ keyId, createdAt, publicKey }: PrekeyDetails): Bytes {
+  const start = new Uint8Array(12);
+  const view = new DataView(start.buffer);
+  view.setUint32(0, keyId);
+  view.setBigUint64(4, BigInt(createdAt));
+  return concatBytes(start, publicKey);
+}
+
+async function verifyPrekey(signingKey: CryptoKey, prekey: SignedPrekey): Promise<boolean> {
+  const { keyId, createdAt, publicKey, signature } = prekey;
+  if (createdAt === null) return verify(signingKey, 'signedPrekey', signature, publicKey);
+  // It comes from the server, which could send anything, and BigInt throws for fractions.
+  if (!Number.isSafeInteger(createdAt) || createdAt < 0) return false;
+  return verify(signingKey, 'datedPrekey', signature, prekeyBytes({ keyId, createdAt, publicKey }));
+}
+
 /**
  * Starts a conversation, as the sender. Throws InvalidSignatureError or InvalidPublicKeyError
  * before using any key that does not check out.
  *
  * This proves that the bundle's keys belong together, not that they belong to the right person.
- * The caller must compare the identity with the one it already knows.
+ * The caller must compare the identity with the one it already knows, and decide whether the
+ * prekey is too old.
  */
 export async function startHandshake(
   sender: OwnIdentity,
@@ -81,7 +120,7 @@ export async function startHandshake(
 ): Promise<HandshakeResult & { handshake: Handshake }> {
   const { signedPrekey, oneTimePrekey } = bundle;
   const { identityKey, signingKey } = await importIdentity(bundle.identity);
-  if (!(await verify(signingKey, 'signedPrekey', signedPrekey.signature, signedPrekey.publicKey))) {
+  if (!(await verifyPrekey(signingKey, signedPrekey))) {
     throw new InvalidSignatureError('The signature on the prekey is not valid');
   }
 

@@ -7,11 +7,13 @@ import { Icon } from './Icon.tsx';
 interface KeyChangeWarningProps {
   client: ChatClient;
   peer: string;
+  /** Whether the user had compared the old keys. */
+  wasVerified: boolean;
   onCompare: () => void;
 }
 
 /** Takes the place of the message box until the user accepts the new keys. */
-export function KeyChangeWarning({ client, peer, onCompare }: KeyChangeWarningProps) {
+export function KeyChangeWarning({ client, peer, wasVerified, onCompare }: KeyChangeWarningProps) {
   const attempt = useAttempt();
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -25,6 +27,11 @@ export function KeyChangeWarning({ client, peer, onCompare }: KeyChangeWarningPr
         Someone may be pretending to be {peer} to read your messages. You cannot send anything until
         you accept the new keys.
       </p>
+      {wasVerified && (
+        <p>
+          <strong>You had compared the old keys with {peer}.</strong> These are different ones.
+        </p>
+      )}
       <p>
         Meet or call {peer} first, and compare the new safety number. If the numbers differ, or{' '}
         {peer} knows nothing about new keys, do not accept.

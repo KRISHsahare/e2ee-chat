@@ -1,15 +1,38 @@
-import type { PrekeyBundle, SignedIdentity } from '@e2ee-chat/crypto';
+import type { PrekeyBundle, SignedIdentity, SignedPrekey } from '@e2ee-chat/crypto';
 import { fromBase64, toBase64 } from './encoding.ts';
 import { ApiError } from './errors.ts';
 import type { OneTimePrekey } from './key-store.ts';
 
 type PublicPrekey = Pick<OneTimePrekey, 'keyId' | 'publicKey'>;
 
+interface EncodedPrekey {
+  keyId: number;
+  createdAt: number | null;
+  publicKey: string;
+  signature: string;
+}
+
+/** One login of this account, as the server tells it. */
+export interface Login {
+  id: string;
+  createdAt: number;
+  lastUsedAt: number;
+  isCurrent: boolean;
+  isConnected: boolean;
+}
+
+export interface LoginResult {
+  sessionId: string;
+  /** Which of our signed prekeys the server gives to others. */
+  signedPrekeyId: number;
+  oneTimePrekeysRemaining: number;
+}
+
 interface BundleResponse {
   identityKey: string;
   identityKeySignature: string;
   signingKey: string;
-  signedPrekey: { keyId: number; publicKey: string; signature: string };
+  signedPrekey: EncodedPrekey;
   oneTimePrekey: { keyId: number; publicKey: string } | null;
 }
 
@@ -26,7 +49,7 @@ export class Api {
   async register(
     username: string,
     identity: SignedIdentity,
-    signedPrekey: PrekeyBundle['signedPrekey'],
+    signedPrekey: SignedPrekey,
     oneTimePrekeys: PublicPrekey[],
   ): Promise<void> {
     await this.#post('/api/register', {
@@ -34,11 +57,7 @@ export class Api {
       identityKey: toBase64(identity.identityKey),
       identityKeySignature: toBase64(identity.identityKeySignature),
       signingKey: toBase64(identity.signingKey),
-      signedPrekey: {
-        keyId: signedPrekey.keyId,
-        publicKey: toBase64(signedPrekey.publicKey),
-        signature: toBase64(signedPrekey.signature),
-      },
+      signedPrekey: encodePrekey(signedPrekey),
       oneTimePrekeys: encodePrekeys(oneTimePrekeys),
     });
   }
@@ -50,18 +69,45 @@ export class Api {
     return fromBase64(response.challenge);
   }
 
-  /** Logs in, which sets the session cookie. Returns how many one-time prekeys are left. */
+  /** Logs in, which sets the session cookie. */
   async logIn(
     username: string,
     challenge: Uint8Array<ArrayBuffer>,
     signature: Uint8Array<ArrayBuffer>,
-  ): Promise<number> {
-    const response = (await this.#post('/api/login', {
+  ): Promise<LoginResult> {
+    return (await this.#post('/api/login', {
       username,
       challenge: toBase64(challenge),
       signature: toBase64(signature),
-    })) as { oneTimePrekeysRemaining: number };
-    return response.oneTimePrekeysRemaining;
+    })) as LoginResult;
+  }
+
+  async logOut(): Promise<void> {
+    await this.#post('/api/logout');
+  }
+
+  async logins(): Promise<Login[]> {
+    return ((await this.#request('GET', '/api/sessions')) as { sessions: Login[] }).sessions;
+  }
+
+  /** Ends one login, or all except this one. */
+  async endLogin(id?: string): Promise<void> {
+    const path = id === undefined ? '' : `/${encodeURIComponent(id)}`;
+    await this.#request('DELETE', `/api/sessions${path}`);
+  }
+
+  async deleteAccount(
+    challenge: Uint8Array<ArrayBuffer>,
+    signature: Uint8Array<ArrayBuffer>,
+  ): Promise<void> {
+    await this.#request('DELETE', '/api/account', {
+      challenge: toBase64(challenge),
+      signature: toBase64(signature),
+    });
+  }
+
+  async replaceSignedPrekey(prekey: SignedPrekey): Promise<void> {
+    await this.#request('PUT', '/api/signed-prekey', encodePrekey(prekey));
   }
 
   /** Adds one-time prekeys. Returns how many are now available. */
@@ -96,6 +142,7 @@ export class Api {
       },
       signedPrekey: {
         keyId: signedPrekey.keyId,
+        createdAt: signedPrekey.createdAt,
         publicKey: fromBase64(signedPrekey.publicKey),
         signature: fromBase64(signedPrekey.signature),
       },
@@ -106,11 +153,17 @@ export class Api {
     };
   }
 
+  /** The server then refuses messages between the two, in both directions. */
+  async setBlocked(username: string, isBlocked: boolean): Promise<void> {
+    const path = `/api/blocks/${encodeURIComponent(username)}`;
+    await this.#request(isBlocked ? 'PUT' : 'DELETE', path);
+  }
+
   async #post(path: string, body?: unknown): Promise<unknown> {
     return this.#request('POST', path, body);
   }
 
-  async #request(method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> {
+  async #request(method: string, path: string, body?: unknown): Promise<unknown> {
     const response = await this.#fetch(`${this.#baseUrl}${path}`, {
       method,
       ...(body === undefined
@@ -122,9 +175,17 @@ export class Api {
       const { error } = (await response.json().catch(() => ({}))) as { error?: string };
       throw new ApiError(response.status, error ?? 'unknown_error');
     }
-    return response.json();
+    return response.status === 204 ? undefined : response.json();
   }
 }
+
+const encodePrekey = ({ keyId, createdAt, publicKey, signature }: SignedPrekey) => ({
+  keyId,
+  // Only an account made by an older app has none.
+  ...(createdAt === null ? {} : { createdAt }),
+  publicKey: toBase64(publicKey),
+  signature: toBase64(signature),
+});
 
 function encodePrekeys(prekeys: PublicPrekey[]) {
   return prekeys.map(({ keyId, publicKey }) => ({ keyId, publicKey: toBase64(publicKey) }));

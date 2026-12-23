@@ -29,7 +29,8 @@ const db = openDatabase(databasePath);
 const { changes } = db
   .prepare(
     `UPDATE users SET identity_key = ?, identity_key_signature = ?, signing_key = ?,
-       signed_prekey = ?, signed_prekey_signature = ? WHERE username = ?`,
+       signed_prekey = ?, signed_prekey_signature = ?, signed_prekey_created_at = NULL
+     WHERE username = ?`,
   )
   .run(
     identity.identityKey,
@@ -53,6 +54,7 @@ const recipientIdentity = {
 };
 const signedPrekey = {
   keyId: bundle.signedPrekey.keyId,
+  createdAt: bundle.signedPrekey.createdAt,
   publicKey: fromBase64(bundle.signedPrekey.publicKey),
   signature: fromBase64(bundle.signedPrekey.signature),
 };

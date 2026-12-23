@@ -2,7 +2,10 @@ const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-di
 const day = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 const shortDay = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
 
+const moment = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
 export const formatTime = (timestamp: number) => time.format(timestamp);
+export const formatMoment = (timestamp: number) => moment.format(timestamp);
 export const formatDay = (timestamp: number) => day.format(timestamp);
 
 export function isSameDay(a: number, b: number): boolean {

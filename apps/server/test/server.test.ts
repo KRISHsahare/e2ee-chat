@@ -125,7 +125,12 @@ describe('login', () => {
     const alice = await Client.start(address, 'alice', 2);
     const response = await alice.logIn();
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ username: 'alice', oneTimePrekeysRemaining: 2 });
+    expect(await response.json()).toEqual({
+      username: 'alice',
+      sessionId: expect.any(String) as string,
+      signedPrekeyId: 1,
+      oneTimePrekeysRemaining: 2,
+    });
     expect(response.headers.get('set-cookie')).toMatch(/HttpOnly.*SameSite=Strict/);
 
     // The database holds only a hash of the token.

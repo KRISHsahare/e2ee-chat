@@ -1,6 +1,19 @@
-import { type RefObject, useEffect, useState, useSyncExternalStore } from 'react';
-import type { ChatClient, ContactInfo } from '../client/chat-client.ts';
-import type { ChatMessage, ConversationSummary } from '../client/key-store.ts';
+import { type RefObject, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import type {
+  ChatClient,
+  ContactInfo,
+  KeyState,
+  VerificationState,
+} from '../client/chat-client.ts';
+import type {
+  ChatMessage,
+  ConversationSummary,
+  GroupInfo,
+  Person,
+  SecurityEvent,
+  ShownMessage,
+  Settings as StoredSettings,
+} from '../client/key-store.ts';
 
 /**
  * Passes an error from a background task to the nearest ErrorBoundary, which only sees those thrown
@@ -10,80 +23,128 @@ const failRendering = (error: unknown) => (): never => {
   throw error as Error;
 };
 
-/** Goes up when something about one user changed, so other conversations load nothing. */
-function useRevisionOf(client: ChatClient, peer: string): number {
-  return useSyncExternalStore(client.subscribe, () => client.revisionOf(peer));
+/**
+ * Loads something from the client's storage, and again after every change. Undefined until then.
+ * With a chat, only changes to that chat count, so other conversations load nothing.
+ *
+ * "load" must stay the same function between renders.
+ */
+function useLoaded<T>(
+  client: ChatClient,
+  load: (client: ChatClient) => Promise<T>,
+  chat?: string,
+): T | undefined {
+  const revision = useSyncExternalStore(client.subscribe, () =>
+    chat === undefined ? client.revision : client.revisionOf(chat),
+  );
+  const [value, setValue] = useState<{ loaded: T }>();
+  useEffect(() => {
+    let isCurrent = true;
+    void load(client)
+      .then((loaded) => {
+        if (isCurrent) setValue({ loaded });
+      })
+      .catch((error: unknown) => {
+        if (isCurrent) setValue(failRendering(error));
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [client, load, revision]);
+  return value?.loaded;
 }
 
 export function useStatus(client: ChatClient) {
   return useSyncExternalStore(client.subscribe, () => client.status);
 }
 
-/** All conversations, or undefined while they are loading. */
-export function useConversations(client: ChatClient): ConversationSummary[] | undefined {
-  const revision = useSyncExternalStore(client.subscribe, () => client.revision);
-  const [conversations, setConversations] = useState<ConversationSummary[]>();
-  useEffect(() => {
-    let isCurrent = true;
-    void client
-      .conversations()
-      .then((loaded) => {
-        if (isCurrent) setConversations(loaded);
-      })
-      .catch((error: unknown) => {
-        if (isCurrent) setConversations(failRendering(error));
-      });
-    return () => {
-      isCurrent = false;
-    };
-  }, [client, revision]);
-  return conversations;
+export function useIsTyping(client: ChatClient, peer: string): boolean {
+  return useSyncExternalStore(client.subscribe, () => client.isTyping(peer));
 }
 
-/** The newest messages with one user, or undefined while they are loading. */
+const loadConversations = (client: ChatClient) => client.conversations();
+const loadPeople = (client: ChatClient) => client.people();
+const loadSettings = (client: ChatClient) => client.settings();
+const loadSecurityEvents = (client: ChatClient) => client.securityEvents();
+const loadKeyState = (client: ChatClient) => client.keyState();
+const loadVerificationStates = (client: ChatClient) => client.verificationStates();
+
+/** All conversations, or undefined while they are loading. */
+export const useConversations = (client: ChatClient): ConversationSummary[] | undefined =>
+  useLoaded(client, loadConversations);
+
+export const usePeople = (client: ChatClient): Person[] | undefined =>
+  useLoaded(client, loadPeople);
+
+export const useSettings = (client: ChatClient): StoredSettings | undefined =>
+  useLoaded(client, loadSettings);
+
+/** Newest first. */
+export const useSecurityEvents = (client: ChatClient): SecurityEvent[] | undefined =>
+  useLoaded(client, loadSecurityEvents);
+
+export const useKeyState = (client: ChatClient): KeyState | undefined =>
+  useLoaded(client, loadKeyState);
+
+export const useVerificationStates = (client: ChatClient): VerificationState[] | undefined =>
+  useLoaded(client, loadVerificationStates);
+
+export const useHasPassphrase = (client: ChatClient): boolean =>
+  useSyncExternalStore(client.subscribe, () => client.hasPassphrase);
+
+/** The newest messages of a chat, or undefined while they are loading. */
 export function useMessages(
   client: ChatClient,
-  peer: string,
+  chat: string,
   limit: number,
-): ChatMessage[] | undefined {
-  const revision = useRevisionOf(client, peer);
-  const [messages, setMessages] = useState<ChatMessage[]>();
-  useEffect(() => {
-    let isCurrent = true;
-    void client
-      .messages(peer, limit)
-      .then((loaded) => {
-        if (isCurrent) setMessages(loaded);
-      })
-      .catch((error: unknown) => {
-        if (isCurrent) setMessages(failRendering(error));
-      });
-    return () => {
-      isCurrent = false;
-    };
-  }, [client, peer, limit, revision]);
-  return messages;
+): ShownMessage[] | undefined {
+  const load = useCallback((from: ChatClient) => from.messages(chat, limit), [chat, limit]);
+  return useLoaded(client, load, chat);
 }
 
 /** What is known about a user's keys, or undefined while loading or before the first message. */
 export function useContact(client: ChatClient, peer: string): ContactInfo | undefined {
-  const revision = useRevisionOf(client, peer);
-  const [contact, setContact] = useState<ContactInfo>();
+  const load = useCallback((from: ChatClient) => from.contact(peer), [peer]);
+  return useLoaded(client, load, peer);
+}
+
+export function usePerson(client: ChatClient, chat: string): Person | undefined {
+  const load = useCallback((from: ChatClient) => from.person(chat), [chat]);
+  return useLoaded(client, load, chat);
+}
+
+export function useGroup(client: ChatClient, chat: string): GroupInfo | undefined {
+  const load = useCallback((from: ChatClient) => from.group(chat), [chat]);
+  return useLoaded(client, load, chat);
+}
+
+export function usePinned(client: ChatClient, chat: string): ChatMessage[] {
+  const load = useCallback((from: ChatClient) => from.pinned(chat), [chat]);
+  return useLoaded(client, load, chat) ?? [];
+}
+
+/** Messages that contain a text. Undefined until the first search is done. */
+export function useSearch(client: ChatClient, query: string): ChatMessage[] | undefined {
+  const [found, setFound] = useState<ChatMessage[]>();
   useEffect(() => {
     let isCurrent = true;
-    void client
-      .contact(peer)
-      .then((loaded) => {
-        if (isCurrent) setContact(loaded);
-      })
-      .catch((error: unknown) => {
-        if (isCurrent) setContact(failRendering(error));
-      });
+    // Not for every letter, because it reads all messages.
+    const timer = setTimeout(() => {
+      void client
+        .search(query)
+        .then((messages) => {
+          if (isCurrent) setFound(messages);
+        })
+        .catch((error: unknown) => {
+          if (isCurrent) setFound(failRendering(error));
+        });
+    }, 150);
     return () => {
       isCurrent = false;
+      clearTimeout(timer);
     };
-  }, [client, peer, revision]);
-  return contact;
+  }, [client, query]);
+  return found;
 }
 
 const subscribeToHash = (listener: () => void) => {
@@ -94,19 +155,42 @@ const subscribeToHash = (listener: () => void) => {
 };
 
 export type Route =
-  { name: 'home' } | { name: 'settings' } | { name: 'chat'; peer: string; showsDetails: boolean };
+  | { name: 'home' }
+  | { name: 'settings' }
+  | { name: 'security' }
+  | { name: 'contacts' }
+  | { name: 'new-group' }
+  | {
+      name: 'chat';
+      /** A username, or the key of a group. */
+      peer: string;
+      showsDetails: boolean;
+      /** The message to show first. */
+      seq?: number;
+    };
 
 /** Without a slash, because "#/settings" is the conversation with a user called settings. */
 export const SETTINGS_LINK = '#settings';
+export const SECURITY_LINK = '#security';
+export const CONTACTS_LINK = '#contacts';
+export const NEW_GROUP_LINK = '#new-group';
 export const HOME_LINK = '#/';
 export const peerLink = (peer: string) => `#/${peer}`;
 export const detailsLink = (peer: string) => `#/${peer}/details`;
+export const messageLink = (peer: string, seq: number) => `#/${peer}/${String(seq)}`;
+
+const CHAT_ROUTE = /^#\/([a-z0-9_]{3,32}|group:[0-9a-f]{32})(?:\/(details|\d{1,15}))?$/;
 
 export function parseRoute(hash: string): Route {
   if (hash === SETTINGS_LINK) return { name: 'settings' };
-  const [, peer, details] = /^#\/([a-z0-9_]{3,32})(\/details)?$/.exec(hash) ?? [];
+  if (hash === SECURITY_LINK) return { name: 'security' };
+  if (hash === CONTACTS_LINK) return { name: 'contacts' };
+  if (hash === NEW_GROUP_LINK) return { name: 'new-group' };
+  const [, peer, part] = CHAT_ROUTE.exec(hash) ?? [];
   if (peer === undefined) return { name: 'home' };
-  return { name: 'chat', peer, showsDetails: details !== undefined };
+  const showsDetails = part === 'details';
+  const seq = part === undefined || showsDetails ? {} : { seq: Number(part) };
+  return { name: 'chat', peer, showsDetails, ...seq };
 }
 
 /** The open screen, kept in the address so that reload and the back button work. */

@@ -6,6 +6,16 @@ export default defineConfig({
       'packages/*',
       'apps/*',
       { test: { name: 'scripts', include: ['scripts/*.test.ts'] } },
+      {
+        // The same tests again, while everything stored is encrypted.
+        test: {
+          name: 'web with a passphrase',
+          root: 'apps/web',
+          include: ['test/{chat-client,messaging,security}.test.ts'],
+          env: { TEST_PASSPHRASE: 'four quiet green kettles' },
+          testTimeout: 20_000,
+        },
+      },
     ],
   },
 });

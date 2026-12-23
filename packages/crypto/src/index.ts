@@ -1,4 +1,5 @@
 export { type Encrypted, decrypt, encrypt } from './aes-gcm.ts';
+export { cleanRecoveryCode, openBackup, sealBackup } from './backup.ts';
 export type { Bytes } from './bytes.ts';
 export {
   DecryptionError,
@@ -6,16 +7,20 @@ export {
   InvalidPublicKeyError,
   InvalidSignatureError,
 } from './errors.ts';
+export { openGroupChange, signGroupChange } from './group-change.ts';
 export {
   type Handshake,
   type HandshakeResult,
   type OwnIdentity,
+  type PrekeyDetails,
   type PrekeyBundle,
   type PublicIdentity,
   type SignedIdentity,
+  type SignedPrekey,
   acceptHandshake,
   createSignedIdentity,
   sessionIdFor,
+  signPrekey,
   startHandshake,
 } from './handshake.ts';
 export { type KeyPurpose, deriveEncryptionKey, deriveSharedSecret } from './key-derivation.ts';
@@ -43,8 +48,10 @@ export {
   type RatchetKeyPair,
   type RatchetState,
   acceptRatchet,
+  expireSkippedKeys,
   nextSendingKey,
   startRatchet,
 } from './ratchet.ts';
 export { safetyNumber } from './safety-number.ts';
 export { type SignaturePurpose, sign, verify } from './signatures.ts';
+export { type WrappedVaultKey, changePassphrase, createVault, openVault } from './vault.ts';

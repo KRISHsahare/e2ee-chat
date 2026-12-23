@@ -1,6 +1,11 @@
 # AEGIS master plan
 
-Status: **phases 0 and 1 are built.** Everything after it is a proposal, and each phase needs its own approval.
+Status: **phases 0, 1 and "Advanced messaging" are built.** Everything else is a proposal, and each phase needs its own approval.
+
+**Changed order.** After phase 1, the owner chose to build messaging next and called it phase 2. It is most of [phase 4](#phase-4-richer-messaging-l-mostly-done) below, and
+the groups of phase 8. The numbers in this document stay as they were, so its phase 2 (server hardening) is **not** built. Groups
+came before multi-device, against the advice in section 1: phase 7 now has to extend groups to several devices as well.
+
 Audited commit: `38b61f9`, 23 December 2026. Sections 3 and 4 describe the code as it was then.
 
 > AEGIS stays an educational, unaudited project until an independent review says otherwise. No phase below changes
@@ -207,13 +212,13 @@ the interface has to say so. The timer starts when the message is read, or when 
 
 ### Local data
 
-| Version | Phase | Change                                                                                                                       |
-| ------- | ----- | ---------------------------------------------------------------------------------------------------------------------------- |
-| 3       | 3     | `signedPrekeys` as a store of its own, `events` for key history, `lastUsed` on sessions                                      |
-| 4       | 4     | `reactions`; `expiresAt`, `replyTo` and `deletedAt` on messages; `state` (request, accepted, blocked) and `name` on contacts |
-| 5       | 5     | `files` with encrypted blobs                                                                                                 |
-| 6       | 6     | `vault` settings; message text, names and drafts replaced by ciphertext                                                      |
-| 7       | 7     | `devices`; sessions and contacts keyed by user and device                                                                    |
+| Version | Phase | Change                                                                                                                         |
+| ------- | ----- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 3       | 3     | `signedPrekeys` as a store of its own, `events` for key history, `lastUsed` on sessions                                        |
+| 4       | 4     | Built first, so it has version 3: `people`, `groups`, `settings`, `early` and `held`. The numbers of the others move up by one |
+| 5       | 5     | `files` with encrypted blobs                                                                                                   |
+| 6       | 6     | `vault` settings; message text, names and drafts replaced by ciphertext                                                        |
+| 7       | 7     | `devices`; sessions and contacts keyed by user and device                                                                      |
 
 Each step gets a test that opens a stored copy of the version before it.
 
@@ -308,7 +313,8 @@ sequenceDiagram
 
 First version: up to 20 members, each message sent separately through the existing one-to-one sessions. This needs no new
 cryptography and keeps the ratchet's protection. The cost grows with members times devices, which is acceptable at this
-size. Group changes are signed, numbered messages from an admin; conflicting changes are settled by number, then by hash.
+size. Group changes are signed, numbered messages from an admin; conflicting changes are settled by the seniority of the admin, then by hash.
+**Built**, and described in [PROTOCOL.md](PROTOCOL.md#groups).
 The server is not told about groups, but it can guess them from the timing. Sender keys or MLS (RFC 9420) would
 be needed for large groups, and only from a reviewed library.
 
@@ -511,17 +517,23 @@ names, Compose example with HTTPS. CI: Dependabot, code scanning, image scan, Fi
 Done when: two users behind one proxy have separate limits, messages expire after the set time and the sender's own app marks them as not delivered, a load test with documented
 numbers exists, and a test proves that metrics and logs contain no usernames.
 
-### Phase 3: Key lifecycle and Security Centre (L)
+### Phase 3: Key lifecycle and Security Centre (L), done except the own-key check
 
 A8, A10, A16, A19, own-key check.
+
+Built together with phase 6, and described in [PHASE_3_SECURITY_PLAN.md](PHASE_3_SECURITY_PLAN.md). Not built: **the own-key check**. The app compares the ID of its
+signed prekey at login, but not the keys that others get. `GET /api/users/:username/identity` was left out with it.
 
 Done when: prekeys rotate, and messages made with the previous one still open; an outdated signed prekey is refused; ending another login
 closes its connection at once; deleting an account removes its data from the server; every value in the Security Centre comes from real state.
 
-### Phase 4: Richer messaging (L)
+### Phase 4: Richer messaging (L), mostly done
 
 Replies, reactions, deleting, disappearing messages, display names, message requests, blocking (A11), padding (A20), local
 search, notifications while a tab is open.
+
+Built: all of this except **disappearing messages** and **padding**. Also built, though not in this plan: editing, forwarding, pinning, read receipts, typing
+signals, archiving, muting, and the groups of phase 8. Local search reads all messages of the device, without an index.
 
 Notifications with the browser closed need a push service run by Google, Mozilla or Apple, which would learn when each user gets
 messages. That is left out and would need its own decision.
@@ -534,7 +546,7 @@ search never contacts the server.
 Done when: tests show that the server stores no readable file, name or type; changed files are refused; SVG and HTML are never displayed; location
 data is removed from photos; quotas hold.
 
-### Phase 6: Vault and backup (L)
+### Phase 6: Vault and backup (L), done
 
 A6, app lock, encrypted backup and restore.
 
@@ -552,9 +564,9 @@ A24, device list, linking, removal, message format 4.
 Done when: private keys never leave their device; an unsigned, older or changed device list is refused; a removed device can read
 nothing sent afterwards; format 3 messages still open; safety numbers of existing contacts are unchanged.
 
-### Phase 8: Groups, Security Lab and release (XL)
+### Phase 8: Groups, Security Lab and release (XL), groups done
 
-Groups up to 20 members. New lab demonstrations: malicious server, prekey exhaustion, message suppression, key log.
+Groups up to 20 members are built. Still open: new lab demonstrations: malicious server, prekey exhaustion, message suppression, key log.
 Version 2.0 with software bill of materials, signed image and a published hash of the page's files.
 
 The lab must stay isolated, so gap detection has to live in `packages/crypto`, where both the app and the lab can use it. Lab parts do
@@ -596,10 +608,10 @@ Order of work. P0 blocks everything after it, P1 is needed for the vision, P2 im
 | 22  | P1       | Limit sessions and skipped keys                                | A16, A19            | 3     | S    | 1             |
 | 23  | P1       | Security Centre                                                |                     | 3     | L    | 5, 12, 20, 21 |
 | 24  | P2       | Regular check of the user's own keys                           | A9                  | 3     | S    | 20            |
-| 25  | P1       | Replies, reactions, deleting                                   |                     | 4     | M    | 2, 12         |
-| 26  | P1       | Message requests and blocking                                  | A11                 | 4     | M    | 7, 12         |
+| 25  | Done     | Replies, reactions, deleting                                   |                     | 4     | M    | 2, 12         |
+| 26  | Done     | Message requests and blocking                                  | A11                 | 4     | M    | 7, 12         |
 | 27  | P1       | Disappearing messages                                          |                     | 4     | M    | 25            |
-| 28  | P2       | Search, display names, notifications, padding                  | A20                 | 4     | M    | 25            |
+| 28  | P2       | Padding. Search, display names and notifications are done      | A20                 | 4     | M    | 25            |
 | 29  | P1       | Encrypted files                                                |                     | 5     | L    | 2, 17         |
 | 30  | P1       | Vault with passphrase and lock                                 | A6                  | 6     | L    | 1, 23         |
 | 31  | P1       | Encrypted backup and restore                                   |                     | 6     | M    | 30            |
@@ -607,7 +619,7 @@ Order of work. P0 blocks everything after it, P1 is needed for the vision, P2 im
 | 33  | P1       | Device list, format 4, delivery for each device                | A24                 | 7     | XL   | 20, 21, 32    |
 | 34  | P1       | Linking and removing devices                                   |                     | 7     | L    | 23, 33        |
 | 35  | P1       | Lab: malicious server, prekey exhaustion, suppression          |                     | 8     | M    | 4, 5          |
-| 36  | P1       | Small groups                                                   |                     | 8     | XL   | 26, 33        |
+| 36  | Done     | Small groups, for one device per user                          |                     | 8     | XL   | 26            |
 | 37  | P2       | Lab: key log demonstration                                     |                     | 8     | M    | 35            |
 | 38  | P1       | Release 2.0 with verifiable build                              | A7 (partly)         | 8     | M    | All P1        |
 

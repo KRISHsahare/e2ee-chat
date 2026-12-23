@@ -16,7 +16,7 @@ import {
   openMessage,
   readUnverifiedHeader,
   sealMessage,
-  sign,
+  signPrekey,
   startHandshake,
   startRatchet,
 } from '@e2ee-chat/crypto';
@@ -35,14 +35,14 @@ export async function createSampleUser(name: string): Promise<SampleUser> {
     generateEcdhKeyPair(),
   ]);
   const publicKey = await exportPublicKey(prekeyPair.publicKey);
+  const prekey = { keyId: 1, createdAt: Date.now(), publicKey };
   return {
     name,
     identity: await createSignedIdentity(identityPair, signingPair),
     identityPrivateKey: identityPair.privateKey,
     signedPrekey: {
-      keyId: 1,
-      publicKey,
-      signature: await sign(signingPair.privateKey, 'signedPrekey', publicKey),
+      ...prekey,
+      signature: await signPrekey(signingPair.privateKey, prekey),
       privateKey: prekeyPair.privateKey,
     },
   };

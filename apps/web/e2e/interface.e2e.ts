@@ -1,25 +1,15 @@
 /** Every control outside the message flow, on wide screens and on phones. */
-import AxeBuilder from '@axe-core/playwright';
-import { type BrowserContextOptions, type Page, expect, test } from '@playwright/test';
-import { message, openChat, send, signUp } from './helpers.ts';
-
-const PHONE: BrowserContextOptions = {
-  viewport: { width: 320, height: 640 },
-  isMobile: true,
-  hasTouch: true,
-};
-
-/** Runs the automatic accessibility rules, and checks that nothing scrolls sideways. */
-async function check(page: Page, screen: string): Promise<void> {
-  // Colours are wrong while something fades in.
-  await page.evaluate(() => Promise.all(document.getAnimations().map(({ finished }) => finished)));
-  // On phones the list of chats fills the screen. It is a navigation landmark, not the main one.
-  const { violations } = await new AxeBuilder({ page }).disableRules('landmark-one-main').analyze();
-  const found = violations.map(({ id, nodes }) => [id, nodes.map(({ html }) => html)]);
-  expect(found, screen).toEqual([]);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  expect(overflow, `${screen} scrolls sideways`).toBeLessThanOrEqual(0);
-}
+import { expect, test } from '@playwright/test';
+import {
+  ARRIVED,
+  PHONE,
+  check,
+  message,
+  openChat,
+  send,
+  setPassphrase,
+  signUp,
+} from './helpers.ts';
 
 for (const colorScheme of ['light', 'dark'] as const) {
   for (const [size, options] of [
@@ -50,7 +40,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await eva.getByRole('link', { name: /Hello Eva/ }).click();
       await eva.getByLabel(/^Message to/).fill('Hello Max');
       await eva.getByRole('button', { name: 'Send', exact: true }).click();
-      await expect(message(eva, 'Hello Max')).toContainText('Delivered');
+      await expect(message(eva, 'Hello Max')).toContainText(ARRIVED);
       await check(eva, 'conversation');
       await eva.getByRole('button', { name: 'Check safety number' }).click();
       await check(eva, 'safety number');
@@ -62,6 +52,22 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await check(eva, 'settings');
       await eva.getByRole('button', { name: 'Delete account' }).click();
       await check(eva, 'dialog');
+      await eva.getByRole('button', { name: 'Keep it' }).click();
+      await eva.getByRole('link', { name: 'Open security' }).click();
+      await expect(eva.getByText('This browser', { exact: true })).toBeVisible();
+      await check(eva, 'security');
+      await eva.getByRole('button', { name: 'Make a backup' }).click();
+      await eva.getByRole('button', { name: 'Set a passphrase' }).click();
+      await expect(eva.getByText('Your recovery code')).toBeVisible();
+      await check(eva, 'security with open forms');
+      await setPassphrase(eva);
+      await check(eva, 'security with a passphrase');
+      await eva.reload();
+      await eva.getByLabel('Passphrase').fill('wrong');
+      await eva.keyboard.press('Enter');
+      await expect(eva.getByRole('alert')).toContainText('not the passphrase');
+      await eva.getByText('I forgot the passphrase').click();
+      await check(eva, 'locked');
     });
   }
 }
@@ -101,7 +107,7 @@ test('a user called settings can be written to', async ({ browser }) => {
   const [paula] = await Promise.all([signUp(browser, 'paula'), signUp(browser, 'settings')]);
   await openChat(paula, 'settings');
   await send(paula, 'Unusual name');
-  await expect(message(paula, 'Unusual name')).toContainText('Delivered');
+  await expect(message(paula, 'Unusual name')).toContainText(ARRIVED);
 });
 
 test('details: undo the verification and delete the chat', async ({ browser }) => {
@@ -147,7 +153,7 @@ test('a failed message is explained and can be sent again', async ({ browser }) 
   await expect(message(sam, 'Are you new here?')).toContainText('tina does not have an account');
   const tina = await signUp(browser, 'tina');
   await sam.getByRole('button', { name: 'Send again' }).click();
-  await expect(message(sam, 'Are you new here?')).toContainText('Delivered');
+  await expect(message(sam, 'Are you new here?')).toContainText(ARRIVED);
   await expect(sam.getByRole('article')).toHaveCount(1);
   await expect(tina.getByRole('link', { name: /Are you new here\?/ })).toBeVisible();
 });
@@ -193,7 +199,7 @@ test('phones: Enter starts a new line, and an open chat shows that it is offline
   await expect(input).toHaveValue('One\nTwo');
   await expect(yara.getByRole('article')).toHaveCount(0);
   await yara.getByRole('button', { name: 'Send', exact: true }).tap();
-  await expect(yara.getByRole('article')).toContainText('Delivered');
+  await expect(yara.getByRole('article')).toContainText(ARRIVED);
   await zoe.getByRole('link', { name: /yara/ }).click();
 
   yara.removeAllListeners('console');
@@ -206,7 +212,7 @@ test('phones: Enter starts a new line, and an open chat shows that it is offline
   await yara.getByRole('button', { name: 'Send', exact: true }).tap();
   await expect(message(yara, 'Later')).toContainText('Sending');
   await yara.unroute('**/api/**');
-  await expect(message(yara, 'Later')).toContainText('Delivered', { timeout: 15_000 });
+  await expect(message(yara, 'Later')).toContainText(ARRIVED, { timeout: 15_000 });
   await expect(yara.locator('.connection-pill p')).toHaveCount(0);
 });
 
@@ -283,7 +289,7 @@ test('usernames of 32 letters cover nothing and never widen the page', async ({ 
   // This click fails if anything lies over the button.
   await openChat(page, peer);
   await send(page, 'Hello');
-  await expect(message(page, 'Hello')).toContainText('Delivered');
+  await expect(message(page, 'Hello')).toContainText(ARRIVED);
   await page.setViewportSize({ width: 320, height: 640 });
   await check(page, 'conversation');
   const title = await page.getByRole('heading', { name: peer, level: 2 }).boundingBox();
@@ -300,7 +306,7 @@ test('changes that cannot be stored are reported, and nothing is lost', async ({
   const [hugo] = await Promise.all([signUp(browser, 'hugo'), signUp(browser, 'iris')]);
   await openChat(hugo, 'iris');
   await send(hugo, 'Stay');
-  await expect(message(hugo, 'Stay')).toContainText('Delivered');
+  await expect(message(hugo, 'Stay')).toContainText(ARRIVED);
   hugo.removeAllListeners('console');
   // What a full disk does. Reloading the page repairs it.
   const fillDisk = () =>
@@ -335,7 +341,10 @@ test('changes that cannot be stored are reported, and nothing is lost', async ({
   await expect(hugo.getByRole('link', { name: /iris/ })).toHaveCount(0);
   await expect(hugo.getByRole('navigation', { name: 'Conversations' })).toBeFocused();
 
-  // The account stays usable if it cannot be deleted.
+  // If the browser cannot delete its part, that can be repeated, although the server is done.
+  await openChat(hugo, 'iris');
+  await send(hugo, 'Still here');
+  await expect(message(hugo, 'Still here')).toContainText(ARRIVED);
   await hugo.getByRole('link', { name: 'Settings' }).click();
   await hugo.evaluate(() => {
     IDBFactory.prototype.deleteDatabase = () => {
@@ -346,7 +355,12 @@ test('changes that cannot be stored are reported, and nothing is lost', async ({
   await hugo.getByRole('button', { name: 'Delete keys and messages' }).click();
   await expect(hugo.getByRole('heading', { name: 'The app could not continue' })).toBeVisible();
   await hugo.getByRole('button', { name: 'Reload' }).click();
-  await expect(hugo.getByRole('status')).toHaveText('Connected');
+  await expect(hugo.getByRole('status')).toHaveText('The server does not know this account');
+  await expect(hugo.getByRole('link', { name: /Still here/ })).toBeVisible();
+  await hugo.getByRole('link', { name: 'Settings', exact: true }).click();
+  await hugo.getByRole('button', { name: 'Delete account' }).click();
+  await hugo.getByRole('button', { name: 'Delete keys and messages' }).click();
+  await expect(hugo.getByLabel('Choose a username')).toBeVisible();
 });
 
 test('chats that cannot be read are reported instead of loading forever', async ({ browser }) => {

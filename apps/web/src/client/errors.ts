@@ -13,7 +13,7 @@ export class ApiError extends Error {
   }
 }
 
-/** The text cannot be sent as it is. */
+/** Something cannot be sent as it is, or not to this chat. The message says why. */
 export class SendError extends Error {
   override name = 'SendError';
 }
@@ -46,6 +46,33 @@ export class IdentityChangedError extends Error {
     super(`The identity keys of ${username} have changed`);
     this.newIdentity = newIdentity;
   }
+}
+
+/** The keys we know for a member of a group are not the ones that the group knows. */
+export class MemberKeysError extends Error {
+  override name = 'MemberKeysError';
+}
+
+/** The passphrase was not entered yet, so nothing can be read or written. */
+export class LockedError extends Error {
+  override name = 'LockedError';
+}
+
+/** A file was encrypted correctly, but what is in it is not a backup of this app. */
+export class InvalidBackupError extends Error {
+  override name = 'InvalidBackupError';
+}
+
+export class WrongPassphraseError extends Error {
+  override name = 'WrongPassphraseError';
+}
+
+/**
+ * The server offers a genuine prekey that is too old, or older than one we have seen. Someone may
+ * have its private key by now, so nothing is sent until there is a newer one.
+ */
+export class OldPrekeyError extends Error {
+  override name = 'OldPrekeyError';
 }
 
 /** Another tab has opened this account, so this one must not change its data any more. */

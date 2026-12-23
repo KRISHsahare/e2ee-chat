@@ -75,6 +75,8 @@ try {
   await signUp(lena, 'lena');
   await say(lena, 'maya', 'The train tickets are booked, seats 41 and 42.');
   await maya.getByRole('link', { name: /The train tickets/ }).waitFor();
+  // Its notice would cover part of the page.
+  await maya.locator('.notices .icon-button').click();
 
   const conversation = [
     [tom, 'maya', 'Did you find the spare key?'],
@@ -99,9 +101,13 @@ try {
   await shoot(maya, 'chat-light');
   await maya.emulateMedia({ colorScheme: 'dark' });
   await shoot(maya, 'chat-dark');
-  await maya.getByRole('link', { name: 'Settings' }).click();
+  await maya.getByRole('link', { name: 'Settings', exact: true }).click();
   await maya.getByRole('heading', { name: 'Settings' }).waitFor();
   await shoot(maya, 'settings');
+  await maya.getByRole('link', { name: 'Security', exact: true }).click();
+  await maya.getByRole('heading', { name: 'Security', exact: true }).waitFor();
+  await maya.getByText('Not compared yet').waitFor();
+  await shoot(maya, 'security');
 
   const lab = await open(browser, 'light');
   await lab.goto(`${url}/lab.html`);

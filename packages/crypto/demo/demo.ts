@@ -11,7 +11,7 @@ import {
   generateSigningKeyPair,
   openMessage,
   sealMessage,
-  sign,
+  signPrekey,
   startHandshake,
   startRatchet,
 } from '../src/index.ts';
@@ -40,14 +40,15 @@ async function createPerson() {
   ]);
   const identity = await createSignedIdentity(identityPair, signingPair);
   const publicKey = await exportPublicKey(signedPrekey.publicKey);
-  const signature = await sign(signingPair.privateKey, 'signedPrekey', publicKey);
+  const prekey = { keyId: 1, createdAt: Date.now(), publicKey };
+  const signature = await signPrekey(signingPair.privateKey, prekey);
   return {
     own: { identity, identityPrivateKey: identityPair.privateKey },
     prekeys: { signedPrekey: signedPrekey.privateKey, oneTimePrekey: oneTimePrekey.privateKey },
     signedPrekeyPair: { publicKey, privateKey: signedPrekey.privateKey },
     bundle: {
       identity,
-      signedPrekey: { keyId: 1, publicKey, signature },
+      signedPrekey: { ...prekey, signature },
       oneTimePrekey: { keyId: 1, publicKey: await exportPublicKey(oneTimePrekey.publicKey) },
     },
   };

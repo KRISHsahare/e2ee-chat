@@ -1,10 +1,9 @@
 import { decrypt, encrypt } from './aes-gcm.ts';
 import { type Bytes, utf8 } from './bytes.ts';
 import { DecryptionError } from './errors.ts';
-import { type PrekeyBundle, createSignedIdentity } from './handshake.ts';
+import { type PrekeyBundle, createSignedIdentity, signPrekey } from './handshake.ts';
 import { deriveSharedSecret } from './key-derivation.ts';
 import { exportPublicKey, generateEcdhKeyPair, generateSigningKeyPair } from './keys.ts';
-import { sign } from './signatures.ts';
 
 export function hex(value: string): Bytes {
   return new Uint8Array((value.match(/../g) ?? []).map((byte) => parseInt(byte, 16)));
@@ -37,12 +36,12 @@ export async function createUser(withOneTimePrekey = true) {
   ]);
   const identity = await createSignedIdentity(identityPair, signingPair);
   const prekey = await exportPublicKey(signedPrekeyPair.publicKey);
+  const prekeyDetails = { keyId: 1, createdAt: Date.now(), publicKey: prekey };
   const bundle: PrekeyBundle = {
     identity,
     signedPrekey: {
-      keyId: 1,
-      publicKey: prekey,
-      signature: await sign(signingPair.privateKey, 'signedPrekey', prekey),
+      ...prekeyDetails,
+      signature: await signPrekey(signingPair.privateKey, prekeyDetails),
     },
     oneTimePrekey: withOneTimePrekey
       ? { keyId: 7, publicKey: await exportPublicKey(oneTimePair.publicKey) }

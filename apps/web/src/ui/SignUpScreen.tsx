@@ -88,8 +88,9 @@ export function SignUpScreen({ lostUsername, onSignUp }: SignUpScreenProps) {
         <div className="only-copy">
           <h2>This browser holds your only copy</h2>
           <p>
-            There is no password and no backup. If you clear this browser’s data, you lose your
-            account and all your messages. Private windows delete them when you close them.
+            If you clear this browser’s data, you lose your account and all your messages. Private
+            windows delete them when you close them. After signing up you can set a passphrase and
+            make backups of your chats, under Security.
           </p>
         </div>
 

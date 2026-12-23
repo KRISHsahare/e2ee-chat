@@ -1,0 +1,357 @@
+/**
+ * Steps shared by everything that changes stored data. Each works inside a transaction of KeyStore,
+ * so it must not wait for anything but the database.
+ */
+import type { PublicIdentity } from '@e2ee-chat/crypto';
+import type { Content, GroupContext, MessageChange } from './content.ts';
+import { equalBytes, toBase64 } from './encoding.ts';
+import { IdentityChangedError, SendError } from './errors.ts';
+import { type Change, type GroupView, type MemberKeys, isAdmin, viewGroup } from './groups.ts';
+import {
+  type ChatEvent,
+  type ChatMessage,
+  type Contact,
+  type Conversation,
+  DEFAULT_SETTINGS,
+  type Delivery,
+  type OutboxEntry,
+  type Person,
+  type Problem,
+  type StoredGroup,
+  type WriteTransaction,
+  groupChat,
+  groupIdOf,
+  isIncoming,
+  newPerson,
+} from './schema.ts';
+
+/** The server accepts 32 KiB. This leaves room for the header and the JSON around the changes. */
+const MAX_LOG_LENGTH = 26 * 1024;
+
+export const RESTORED = 'This group comes from a backup, and can only be read';
+
+/** The position of every message in one chat. */
+export const allOf = (peer: string, first = 0) =>
+  IDBKeyRange.bound([peer, first], [peer, Infinity]);
+
+export const authorOf = (message: ChatMessage, us: string): string =>
+  message.from ?? (isIncoming(message) ? message.peer : us);
+
+/** Adds a message at the end of its chat, which brings the chat to the top. */
+export async function addMessage(
+  tx: WriteTransaction,
+  message: Omit<ChatMessage, 'seq'>,
+  isUnread: boolean,
+): Promise<ChatMessage> {
+  const { peer } = message;
+  const seq = await tx.objectStore('messages').add(message as ChatMessage);
+  const conversations = tx.objectStore('conversations');
+  const old = await conversations.get(peer);
+  const { isArchived, ...kept } = old ?? { peer, unread: 0, lastSeq: seq };
+  const next: Conversation = { ...kept, lastSeq: seq };
+  // Something new brings an archived chat back, unless the user does not want to hear about it.
+  if (isArchived && isMuted(old)) next.isArchived = true;
+  if (isUnread) {
+    if (next.unread === 0) next.firstUnread = seq;
+    next.unread += 1;
+  }
+  await conversations.put(next);
+  return { ...message, seq };
+}
+
+export const isMuted = (conversation: Conversation | undefined) =>
+  (conversation?.mutedUntil ?? 0) > Date.now();
+
+export async function putMessage(tx: WriteTransaction, message: ChatMessage): Promise<void> {
+  await tx.objectStore('messages').put({ ...message, revision: (message.revision ?? 0) + 1 });
+}
+
+/** Removes a message, and the chat with its last one. Groups that we are in stay. */
+export async function removeMessage(tx: WriteTransaction, message: ChatMessage): Promise<void> {
+  const messages = tx.objectStore('messages');
+  await messages.delete(message.seq);
+  const conversations = tx.objectStore('conversations');
+  const conversation = await conversations.get(message.peer);
+  if (conversation?.lastSeq !== message.seq) return;
+  const newest = await messages.index('byPeer').openKeyCursor(allOf(message.peer), 'prev');
+  if (newest) await conversations.put({ ...conversation, lastSeq: newest.primaryKey });
+  else await conversations.delete(message.peer);
+}
+
+export async function addEvent(
+  tx: WriteTransaction,
+  chat: string,
+  id: string,
+  event: ChatEvent,
+  isUnread: boolean,
+): Promise<void> {
+  const row = {
+    peer: chat,
+    id,
+    status: 'event',
+    text: '',
+    sentAt: Date.now(),
+    problem: null,
+    event,
+  } as const;
+  await addMessage(tx, row, isUnread);
+}
+
+/** Puts something in the outbox for one user. */
+export async function queue(
+  tx: WriteTransaction,
+  peer: string,
+  content: Content,
+  { messageSeq = null, expects }: { messageSeq?: number | null; expects?: MemberKeys } = {},
+): Promise<void> {
+  const entry = { peer, content, payload: null, messageSeq, ...(expects ? { expects } : {}) };
+  await tx.objectStore('outbox').add(entry as unknown as OutboxEntry);
+}
+
+interface Audience {
+  recipients: { peer: string; expects?: MemberKeys }[];
+  /** Belongs into everything sent to a group. */
+  context: { in?: GroupContext };
+}
+
+/** Everyone who gets what we send to a chat. Throws if we must not send anything there. */
+export async function audienceOf(
+  tx: WriteTransaction,
+  us: string,
+  chat: string,
+): Promise<Audience> {
+  const id = groupIdOf(chat);
+  if (id === undefined) {
+    checkNotBlocked(await tx.objectStore('contacts').get(chat));
+    if ((await tx.objectStore('people').get(chat))?.isBlocked) {
+      throw new SendError('You have blocked this user');
+    }
+    return { recipients: [{ peer: chat }], context: {} };
+  }
+  const stored = await tx.objectStore('groups').get(id);
+  if (stored?.restoredFrom) throw new SendError(RESTORED);
+  const view = stored && viewGroup(id, stored.changes);
+  if (!view?.members.get(us)?.hasJoined) throw new SendError('You are not in this group');
+  const recipients = [];
+  for (const [peer, { hasJoined, identityKey, signingKey }] of view.members) {
+    if (!hasJoined || peer === us) continue;
+    if ((await tx.objectStore('people').get(peer))?.isBlocked) continue;
+    recipients.push({ peer, expects: { identityKey, signingKey } });
+  }
+  return { recipients, context: { in: { group: id, head: view.head } } };
+}
+
+/** Records that we want to be in contact with someone, and tells them our name if they are new. */
+export async function reachOut(tx: WriteTransaction, username: string): Promise<void> {
+  const people = tx.objectStore('people');
+  const person = (await people.get(username)) ?? newPerson(username, 'none');
+  if (person.relation === 'requested' || person.relation === 'accepted') return;
+  const relation = person.relation === 'incoming' ? 'accepted' : 'requested';
+  await people.put({ ...person, relation });
+  const { name, about } = (await tx.objectStore('settings').get('settings')) ?? DEFAULT_SETTINGS;
+  if (name !== '' || about !== '') await queue(tx, username, { type: 'profile', name, about });
+}
+
+const ORDER: Delivery[] = ['sending', 'sent', 'delivered', 'read'];
+
+/** Records how far one of our messages got. It never goes back, whatever order things arrive in. */
+export async function setDelivery(
+  tx: WriteTransaction,
+  message: ChatMessage,
+  user: string,
+  delivery: Delivery,
+  problem: Problem | null = null,
+): Promise<void> {
+  const old = message.deliveries ? message.deliveries[user] : message.status;
+  const oldStep = ORDER.indexOf(old as Delivery);
+  const isLater = delivery === 'failed' ? old === 'sending' : ORDER.indexOf(delivery) > oldStep;
+  if (oldStep < 0 || !isLater) return;
+  if (!message.deliveries) {
+    await putMessage(tx, { ...message, status: delivery, problem });
+    return;
+  }
+  const deliveries = { ...message.deliveries, [user]: delivery };
+  const status = slowest(deliveries);
+  await putMessage(tx, {
+    ...message,
+    deliveries,
+    status,
+    problem: status === 'failed' ? problem : null,
+  });
+}
+
+/** What can be said about every member. Those who cannot be reached do not hold up the others. */
+export function slowest(deliveries: Record<string, Delivery>): Delivery {
+  const all = Object.values(deliveries);
+  if (all.length === 0) return 'sent';
+  const reached = all.filter((delivery) => delivery !== 'failed');
+  const steps = reached.map((delivery) => ORDER.indexOf(delivery));
+  return ORDER[Math.min(...steps)] ?? 'failed';
+}
+
+/** A message after a change, or undefined if its author may not make it or it came too late. */
+export function changeMessage(
+  message: ChatMessage,
+  change: MessageChange,
+  { by, author, at }: { by: string; author: string; at: number },
+): ChatMessage | undefined {
+  if (message.isDeleted || message.status === 'event' || message.status === 'unreadable') {
+    return undefined;
+  }
+  switch (change.type) {
+    case 'edit':
+      if (by !== author || change.version <= (message.version ?? 0)) return undefined;
+      return { ...message, text: change.text, version: change.version };
+    case 'delete': {
+      if (by !== author) return undefined;
+      // Nothing of it stays, not even what it answered.
+      const rest: ChatMessage = { ...message, text: '', isDeleted: true };
+      delete rest.reactions;
+      delete rest.replyTo;
+      delete rest.isPinned;
+      delete rest.isForwarded;
+      return rest;
+    }
+    case 'reaction': {
+      const last = message.reactions?.[by];
+      if (last && last.at > at) return undefined;
+      return {
+        ...message,
+        reactions: { ...message.reactions, [by]: { emoji: change.emoji, at } },
+      };
+    }
+    case 'pin':
+      return { ...message, isPinned: change.isPinned };
+  }
+}
+
+/** Sends every change to a group, in as many parts as needed. */
+export async function queueLog(
+  tx: WriteTransaction,
+  peer: string,
+  group: string,
+  changes: Change[],
+  expects: MemberKeys,
+): Promise<void> {
+  let part: { body: string; signature: string }[] = [];
+  let length = 0;
+  const flush = async () => {
+    if (part.length > 0) {
+      await queue(tx, peer, { type: 'group-log', group, changes: part }, { expects });
+    }
+    part = [];
+    length = 0;
+  };
+  for (const { body, signature } of changes) {
+    // Quotes and backslashes in the body take twice the space, and other letters up to three bytes.
+    const size = new TextEncoder().encode(JSON.stringify({ body, signature })).length;
+    if (length + size > MAX_LOG_LENGTH) await flush();
+    part.push({ body, signature });
+    length += size;
+  }
+  await flush();
+}
+
+export interface GroupUpdate {
+  before: GroupView | undefined;
+  after: GroupView | undefined;
+  stored: StoredGroup;
+}
+
+/** Saves changes to a group and writes what happened into its chat. */
+export async function mergeGroup(
+  tx: WriteTransaction,
+  us: string,
+  id: string,
+  changes: Change[],
+): Promise<GroupUpdate> {
+  const groups = tx.objectStore('groups');
+  const old = await groups.get(id);
+  const before = old && viewGroup(id, old.changes);
+  const after = viewGroup(id, changes);
+  const stored: StoredGroup = {
+    id,
+    settled: old?.settled ?? [],
+    changes,
+    changedAt: Date.now(),
+  };
+  await groups.put(stored);
+
+  // Whoever is invited sees the chat from then on, not everything from before.
+  const start = after?.path.findIndex(({ content: { action, by } }) =>
+    action.do === 'create' ? by === us : action.do === 'invite' && action.user === us,
+  );
+  if (!after || start === undefined || start < 0) return { before, after, stored };
+  const chat = groupChat(id);
+  const known = new Set(before?.path.map(({ hash }) => hash));
+  const messages = tx.objectStore('messages');
+  for (const { hash } of before?.path ?? []) {
+    if (after.path.some((change) => change.hash === hash)) continue;
+    const row = await messages.index('byId').get([chat, eventId(hash)]);
+    if (row) await removeMessage(tx, row);
+  }
+  for (const change of after.path.slice(start)) {
+    if (known.has(change.hash)) continue;
+    if (await messages.index('byId').getKey([chat, eventId(change.hash)])) continue;
+    const { action, by } = change.content;
+    const isAboutUs = 'user' in action && action.user === us && by !== us;
+    await addEvent(tx, chat, eventId(change.hash), describe(change), isAboutUs);
+  }
+  return { before, after, stored };
+}
+
+const eventId = (hash: string) => `event:${hash}`;
+
+function describe({ content: { action, by } }: Change): ChatEvent {
+  switch (action.do) {
+    case 'create':
+      return { kind: 'created', by };
+    case 'invite':
+      return { kind: 'invited', by, user: action.user };
+    case 'join':
+      return { kind: 'joined', by };
+    case 'leave':
+      return { kind: 'left', by };
+    case 'remove':
+      return { kind: 'removed', by, user: action.user };
+    case 'role':
+      return { kind: action.isAdmin ? 'admin' : 'not-admin', by, user: action.user };
+    case 'info':
+      return { kind: 'info', by };
+  }
+}
+
+/** Whether someone may pin messages in a group. */
+export const mayPin = (view: GroupView, user: string) => isAdmin(view, user);
+
+/** Accepts any identity the first time, and only the same one after that. */
+export function checkIdentity(
+  username: string,
+  known: PublicIdentity | undefined,
+  seen: PublicIdentity,
+): void {
+  if (
+    known &&
+    !(
+      equalBytes(known.identityKey, seen.identityKey) &&
+      equalBytes(known.signingKey, seen.signingKey)
+    )
+  ) {
+    throw new IdentityChangedError(username, seen);
+  }
+}
+
+/** Throws IdentityChangedError while the user has not accepted the contact's new keys. */
+export function checkNotBlocked(contact: Contact | undefined): void {
+  if (contact?.newIdentity) throw new IdentityChangedError(contact.username, contact.newIdentity);
+}
+
+/** Whether an identity is the one that a group knows for this member. */
+export const hasKeys = (identity: PublicIdentity | undefined, keys: MemberKeys): boolean =>
+  identity !== undefined &&
+  toBase64(identity.identityKey) === keys.identityKey &&
+  toBase64(identity.signingKey) === keys.signingKey;
+
+export async function personOf(tx: WriteTransaction, username: string): Promise<Person> {
+  return (await tx.objectStore('people').get(username)) ?? newPerson(username, 'none');
+}

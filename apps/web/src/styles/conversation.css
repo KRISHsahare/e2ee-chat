@@ -263,3 +263,75 @@
     animation: appear var(--normal) 500ms backwards;
   }
 }
+
+.pinned {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--target);
+  padding: var(--space-1) var(--gutter);
+  border: 0;
+  border-block-end: 1px solid var(--line);
+  background: none;
+  font-size: var(--text-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.pinned:hover {
+  background: var(--hover);
+}
+
+.pinned-text {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A request, an invitation, or why nothing can be sent */
+.chat-bar {
+  display: grid;
+  gap: var(--space-2);
+  max-block-size: 50%;
+  margin: var(--space-3) var(--gutter) var(--space-3);
+  padding: var(--space-4);
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--raised);
+}
+
+.chat-bar h3 {
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
+.chat-bar p {
+  max-inline-size: 44rem;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.chat-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.composer-context {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding-inline-start: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--bubble);
+  font-size: var(--text-sm);
+}
+
+.composer-context p {
+  flex: 1;
+  min-inline-size: 0;
+}

@@ -103,3 +103,133 @@
   padding-inline-start: 1.25rem;
   list-style: disc;
 }
+
+.settings > .form {
+  padding-block: var(--space-3) var(--space-6);
+}
+
+.settings > .form .button {
+  margin-block-start: var(--space-3);
+}
+
+.toggle {
+  display: flex;
+  align-items: start;
+  gap: var(--space-3);
+  min-block-size: var(--target);
+  padding-block: 0.625rem;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.toggle .hint,
+.toggle .error {
+  display: block;
+}
+
+.themes legend.is-small {
+  font-family: var(--font);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.settings h4 {
+  font-size: var(--text-md);
+}
+
+.security-events,
+.logins,
+.people-group {
+  inline-size: 100%;
+}
+
+.security-events > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+}
+
+.security-events > li + li,
+.logins > li + li {
+  border-block-start: 1px solid var(--line);
+}
+
+.security-events .icon {
+  margin-block-start: 0.125rem;
+  color: var(--ink-soft);
+}
+
+.security-events .is-important .icon {
+  color: var(--danger);
+}
+
+.security-events p {
+  overflow-wrap: anywhere;
+}
+
+.new-mark {
+  margin-inline-start: var(--space-2);
+  padding: 0.0625rem 0.375rem;
+  border-radius: var(--radius-sm);
+  background: var(--marker);
+  color: var(--marker-ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.logins > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+}
+
+.logins .hint {
+  display: block;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+}
+
+.facts dt {
+  font-weight: 600;
+}
+
+.facts dd {
+  margin: 0;
+}
+
+.made-backup {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  inline-size: 100%;
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--marker-soft);
+}
+
+.recovery-code {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-family: var(--font-mono);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+@media (width < 30rem) {
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .facts dd {
+    margin-block-end: var(--space-3);
+  }
+}

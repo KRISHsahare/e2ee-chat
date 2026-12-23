@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { concatBytes } from './bytes.ts';
 import { InvalidPublicKeyError, InvalidSignatureError } from './errors.ts';
-import { acceptHandshake, startHandshake } from './handshake.ts';
+import { acceptHandshake, signPrekey, startHandshake } from './handshake.ts';
 import { deriveEncryptionKey } from './key-derivation.ts';
 import { importEcdhPublicKey } from './keys.ts';
 import { sign } from './signatures.ts';
@@ -105,9 +105,16 @@ describe('the sender refuses', () => {
       // The server swaps in its own key, with or without its own signature.
       { ...signedPrekey, publicKey: mallory.bundle.signedPrekey.publicKey },
       mallory.bundle.signedPrekey,
+      // The server changes what the signature covers, or claims that it is the older kind.
+      { ...signedPrekey, keyId: 2 },
+      { ...signedPrekey, createdAt: (signedPrekey.createdAt ?? 0) + 1 },
+      { ...signedPrekey, createdAt: 0.5 },
+      { ...signedPrekey, createdAt: -1 },
+      { ...signedPrekey, createdAt: null },
       // A genuine signature by Bob, but made for his identity key.
       {
         keyId: 1,
+        createdAt: null,
         publicKey: bob.own.identity.identityKey,
         signature: bob.own.identity.identityKeySignature,
       },
@@ -117,6 +124,17 @@ describe('the sender refuses', () => {
         InvalidSignatureError,
       );
     }
+  });
+
+  it('a prekey in the older form that claims to have a date', async () => {
+    const [alice, bob] = await Promise.all([createUser(), createUser()]);
+    const { publicKey } = bob.bundle.signedPrekey;
+    const signature = await sign(bob.signingPrivateKey, 'signedPrekey', publicKey);
+    const older = { keyId: 1, createdAt: null, publicKey, signature };
+    const start = (signedPrekey: typeof bob.bundle.signedPrekey) =>
+      startHandshake(alice.own, { ...bob.bundle, signedPrekey });
+    await expect(start(older)).resolves.toBeDefined();
+    await expect(start({ ...older, createdAt: 1 })).rejects.toThrow(InvalidSignatureError);
   });
 
   it('an identity key that the signing key did not sign', async () => {
@@ -134,10 +152,10 @@ describe('the sender refuses', () => {
     const [alice, bob] = await Promise.all([createUser(), createUser()]);
     const offCurve = bob.bundle.signedPrekey.publicKey.slice();
     offCurve[64] = (offCurve[64] ?? 0) ^ 1;
+    const details = { keyId: 1, createdAt: 1, publicKey: offCurve };
     const signedPrekey = {
-      keyId: 1,
-      publicKey: offCurve,
-      signature: await sign(bob.signingPrivateKey, 'signedPrekey', offCurve),
+      ...details,
+      signature: await signPrekey(bob.signingPrivateKey, details),
     };
     const oneTimePrekey = { keyId: 7, publicKey: offCurve };
     for (const bad of [{ signedPrekey }, { oneTimePrekey }]) {

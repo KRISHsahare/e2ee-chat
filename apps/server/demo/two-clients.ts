@@ -78,7 +78,11 @@ try {
   const aliceToBob = {
     senderId: 'alice',
     recipientId: 'bob',
-    sender: publicIdentity({ ...aliceBundle, oneTimePrekey: null }),
+    sender: publicIdentity({
+      ...aliceBundle,
+      signedPrekey: { ...aliceBundle.signedPrekey, createdAt: null },
+      oneTimePrekey: null,
+    }),
     recipient: publicIdentity(bobBundle),
   };
   const bobToAlice = {

@@ -14,7 +14,7 @@ legend {
   font-weight: 600;
 }
 
-input:not([type='radio']),
+input:not([type='radio'], [type='checkbox']),
 textarea {
   inline-size: 100%;
   min-inline-size: 0;
@@ -202,6 +202,7 @@ dialog {
   background: var(--raised);
   box-shadow: var(--shadow);
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 dialog[open],
@@ -245,6 +246,7 @@ dialog h2 {
   min-block-size: 100dvh;
   margin-inline: auto;
   padding: var(--space-5);
+  overflow-wrap: anywhere;
 }
 
 .notice-screen h1 {
@@ -280,4 +282,150 @@ dialog h2 {
     column-gap: var(--space-2);
     font-size: var(--text-lg);
   }
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+input[type='checkbox'] {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin: 0;
+  accent-color: var(--action);
+}
+
+.form {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  inline-size: 100%;
+}
+
+.form input:not([type='checkbox']) + label,
+.form .pick-list,
+.form .button-row {
+  margin-block-start: var(--space-3);
+}
+
+.pick-list {
+  inline-size: 100%;
+  min-inline-size: 0;
+  border: 0;
+}
+
+.pick-list label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: 3.25rem;
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-sm);
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.pick-list label:hover {
+  background: var(--hover);
+}
+
+.pick-name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  margin-block-start: var(--space-3);
+}
+
+.action {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-block-size: var(--target);
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+
+.action:hover {
+  background: var(--hover);
+}
+
+.quote-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* People with something to do about each of them */
+.members {
+  inline-size: 100%;
+}
+
+.members > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: 3.25rem;
+}
+
+.members p {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.members p > .hint {
+  display: block;
+}
+
+.members a {
+  display: inline-block;
+  padding-block: 0.625rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.members a:hover {
+  text-decoration: underline;
+}
+
+.compare {
+  text-align: start;
+  grid-template-columns: minmax(0, 1fr);
+  margin-block-start: var(--space-4);
+}
+
+/* Names in it can be long. */
+.compare label {
+  overflow-wrap: anywhere;
+}
+
+/* What to do without the passphrase, on the lock screen */
+.forgotten summary {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--target);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.forgotten .button {
+  margin-block-start: var(--space-3);
 }
