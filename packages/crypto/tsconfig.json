@@ -4,5 +4,5 @@
     // DOM is only here for the Web Crypto types. ESLint blocks UI and network globals.
     "lib": ["ES2023", "DOM"]
   },
-  "include": ["src"]
+  "include": ["src", "demo"]
 }

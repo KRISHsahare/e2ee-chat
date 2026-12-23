@@ -3,8 +3,8 @@
 > **This is an educational project and has not been audited.** Do not rely on it to protect real
 > secrets. If you need secure messaging, use an established, reviewed app such as Signal.
 
-This document describes the intended design. Encryption is not implemented yet, so none of the
-protections below exist in the code today.
+This document describes the intended design. The encryption library exists in `packages/crypto`, but
+the web app and server do not use it yet, so the app does not provide these protections today.
 
 ## What we protect
 
@@ -44,8 +44,15 @@ send altered code that leaks messages or keys, and the user is unlikely to notic
 protection against a hacked server:** data it has already stored stays unreadable, but users who load
 the page while it is serving malicious code are not protected.
 
+### Past messages, if a private key is stolen
+
+There is no forward secrecy. Each pair of users keeps the same key, so anyone who obtains a private
+key can read every message between those users, including old messages they recorded.
+
 ### Also out of scope
 
+- **Replays:** the server can deliver a genuine message twice. Clients must drop repeated message
+  IDs; the crypto library does not do this.
 - **Availability:** the server can delay, drop or refuse to deliver messages.
 - **Recipients:** a recipient can copy, screenshot or share anything they receive.
 

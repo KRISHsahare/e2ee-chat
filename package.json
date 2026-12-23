@@ -19,7 +19,8 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "npm run typecheck --workspaces",
-    "build": "npm run typecheck && npm run build --workspaces"
+    "build": "npm run typecheck && npm run build --workspaces",
+    "demo": "npm run demo -w @e2ee-chat/crypto"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
