@@ -1,4 +1,5 @@
 import { type Page, expect, test } from '@playwright/test';
+import { check } from './helpers.ts';
 
 const requests: string[] = [];
 
@@ -128,3 +129,74 @@ test('the lab contacts no API and stores nothing', async ({ page }) => {
   ]);
   expect(stored).toEqual([0, 0, 0]);
 });
+
+const ATTACKS = [
+  'Man in the middle',
+  'Replay',
+  'Message tampering',
+  'Message suppression',
+  'Prekey exhaustion',
+  'Device compromise',
+  'Group membership',
+  'Malicious server',
+];
+
+test('every attack is stopped with the protection, and works without it', async ({ page }) => {
+  await page.getByRole('link', { name: 'Attacks' }).click();
+  for (const name of ATTACKS) {
+    await page.getByRole('link', { name, exact: true }).click();
+    const attack = page.getByRole('article', { name, exact: true });
+    for (const view of ['Sender', 'Attacker', 'Receiver']) {
+      await expect(
+        attack.locator('.person > .hint:first-of-type').filter({ hasText: view }),
+      ).toHaveCount(1);
+    }
+    let blocked = 0;
+    const next = attack.getByRole('button', { name: 'Next step' });
+    while (await next.isVisible()) {
+      await next.click();
+      blocked += await attack.locator('.outcome.is-blocked').count();
+    }
+    expect(blocked, name).toBeGreaterThan(0);
+    await expect(attack.getByRole('heading', { name: 'Technical explanation' })).toBeVisible();
+
+    await attack.getByRole('radio').last().check();
+    await expect(attack.getByText('Step 1 of')).toBeVisible();
+    await attack.getByRole('list', { name: 'Steps' }).getByRole('button').last().click();
+    await expect(attack.locator('.outcome.is-succeeded'), name).toBeVisible();
+  }
+  expect(requests.filter((path) => !/^\/(lab\.html|favicon\.svg|assets\/.*)$/.test(path))).toEqual(
+    [],
+  );
+});
+
+test('the protocol can be followed step by step, and back', async ({ page }) => {
+  await page.goto('/lab.html#protocol/ratchet');
+  const topic = page.getByRole('article', { name: 'Ratchet state' });
+  await expect(topic.getByText('Step 1 of 5')).toBeVisible();
+  await topic.getByRole('button', { name: 'Next step' }).click();
+  await expect(topic.getByRole('heading', { name: 'Alice writes', exact: true })).toBeVisible();
+  await expect(topic.getByRole('region', { name: 'Bob’s view' })).toContainText('New');
+  await topic.getByRole('button', { name: 'Previous step' }).click();
+  await expect(topic.getByText('Step 1 of 5')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Device linking' }).click();
+  await expect(page.getByRole('heading', { name: 'Device linking' })).toBeFocused();
+  await expect(page.getByText('AEGIS does not have this')).toBeVisible();
+  await page.getByRole('link', { name: 'Experiments' }).click();
+  await expect(demo(page, 'Replay')).toBeVisible();
+});
+
+for (const [name, size] of [
+  ['wide', { width: 1280, height: 800 }],
+  ['a phone', { width: 320, height: 640 }],
+] as const) {
+  test(`the simulations are accessible on ${name}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    for (const hash of ['attacks/malicious-server', 'protocol/key-agreement']) {
+      await page.goto(`/lab.html#${hash}`);
+      await page.getByRole('button', { name: 'Next step' }).click();
+      await check(page, `the lab, ${hash}`);
+    }
+  });
+}

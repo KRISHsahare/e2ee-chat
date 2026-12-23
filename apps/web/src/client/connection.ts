@@ -1,6 +1,7 @@
-import type { Bytes } from '@e2ee-chat/crypto';
+import { type Bytes, InvalidMessageError } from '@e2ee-chat/crypto';
 import { toBase64 } from './encoding.ts';
 import { ConnectionLostError, RefusedError } from './errors.ts';
+import { isUsername } from './username.ts';
 
 const PING_INTERVAL_MS = 25_000;
 const REPLY_TIMEOUT_MS = 10_000;
@@ -13,17 +14,28 @@ export interface IncomingMessage {
 
 type ServerMessage =
   | ({ type: 'message' } & IncomingMessage)
-  | { type: 'queued'; ref: string }
+  | { type: 'queued'; ref: string; expiresAt?: number }
   | { type: 'pong' }
+  | { type: 'typing'; from: string }
+  | { type: 'online'; from: string; isAsking: boolean }
+  | { type: 'prekeys'; remaining: number }
+  | { type: 'login' }
   | { type: 'error'; ref?: string; error: string };
 
 export interface ConnectionHandlers {
   onMessage: (message: IncomingMessage) => void;
+  /** How many of our one-time prekeys the server has left. */
+  onPrekeys: (remaining: number) => void;
+  onTyping: (from: string) => void;
+  /** Someone has the app open, and may want to know the same about us. */
+  onOnline: (from: string, isAsking: boolean) => void;
+  /** Someone logged in to this account. */
+  onLogin: () => void;
   onError: (error: Error) => void;
 }
 
 interface PendingSend {
-  resolve: () => void;
+  resolve: (expiresAt: number | undefined) => void;
   reject: (error: Error) => void;
 }
 
@@ -46,8 +58,11 @@ export class Connection {
     this.#socket = socket;
     this.#handlers = handlers;
     this.closed = new Promise((resolve) => (this.#resolveClosed = resolve));
-    socket.addEventListener('message', (event: MessageEvent<string>) => {
-      if (this.#isOpen) this.#receive(JSON.parse(event.data) as ServerMessage);
+    socket.addEventListener('message', (event: MessageEvent<unknown>) => {
+      if (!this.#isOpen) return;
+      const message = parseServerMessage(event.data);
+      if (message) this.#receive(message);
+      else handlers.onError(new InvalidMessageError('The server sent something invalid'));
     });
     socket.addEventListener('close', () => {
       this.close();
@@ -87,17 +102,17 @@ export class Connection {
   }
 
   /**
-   * Sends encrypted bytes and resolves once the server has saved them. If this throws
-   * ConnectionLostError, the server may or may not have them.
+   * Sends encrypted bytes and resolves once the server has saved them, with the time until which it
+   * keeps them. If this throws ConnectionLostError, the server may or may not have them.
    */
-  async send(to: string, payload: Bytes): Promise<void> {
+  async send(to: string, payload: Bytes): Promise<number | undefined> {
     if (!this.#isOpen) throw new ConnectionLostError('Not connected');
     const ref = crypto.randomUUID();
     const timer = setTimeout(() => {
       this.close();
     }, REPLY_TIMEOUT_MS);
     try {
-      await new Promise<void>((resolve, reject) => {
+      return await new Promise((resolve, reject) => {
         this.#pending.set(ref, { resolve, reject });
         this.#write({ type: 'send', ref, to, payload: toBase64(payload) });
       });
@@ -110,6 +125,16 @@ export class Connection {
   /** Tells the server that a message is stored here, so it can delete its copy. */
   acknowledge(id: string): void {
     if (this.#isOpen) this.#write({ type: 'ack', id });
+  }
+
+  /** Tells someone that we are writing to them. The server only passes it on. */
+  sendTyping(to: string): void {
+    if (this.#isOpen) this.#write({ type: 'typing', to });
+  }
+
+  /** Tells someone that the app is open, and can ask for the same. Passed on like "typing". */
+  sendOnline(to: string, isAsking: boolean): void {
+    if (this.#isOpen) this.#write({ type: 'online', to, isAsking });
   }
 
   /** Asks the server for an answer, and closes if none comes. */
@@ -146,9 +171,21 @@ export class Connection {
         this.#handlers.onMessage(message);
         break;
       case 'queued':
-        this.#pending.get(message.ref)?.resolve();
+        this.#pending.get(message.ref)?.resolve(message.expiresAt);
         break;
       case 'pong':
+        break;
+      case 'typing':
+        this.#handlers.onTyping(message.from);
+        break;
+      case 'online':
+        this.#handlers.onOnline(message.from, message.isAsking);
+        break;
+      case 'prekeys':
+        this.#handlers.onPrekeys(message.remaining);
+        break;
+      case 'login':
+        this.#handlers.onLogin();
         break;
       case 'error': {
         const error = new RefusedError(message.error);
@@ -157,5 +194,45 @@ export class Connection {
         else this.#handlers.onError(error);
       }
     }
+  }
+}
+
+/** Checks a message from the server, which is not trusted. Returns undefined if it is not valid. */
+export function parseServerMessage(data: unknown): ServerMessage | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(String(data));
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { type, id, from, payload, ref, remaining, error, expiresAt, isAsking } = value as Record<
+    string,
+    unknown
+  >;
+  switch (type) {
+    case 'message':
+      // The name is shown to the user, so it must not be free text.
+      if (typeof from !== 'string' || !isUsername(from)) return undefined;
+      if (typeof id !== 'string' || typeof payload !== 'string') return undefined;
+      return { type, id, from, payload };
+    case 'queued':
+      if (typeof ref !== 'string') return undefined;
+      return typeof expiresAt === 'number' ? { type, ref, expiresAt } : { type, ref };
+    case 'pong':
+    case 'login':
+      return { type };
+    case 'typing':
+      return typeof from === 'string' && isUsername(from) ? { type, from } : undefined;
+    case 'online':
+      if (typeof from !== 'string' || !isUsername(from)) return undefined;
+      return typeof isAsking === 'boolean' ? { type, from, isAsking } : undefined;
+    case 'prekeys':
+      return typeof remaining === 'number' ? { type, remaining } : undefined;
+    case 'error':
+      if (typeof error !== 'string') return undefined;
+      return typeof ref === 'string' ? { type, ref, error } : { type, error };
+    default:
+      return undefined;
   }
 }

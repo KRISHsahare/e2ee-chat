@@ -1,4 +1,4 @@
-# E2EE Chat
+# AEGIS
 
 **A web chat where the server passes on messages it cannot read, with a lab where you can attack the encryption yourself.**
 
@@ -11,22 +11,35 @@
 
 ![A conversation between two people, with a delivery state beside each message](docs/images/chat-light.png)
 
-| Sign-up                                                                           | Dark theme                                                  | Phone                                                    |
-| --------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------- |
-| ![Sign-up page with a warning about losing browser data](docs/images/sign-up.png) | ![The same conversation in dark](docs/images/chat-dark.png) | ![A conversation on a phone](docs/images/phone-dark.png) |
+| Sign-up                                                                           | Dark theme                                                  | Settings                                                                                                 | Security                                                                                                          | Phone                                                    |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| ![Sign-up page with a warning about losing browser data](docs/images/sign-up.png) | ![The same conversation in dark](docs/images/chat-dark.png) | ![Settings with the username, the theme and what the encryption does not hide](docs/images/settings.png) | ![Security page with the passphrase, contacts whose keys were not compared, and logins](docs/images/security.png) | ![A conversation on a phone](docs/images/phone-dark.png) |
 
 ## Features
 
 - **End-to-end encryption** in the browser, using only the built-in Web Crypto API for cryptography
 - **A new key for every message**, with a Double Ratchet
-- **Safety numbers** with a QR code, and a warning that blocks sending when someone's keys change
+- **Safety numbers** with a QR code, which the app can compare for you, and a warning that blocks sending when someone's keys change
+- **An optional passphrase** that encrypts what the browser stores, with a lock after some time without use
+- **A security center** with open warnings, a timeline of security events with filters, all logins to your account, and a report to download. It gives no score
+- **Keys that expire:** signed prekeys are replaced every week, and old keys are deleted
+- **Missing and late messages** are pointed out to both sides
+- **Encrypted backups** of your chats, without any private key
 - **Offline delivery:** messages wait on the server, encrypted, until the other person is back
-- **Delivery states**, reconnection, and sending again without duplicates
+- **Contacts:** requests to accept or decline, blocking that the server enforces, and profiles that it never sees
+- **Groups** of up to 20, encrypted for each member separately, with signed changes and no shared key
+- **Replies, reactions, editing, deleting, forwarding and pinning**
+- **Encrypted files:** photos, videos, sound and documents up to 25 MB. Photos lose their hidden place before sending
+- **Voice messages** with pause, a picture of the sound, and three speeds
+- **Messages that disappear** after a time you choose for each chat
+- **Order in your chats:** search on your device, archive, mute, and notifications while the page is open
+- **Delivery and read states**, typing signals you can turn off, being online if you want to share it, reconnection, and sending again without duplicates
 - **No passwords:** you log in by signing a challenge with a key that stays in your browser
-- **Light and dark themes**, for phones and desktops, usable with the keyboard alone
+- **Control over your copy:** send a failed message again, or delete a chat from your browser
+- **Light and dark themes**, for phones, tablets and desktops, usable with the keyboard alone
 
-**Your account and messages exist only in your browser. Clearing its data deletes both, and there is no
-backup.**
+**Your account and messages exist only in your browser. Clearing its data deletes both. A backup file can bring back the
+messages, but not the account.**
 
 ## Security Lab
 
@@ -40,6 +53,10 @@ users, and touches no accounts or conversations.
 - **Replay:** deliver an old message again, and it is rejected
 - **Man in the middle:** swapped keys defeat plain Diffie-Hellman, but the safety numbers expose them
 - **Key ratchet:** watch the keys change with every message
+- **Eight attacks, step by step,** with the views of sender, attacker and receiver, with and without the protection. Some
+  still succeed, and the lab says which
+- **How it works:** key agreement, sessions, encryption, the ratchet, key rotation, verification and groups. Linking devices is shown as a
+  plan only, because AEGIS does not have it
 
 ## Quick start
 
@@ -96,36 +113,20 @@ replaces ben's keys for good, so that account cannot log in again. Use accounts 
 ```mermaid
 flowchart LR
   subgraph A["Alice's browser"]
-    AU["React UI"] --> AC["Chat client"]
-    AC --> AK["packages/crypto"]
-    AC --> AD[("IndexedDB<br/>private keys, history")]
+    AC["Page and chat client"] --> AD[("Private keys, history")]
   end
   subgraph S["Server"]
-    H["Express<br/>accounts, public keys"] --> DB[("SQLite<br/>public keys,<br/>waiting ciphertext")]
-    W["WebSocket relay"] --> DB
+    H["Express API<br/>WebSocket relay"] --> DB[("Public keys,<br/>waiting ciphertext")]
   end
   subgraph B["Bob's browser"]
-    BC["Chat client"] --> BK["packages/crypto"]
-    BC --> BD[("IndexedDB<br/>private keys, history")]
-    BU["React UI"] --> BC
+    BC["Page and chat client"] --> BD[("Private keys, history")]
   end
-  AC -- "public keys" --> H
-  AC <-- "ciphertext" --> W
-  W <-- "ciphertext" --> BC
-  BC -- "public keys" --> H
+  AC <-- "public keys, ciphertext" --> H
+  H <-- "public keys, ciphertext" --> BC
 ```
 
-Plaintext and private keys stay inside the browsers. ESLint enforces the boundaries: the server cannot
-import the crypto package, the crypto package cannot use the network, storage or the page, and the Security Lab
-cannot reach real accounts.
-
-- `packages/crypto`: the crypto library, without UI or network code
-- `apps/server`: Express, ws and SQLite
-- `apps/web`: React and Vite
-  - `src/client`: the chat client, without UI
-  - `src/ui`: the screens
-  - `src/lab`: the Security Lab
-  - `e2e`: browser tests and the screenshot script
+Plaintext and private keys stay inside the browsers. ESLint enforces the boundaries between the crypto library, the server, the
+page and the Security Lab. [ARCHITECTURE.md](docs/ARCHITECTURE.md) shows the parts and the reasons for the main decisions.
 
 ## How a message travels
 
@@ -175,13 +176,18 @@ The details are in [PROTOCOL.md](docs/PROTOCOL.md), including every
 ## Security limits
 
 - **It has not been audited.** The review of this code was done by its own authors.
-- **The server sees metadata:** who writes to whom, when, how often, and how long each message is.
+- **The server sees metadata:** who writes to whom, when, how often, how long each message is, and who blocked whom. It can guess who
+  is in a group.
 - **You have to trust the page.** The server delivers the JavaScript, so a hacked server could send code that leaks
   messages.
 - **Swapped keys go unnoticed until you compare safety numbers.** The app can only detect later changes by itself.
-- **History is not encrypted on the device.** Whoever controls the browser can read it.
-- **It is not post-quantum secure**, and the signed prekey is never replaced.
-- **One device per user**, with no backup and no way to move an account.
+- **History is only encrypted on the device if you set a passphrase.** While the app is unlocked, whoever controls the browser can
+  read it. Private keys are not covered by the passphrase.
+- **A server that holds back every message looks like a friend who is offline.** The app only notices gaps.
+- **Messages that disappear can be copied first.** No app can prevent that, or screenshots.
+- **Files show their rough size** and who fetches them to the server.
+- **It is not post-quantum secure.**
+- **One device per user**, with no way to move an account.
 
 [THREAT_MODEL.md](docs/THREAT_MODEL.md) has the full list, including known weaknesses that are still open. To
 report a new one, see [SECURITY.md](SECURITY.md).
@@ -203,22 +209,55 @@ and databases in the whole git history.
 
 ## Commands
 
-| Command                  | What it does                                                    |
-| ------------------------ | --------------------------------------------------------------- |
-| `npm run dev`            | Starts the server and web page. Restart it after server changes |
-| `npm run build`          | Type-checks and then builds every workspace                     |
-| `npm start`              | Starts the server, which also hosts the built page              |
-| `npm run format`         | Formats every file with Prettier                                |
-| `npm run check:secrets`  | Searches files and git history for secrets and databases        |
-| `npm run screenshots`    | Builds, then takes the screenshots for this page                |
-| `npm run demo`           | Shows Alice sending Bob an encrypted message, in the terminal   |
-| `npm run demo:server`    | Runs two clients through a real server and prints its database  |
-| `npm run demo:swap-keys` | Lets the server swap a user's keys, to show the warning         |
+| Command                                  | What it does                                                    |
+| ---------------------------------------- | --------------------------------------------------------------- |
+| `npm run dev`                            | Starts the server and web page. Restart it after server changes |
+| `npm run build`                          | Type-checks and then builds every workspace                     |
+| `npm start`                              | Starts the server, which also hosts the built page              |
+| `npm run format`                         | Formats every file with Prettier                                |
+| `npm run check:secrets`                  | Searches files and git history for secrets and databases        |
+| `npm run screenshots`                    | Builds, then takes the screenshots for this page                |
+| `npm run load-test -w @e2ee-chat/server` | Measures how many messages the server can pass on               |
+| `npm run measure -w @e2ee-chat/server`   | Measures delays, 1,000 connections, files, a restart and memory |
+| `npm run backup -w @e2ee-chat/server`    | Creates, checks or restores a backup                            |
+| `npm run demo`                           | Shows Alice sending Bob an encrypted message, in the terminal   |
+| `npm run demo:server`                    | Runs two clients through a real server and prints its database  |
+| `npm run demo:swap-keys`                 | Lets the server swap a user's keys, to show the warning         |
 
-The server reads the optional environment variables `SERVER_PORT`, `HOST`, `DATABASE_PATH` and
-`ALLOWED_ORIGINS` (comma-separated, by default `http://localhost:5173` and `http://localhost:<SERVER_PORT>`). The
-allowed origins must be all HTTP or all HTTPS. `npm run dev` takes its allowed origins from
-`apps/server/dev.env`. The server API is described in [API.md](docs/API.md).
+## On a real server
+
+Browsers allow encryption only on `localhost` or with HTTPS. The compose files add a proxy that gets a certificate by itself:
+
+```sh
+cp .env.example .env   # then set DOMAIN in it
+docker compose up --build -d
+```
+
+[DEPLOYMENT.md](docs/DEPLOYMENT.md) explains settings, backups, updates and monitoring. **None of this has been tried on a real
+domain yet.** The app is still an unaudited project for learning.
+
+## How much it can carry
+
+On an Intel i5-13420H with Windows, with the clients on the same computer, 200 connections passed on 330 to 650 messages a second, depending on
+what else the computer did. On a quiet server, half of the messages arrived within 2.3 ms, also with 1,000 connections open. The disk is the limit, because
+each message is written safely before it is confirmed. A real network will give other numbers. The
+[final audit](docs/AEGIS_FINAL_AUDIT.md#4-performance-results) has all results.
+
+## Documents
+
+| Document                                          | About                                                     |
+| ------------------------------------------------- | --------------------------------------------------------- |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md)           | The parts, what each may do, and why it is built this way |
+| [PROTOCOL.md](docs/PROTOCOL.md)                   | Keys, handshake, ratchet, groups and files                |
+| [MESSAGE_FORMAT.md](docs/MESSAGE_FORMAT.md)       | Every byte of a message                                   |
+| [API.md](docs/API.md)                             | The server's endpoints and limits                         |
+| [THREAT_MODEL.md](docs/THREAT_MODEL.md)           | What is protected, what is not, and known weaknesses      |
+| [SECURITY.md](SECURITY.md)                        | How to report a problem                                   |
+| [DEPLOYMENT.md](docs/DEPLOYMENT.md)               | Running, backing up, updating and watching a server       |
+| [TESTING.md](docs/TESTING.md)                     | What is tested, and how                                   |
+| [CONTRIBUTING.md](CONTRIBUTING.md)                | How to help                                               |
+| [CHANGELOG.md](CHANGELOG.md)                      | What changed                                              |
+| [AEGIS_FINAL_AUDIT.md](docs/AEGIS_FINAL_AUDIT.md) | The state of the project, with open risks                 |
 
 ## Credits
 

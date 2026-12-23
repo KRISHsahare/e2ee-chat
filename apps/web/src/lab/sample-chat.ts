@@ -16,7 +16,7 @@ import {
   openMessage,
   readUnverifiedHeader,
   sealMessage,
-  sign,
+  signPrekey,
   startHandshake,
   startRatchet,
 } from '@e2ee-chat/crypto';
@@ -25,6 +25,7 @@ import { toHex } from '../client/encoding.ts';
 
 export interface SampleUser extends OwnIdentity {
   name: string;
+  signingPrivateKey: CryptoKey;
   signedPrekey: PrekeyBundle['signedPrekey'] & RatchetKeyPair;
 }
 
@@ -35,14 +36,15 @@ export async function createSampleUser(name: string): Promise<SampleUser> {
     generateEcdhKeyPair(),
   ]);
   const publicKey = await exportPublicKey(prekeyPair.publicKey);
+  const prekey = { keyId: 1, createdAt: Date.now(), publicKey };
   return {
     name,
     identity: await createSignedIdentity(identityPair, signingPair),
     identityPrivateKey: identityPair.privateKey,
+    signingPrivateKey: signingPair.privateKey,
     signedPrekey: {
-      keyId: 1,
-      publicKey,
-      signature: await sign(signingPair.privateKey, 'signedPrekey', publicKey),
+      ...prekey,
+      signature: await signPrekey(signingPair.privateKey, prekey),
       privateKey: prekeyPair.privateKey,
     },
   };
@@ -73,18 +75,29 @@ export class SampleChat {
   readonly #sessionId: Bytes;
   #lastSend: Promise<unknown> = Promise.resolve();
 
-  private constructor(sides: Side[], handshake: Handshake, sessionId: Bytes) {
+  private constructor(sides: Side[], handshake: Handshake | null, sessionId: Bytes) {
     this.#sides = new Map(sides.map((side) => [side.user.name, side]));
     this.#handshake = handshake;
     this.#sessionId = sessionId;
   }
 
-  static async start(first: SampleUser, second: SampleUser): Promise<SampleChat> {
+  static async start(
+    first: SampleUser,
+    second: SampleUser,
+    oneTimePrekey: RatchetKeyPair | null = null,
+  ): Promise<SampleChat> {
     const { identity, signedPrekey } = second;
-    const sent = await startHandshake(first, { identity, signedPrekey, oneTimePrekey: null });
+    const sent = await startHandshake(first, {
+      identity,
+      signedPrekey,
+      oneTimePrekey: oneTimePrekey && { keyId: 1, publicKey: oneTimePrekey.publicKey },
+    });
     const received = await acceptHandshake(
       second,
-      { signedPrekey: signedPrekey.privateKey, oneTimePrekey: null },
+      {
+        signedPrekey: signedPrekey.privateKey,
+        oneTimePrekey: oneTimePrekey && oneTimePrekey.privateKey,
+      },
       sent.handshake,
     );
     const sides = [
@@ -92,6 +105,26 @@ export class SampleChat {
       { user: second, ratchet: await acceptRatchet(received.secret, signedPrekey) },
     ];
     return new SampleChat(sides, sent.handshake, sent.sessionId);
+  }
+
+  /** The same keys again, as a thief would have them. The states are never changed, only replaced. */
+  copy(): SampleChat {
+    const copy = new SampleChat([], this.#handshake, this.#sessionId);
+    for (const [name, side] of this.#sides) copy.#sides.set(name, { ...side });
+    return copy;
+  }
+
+  /** What one side remembers, without any key. */
+  async stateOf(name: string) {
+    const { ratchet } = this.#route(name).sender;
+    return {
+      sent: ratchet.sending?.count ?? 0,
+      received: ratchet.receiving?.count ?? 0,
+      /** Messages that must have been sent, because later ones arrived. */
+      missing: ratchet.skippedKeys.length,
+      rootKey: await fingerprint(ratchet.rootKey),
+      ownKey: await fingerprint(ratchet.ownKeyPair.publicKey),
+    };
   }
 
   /** Encrypts a message. Runs one at a time, so that no key is ever used twice. */
@@ -163,7 +196,8 @@ function contextOf(sender: Side, recipient: Side) {
 
 const FINGERPRINT_BYTES = 4;
 
-async function fingerprint(bytes: Bytes): Promise<string> {
+/** A short name for a key, made from its hash. */
+export async function fingerprint(bytes: Bytes): Promise<string> {
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   return toHex(hash.slice(0, FINGERPRINT_BYTES));
 }

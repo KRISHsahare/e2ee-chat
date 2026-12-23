@@ -10,6 +10,7 @@ import { ManInTheMiddle, runAttacks } from './ManInTheMiddle.tsx';
 import { Replay } from './Replay.tsx';
 import { ServerView, deliver } from './ServerView.tsx';
 import { Tampering } from './Tampering.tsx';
+import { LabPages } from './LabPages.tsx';
 import './lab.css';
 import { SampleChat, createSampleUser } from './sample-chat.ts';
 
@@ -39,17 +40,19 @@ createRoot(root).render(
         <p>
           Attack the encryption yourself. Alice and Bob are sample users who exist only in this
           page. The code that protects them is the same as in the chat, and nothing leaves your
-          browser.
+          browser. These are simulations, not reports of real attacks.
         </p>
         <p>
-          <a href="/">Open the chat</a>
+          <a href="/">Open AEGIS</a>
         </p>
       </header>
-      <ServerView chat={serverChat} first={firstDelivery} />
-      <Tampering chat={tamperingChat} text={tamperingText} original={tamperingMessage} />
-      <Replay chat={replayChat} message={replayMessage} />
-      <ManInTheMiddle first={firstAttacks} />
-      <KeyRatchet chat={ratchetChat} first={firstStep} />
+      <LabPages>
+        <ServerView chat={serverChat} first={firstDelivery} />
+        <Tampering chat={tamperingChat} text={tamperingText} original={tamperingMessage} />
+        <Replay chat={replayChat} message={replayMessage} />
+        <ManInTheMiddle first={firstAttacks} />
+        <KeyRatchet chat={ratchetChat} first={firstStep} />
+      </LabPages>
       <footer className="hint">
         This is an educational project and has not been audited. The lab shows how it works. It does
         not prove that it is secure.

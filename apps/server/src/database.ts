@@ -2,7 +2,13 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const SCHEMA = `
+/**
+ * Steps that bring a database up to date, in order. PRAGMA user_version counts how many it has had.
+ * Never change a step that was released; add another. The first one also has to work for databases
+ * from before versions were numbered, which have the tables already.
+ */
+export const MIGRATIONS = [
+  `
   CREATE TABLE IF NOT EXISTS users (
     id                      INTEGER PRIMARY KEY,
     username                TEXT    NOT NULL UNIQUE,
@@ -48,20 +54,96 @@ const SCHEMA = `
     queued_at    INTEGER NOT NULL
   ) STRICT;
   CREATE INDEX IF NOT EXISTS messages_by_recipient ON messages (recipient_id, seq);
-`;
+`,
+  `
+  -- Who does not want to hear from whom. The server has to know this to refuse the messages.
+  CREATE TABLE blocks (
+    user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    blocked_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, blocked_id)
+  ) STRICT, WITHOUT ROWID;
+`,
+  `
+  -- Null for prekeys with the older signature, which has no date.
+  ALTER TABLE users ADD COLUMN signed_prekey_created_at INTEGER;
 
-/** Opens the SQLite database, creating its folder and tables if needed. */
+  -- All logins end once. Apps log in again by themselves.
+  DROP TABLE sessions;
+  CREATE TABLE sessions (
+    token_hash   BLOB    PRIMARY KEY,
+    -- Names the login in the list that its user sees. Useless without the token.
+    id           TEXT    NOT NULL UNIQUE,
+    user_id      INTEGER NOT NULL REFERENCES users (id),
+    created_at   INTEGER NOT NULL,
+    last_used_at INTEGER NOT NULL,
+    expires_at   INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX sessions_by_user ON sessions (user_id);
+
+  -- Names of deleted accounts. Nobody gets them again, or they could take a known contact's place.
+  CREATE TABLE retired_usernames (
+    username TEXT PRIMARY KEY
+  ) STRICT, WITHOUT ROWID;
+`,
+  `
+  -- For the quotas, which are checked for every message, and for deleting old messages.
+  CREATE INDEX messages_by_sender ON messages (sender_id, recipient_id, length(payload));
+  CREATE INDEX messages_by_time ON messages (queued_at);
+`,
+  `
+  -- Encrypted files. The content lies in a folder, under the ID. The ID is the SHA-256 of a token
+  -- that only the people in the chat know, and without which nobody can fetch the file.
+  CREATE TABLE files (
+    id          TEXT    PRIMARY KEY,
+    owner_id    INTEGER NOT NULL REFERENCES users (id),
+    size        INTEGER NOT NULL,
+    uploaded_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX files_by_owner ON files (owner_id, size);
+  CREATE INDEX files_by_time ON files (uploaded_at);
+`,
+];
+
+/** Everything stops while this server waits for another process, so it must not wait for long. */
+const LOCK_TIMEOUT_MS = 200;
+const SQLITE_BUSY = 5;
+
+/** Whether another process was using the database for too long. Trying again later may work. */
+export const isBusy = (error: unknown): boolean =>
+  error instanceof Error &&
+  'errcode' in error &&
+  typeof error.errcode === 'number' &&
+  (error.errcode & 0xff) === SQLITE_BUSY;
+
+/** Opens the SQLite database, creating its folder and updating its tables if needed. */
 export function openDatabase(path: string): DatabaseSync {
   if (path !== ':memory:') {
     mkdirSync(dirname(path), { recursive: true });
   }
-  // Waits if another process is writing, such as the key swap demo. The default is to fail at once.
+  // Nobody is connected yet, so there is time to wait for another process.
   const db = new DatabaseSync(path, { timeout: 5000 });
   // By default SQLite leaves deleted rows readable in the file. These settings overwrite them
   // and avoid a write-ahead log, which would keep copies of deleted messages.
   db.exec('PRAGMA journal_mode = TRUNCATE; PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON;');
-  db.exec(SCHEMA);
+  try {
+    migrate(db);
+    db.exec(`PRAGMA busy_timeout = ${String(LOCK_TIMEOUT_MS)}`);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
   return db;
+}
+
+function migrate(db: DatabaseSync): void {
+  transaction(db, () => {
+    const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
+    if (row.user_version > MIGRATIONS.length) {
+      throw new Error('The database was made by a newer version of this server');
+    }
+    for (const step of MIGRATIONS.slice(row.user_version)) db.exec(step);
+    db.exec(`PRAGMA user_version = ${String(MIGRATIONS.length)}`);
+  });
 }
 
 /** Runs a function in a transaction, undoing everything if it throws. It must be synchronous. */

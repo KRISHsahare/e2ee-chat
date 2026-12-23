@@ -18,7 +18,9 @@ import { type ChatServer, createChatServer } from '../../server/src/server.ts';
 import { ChatClient, type ChatClientOptions } from '../src/client/chat-client.ts';
 import { IdentityChangedError, TakenOverError } from '../src/client/errors.ts';
 import type { ChatMessage, MessageStatus, Session } from '../src/client/key-store.ts';
-import { KeyStore } from '../src/client/key-store.ts';
+import { KeyStore, UPGRADES } from '../src/client/key-store.ts';
+
+import { itPlain, enterPassphrase } from './passphrase.ts';
 
 const ORIGIN = 'http://localhost:5173';
 
@@ -80,6 +82,7 @@ async function open(username: string, options: Partial<ChatClientOptions> = {}):
     },
     ...options,
   });
+  await enterPassphrase(client);
   const user = { client, errors, requests, sockets };
   users.push(user);
   return user;
@@ -294,7 +297,7 @@ describe('messages through the real server', () => {
     await alice.client.send('bob', 'Only once');
     await messagesExist(1);
     db.exec(`INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at)
-      SELECT '00000000-0000-4000-8000-000000000000', sender_id, recipient_id, payload, 0
+      SELECT '00000000-0000-4000-8000-000000000000', sender_id, recipient_id, payload, queued_at
       FROM messages`);
     await connect(bob);
     await allDelivered(alice);
@@ -535,7 +538,7 @@ describe('ratchet state', () => {
     expect([...second.errors, ...bob.errors]).toEqual([]);
   });
 
-  it('starts again after an upgrade from the version without a ratchet', async () => {
+  itPlain('starts again after an upgrade from the version without a ratchet', async () => {
     const [alice, bob] = [await online('alice'), await online('bob')];
     await alice.client.send('bob', 'Old');
     await received(bob, ['Old']);
@@ -552,6 +555,40 @@ describe('ratchet state', () => {
     await received(aliceAgain, ['Waiting since before', 'New']);
     await Promise.all([allDelivered(aliceAgain), allDelivered(bobAgain)]);
     expect([...aliceAgain.errors, ...bobAgain.errors]).toEqual([]);
+  });
+});
+
+describe('a newer version of the local database', () => {
+  const emptyStep = () => undefined;
+  beforeEach(() => UPGRADES.push(emptyStep));
+  afterEach(() => UPGRADES.splice(UPGRADES.indexOf(emptyStep), 1));
+
+  it('opens with the account, sessions and history of the version before', async () => {
+    UPGRADES.pop();
+    const [alice, bob] = [await online('alice'), await online('bob')];
+    await alice.client.send('bob', 'Before');
+    await received(bob, ['Before']);
+    await allDelivered(alice);
+    const before = await sessions('alice');
+    await alice.client.close();
+
+    UPGRADES.push(emptyStep);
+    const aliceAgain = await open('alice');
+    expect(await sessions('alice')).toEqual(before);
+    await connect(aliceAgain);
+    await aliceAgain.client.send('bob', 'After');
+    await received(bob, ['Before', 'After']);
+    await allDelivered(aliceAgain);
+    expect([...aliceAgain.errors, ...bob.errors]).toEqual([]);
+  });
+
+  it('opens while an old tab still uses the account, and stops that tab', async () => {
+    UPGRADES.pop();
+    const old = await signUp('alice');
+    UPGRADES.push(emptyStep);
+    const current = await open('alice');
+    expect(await current.client.hasAccount()).toBe(true);
+    await expect(old.client.send('bob', 'x')).rejects.toThrow(TakenOverError);
   });
 });
 
@@ -608,6 +645,115 @@ async function downgrade(username: string): Promise<void> {
   old.close();
 }
 
+it('a failed message can be sent again, once', async () => {
+  const alice = await online('alice');
+  await alice.client.send('bob', 'Too early');
+  await vi.waitFor(async () => {
+    expect(await allMessages(alice)).toMatchObject([{ status: 'failed', problem: 'unknown_user' }]);
+  });
+  const bob = await online('bob');
+  const seq = (await allMessages(alice))[0]?.seq ?? NaN;
+  await Promise.all([alice.client.sendAgain('bob', seq), alice.client.sendAgain('bob', seq)]);
+  await received(bob, ['Too early']);
+  await allDelivered(alice);
+  expect(await allMessages(alice)).toHaveLength(1);
+  // A message that did not fail is left alone.
+  await alice.client.sendAgain('bob', (await allMessages(alice))[0]?.seq ?? NaN);
+  expect(await allMessages(alice)).toMatchObject([{ status: 'delivered' }]);
+});
+
+describe('deleting a conversation', () => {
+  it('removes its messages only, and the chat goes on with the same keys', async () => {
+    const [alice, bob, carol] = [await online('alice'), await online('bob'), await online('carol')];
+    await alice.client.send('bob', 'One');
+    await allDelivered(alice);
+    await bob.client.send('alice', 'Two');
+    await carol.client.send('alice', 'Keep me');
+    await vi.waitFor(async () => {
+      expect(await alice.client.conversations()).toHaveLength(2);
+    });
+    await alice.client.markVerified('bob');
+    const contact = await alice.client.contact('bob');
+
+    await alice.client.deleteConversation('bob');
+    expect(await alice.client.messages('bob')).toEqual([]);
+    expect((await alice.client.conversations()).map(({ peer }) => peer)).toEqual(['carol']);
+    expect(await alice.client.contact('bob')).toEqual(contact);
+
+    await bob.client.send('alice', 'Three');
+    await vi.waitFor(async () => {
+      expect(await alice.client.messages('bob')).toMatchObject([{ text: 'Three' }]);
+    });
+    expect(alice.errors).toEqual([]);
+  });
+
+  it('does not send what was still waiting, and drops repeats by the server', async () => {
+    const [alice, bob] = [await online('alice'), await signUp('bob')];
+    await alice.client.send('bob', 'Repeated');
+    await messagesExist(1);
+    const row = db.prepare('SELECT * FROM messages').get() ?? {};
+    await connect(bob);
+    await received(bob, ['Repeated']);
+    await allDelivered(alice);
+    await bob.client.close();
+    const offline = await open('bob');
+    await offline.client.send('alice', 'Never sent');
+    await offline.client.deleteConversation('alice');
+
+    db.prepare(
+      `INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at)
+       VALUES (:id, :sender_id, :recipient_id, :payload, :queued_at)`,
+    ).run({
+      id: row['id'] ?? null,
+      sender_id: row['sender_id'] ?? null,
+      recipient_id: row['recipient_id'] ?? null,
+      payload: row['payload'] ?? null,
+      queued_at: row['queued_at'] ?? null,
+    });
+    await connect(offline);
+    await alice.client.send('bob', 'New');
+    await received(offline, ['New']);
+    expect(await allMessages(offline)).toHaveLength(1);
+    expect(await texts(alice, 'received')).toEqual([]);
+    expect(offline.errors).toEqual([]);
+  });
+});
+
+it('changes are reported for the conversation they belong to', async () => {
+  const [alice, bob] = [await online('alice'), await online('bob')];
+  await online('carol');
+  await bob.client.send('alice', 'Hi');
+  await received(alice, ['Hi']);
+  const [ofBob, ofCarol] = [alice.client.revisionOf('bob'), alice.client.revisionOf('carol')];
+  await alice.client.send('carol', 'Hello');
+  await vi.waitFor(async () => {
+    expect(await alice.client.messages('carol')).toMatchObject([{ status: 'delivered' }]);
+  });
+  expect(alice.client.revisionOf('bob')).toBe(ofBob);
+  expect(alice.client.revisionOf('carol')).toBeGreaterThan(ofCarol);
+});
+
+it('the newest messages are returned, however many there are', async () => {
+  const alice = await signUp('alice');
+  for (const text of ['1', '2', '3', '4']) await alice.client.send('bob', text);
+  await alice.client.send('carol', 'x');
+  const newest = async (limit: number) =>
+    (await alice.client.messages('bob', limit)).map(({ text }) => text).join('');
+  expect([await newest(1), await newest(3), await newest(4), await newest(9)]).toEqual([
+    '4',
+    '234',
+    '1234',
+    '1234',
+  ]);
+  expect(await alice.client.messages('dave')).toEqual([]);
+});
+
+it('data is stored under the names of the first release, or accounts would be lost', async () => {
+  await signUp('alice');
+  const names = (await indexedDB.databases()).map(({ name }) => name);
+  expect(names).toContain('e2ee-chat:alice');
+});
+
 describe('safety numbers', () => {
   /** Alice and Bob have talked, and Alice has verified Bob. */
   async function verifiedChat() {
@@ -641,6 +787,13 @@ describe('safety numbers', () => {
     await received(aliceAgain, ['Hello', 'More']);
     expect(await aliceAgain.client.contact('bob')).toEqual(ofAlice);
     expect(await aliceAgain.client.contact('stranger')).toBeUndefined();
+
+    await aliceAgain.client.markVerified('bob', false);
+    expect(await aliceAgain.client.contact('bob')).toEqual({
+      ...ofAlice,
+      isVerified: false,
+      verifiedAt: null,
+    });
   });
 
   it('a changed key blocks sending until the user accepts it', async () => {
@@ -678,14 +831,18 @@ describe('safety numbers', () => {
     expect(await aliceAgain.client.contact('bob')).toEqual(blocked);
 
     await aliceAgain.client.acceptNewKeys('bob');
-    expect(await aliceAgain.client.contact('bob')).toEqual({ ...blocked, hasNewKeys: false });
+    expect(await aliceAgain.client.contact('bob')).toEqual({
+      ...blocked,
+      hasNewKeys: false,
+      wasVerified: false,
+    });
     await aliceAgain.client.send('bob', 'Accepted');
     await received(fakeBob, ['Accepted']);
     await fakeBob.client.send('alice', 'Thanks');
     await received(aliceAgain, ['Hello', 'Thanks']);
   });
 
-  it('a message written for the old keys is never encrypted for the new ones', async () => {
+  itPlain('a message written for the old keys is never encrypted for the new ones', async () => {
     const { alice } = await verifiedChat();
     await alice.client.close();
     await swapKeys();
@@ -749,18 +906,22 @@ async function renameStore(from: string, to: string): Promise<void> {
 }
 
 describe('one-time prekeys', () => {
+  const available = () =>
+    (
+      db
+        .prepare(
+          `SELECT count(*) AS n FROM one_time_prekeys JOIN users ON users.id = user_id
+           WHERE username = 'bob' AND issued = 0`,
+        )
+        .get() as { n: number }
+    ).n;
+  const usedUp = () => {
+    db.exec('UPDATE one_time_prekeys SET issued = 1');
+  };
+
   it('are deleted after use, and more are uploaded when they run low', async () => {
     const bob = await online('bob', { prekeys: { full: 4, low: 3 } });
     expect(await prekeyIds('bob')).toEqual([1, 2, 3, 4]);
-    const available = () =>
-      (
-        db
-          .prepare(
-            `SELECT count(*) AS n FROM one_time_prekeys JOIN users ON users.id = user_id
-             WHERE username = 'bob' AND issued = 0`,
-          )
-          .get() as { n: number }
-      ).n;
 
     const alice = await online('alice');
     await alice.client.send('bob', 'One');
@@ -779,14 +940,38 @@ describe('one-time prekeys', () => {
     expect(await prekeyIds('bob')).toEqual([3, 4, 5, 6]);
   });
 
+  it('are replaced while online when others have used them up', async () => {
+    const [bob, carol] = [await online('bob'), await online('carol')];
+    usedUp();
+    await carol.client.send('bob', 'Hi');
+    await vi.waitFor(() => {
+      expect(available()).toBe(50);
+    });
+    await received(bob, ['Hi']);
+    expect(bob.errors).toEqual([]);
+  });
+
+  it('are replaced after reconnecting without a new login', async () => {
+    const bob = await online('bob');
+    usedUp();
+    const logins = bob.requests.length;
+    bob.sockets.at(-1)?.terminate();
+    await vi.waitFor(() => {
+      expect(available()).toBe(50);
+    });
+    expect(bob.requests.slice(logins)).toHaveLength(1); // Only the upload.
+  });
+
   it('are not needed to start a conversation', async () => {
     const bob = await online('bob');
-    db.exec('UPDATE one_time_prekeys SET issued = 1');
+    usedUp();
     const alice = await online('alice');
-    expect(await prekeyIds('bob')).toHaveLength(50);
+    const before = await prekeyIds('bob');
+    expect(before).toHaveLength(50);
     await alice.client.send('bob', 'No one-time prekey');
     await received(bob, ['No one-time prekey']);
-    expect(await prekeyIds('bob')).toHaveLength(50);
+    // None was spent on it. Bob may have added new ones by now.
+    expect((await prekeyIds('bob')).slice(0, 50)).toEqual(before);
   });
 });
 
@@ -831,7 +1016,33 @@ describe('when both users start a chat at the same moment', () => {
   });
 });
 
+itPlain(
+  'content from a newer version is kept as such, and the next message still opens',
+  async () => {
+    const [alice, bob] = [await signUp('alice'), await online('bob')];
+    await alice.client.send('bob', 'x');
+    const raw = await openDB('e2ee-chat:alice');
+    const [entry] = (await raw.getAll('outbox')) as object[];
+    await raw.put('outbox', { ...entry, content: { type: 'hologram', shape: 'cube' } });
+    raw.close();
+    await connect(alice);
+    await allDelivered(alice);
+    await alice.client.send('bob', 'Plain');
+    await received(bob, ['Plain']);
+    expect(await allMessages(bob)).toMatchObject([
+      { status: 'unsupported', text: '', problem: null },
+      { status: 'received' },
+    ]);
+    expect(bob.errors).toEqual([]);
+  },
+);
+
 describe('attacks by the server', () => {
+  const allDeliveredExcept = (user: TestUser, text: string) =>
+    vi.waitFor(async () => {
+      const waiting = (await allMessages(user)).filter(({ status }) => status !== 'delivered');
+      expect(waiting).toMatchObject([{ text, status: 'sent' }]);
+    });
   const failed = (user: TestUser, problem: string) =>
     vi.waitFor(async () => {
       const last = (await allMessages(user)).at(-1);
@@ -903,6 +1114,46 @@ describe('attacks by the server', () => {
     await messagesExist(0);
     await received(bob, ['Unchanged']);
     expect(bob.errors.map((error) => error.name)).toEqual(['DecryptionError']);
+  });
+
+  it('a message that is held back is noticed, until it arrives', async () => {
+    const [alice, bob] = [await online('alice'), await signUp('bob')];
+    for (const text of ['One', 'Two', 'Three']) await alice.client.send('bob', text);
+    await messagesExist(3);
+    const row = db.prepare('SELECT * FROM messages ORDER BY seq LIMIT 1 OFFSET 1').get();
+    if (!row) throw new Error('No message');
+    db.prepare('DELETE FROM messages WHERE seq = ?').run(row['seq'] ?? null);
+    await connect(bob);
+    await received(bob, ['One', 'Three']);
+    expect(await bob.client.contact('alice')).toMatchObject({ missingMessages: 1 });
+    await allDeliveredExcept(alice, 'Two');
+
+    db.prepare(
+      `INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at)
+       VALUES (:id, :sender_id, :recipient_id, :payload, :queued_at)`,
+    ).run({
+      id: row['id'] ?? null,
+      sender_id: row['sender_id'] ?? null,
+      recipient_id: row['recipient_id'] ?? null,
+      payload: row['payload'] ?? null,
+      queued_at: row['queued_at'] ?? null,
+    });
+    const bobAgain = await reopen(bob);
+    await received(bobAgain, ['One', 'Three', 'Two']);
+    expect(await bobAgain.client.contact('alice')).toMatchObject({ missingMessages: 0 });
+  });
+
+  it('an invented sender name does not create a conversation', async () => {
+    const [alice, bob] = [await online('alice'), await signUp('bob')];
+    await alice.client.send('bob', 'x');
+    await messagesExist(1);
+    db.exec("UPDATE users SET username = 'Account locked. Call us' WHERE username = 'alice'");
+    await connect(bob);
+    await vi.waitFor(() => {
+      expect(bob.errors.map((error) => error.name)).toEqual(['InvalidMessageError']);
+    });
+    expect(await bob.client.conversations()).toEqual([]);
+    expect(bob.client.status).toBe('online');
   });
 
   it('a message for an unknown session is dropped and reported', async () => {

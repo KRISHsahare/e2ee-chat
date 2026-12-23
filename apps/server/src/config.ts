@@ -10,13 +10,26 @@ export const LIMITS = {
   prekeysPerUpload: 100,
   /** One-time prekeys a user can have waiting to be issued. */
   availablePrekeys: 200,
+  /** Used one-time prekeys that are remembered, so that the same key cannot be uploaded again. */
+  rememberedPrekeys: 1000,
   /** Undelivered messages from one sender to one recipient. */
-  queuedPerSender: 500,
+  queuedPerPair: 500,
+  /** Undelivered messages from one sender to everyone. */
+  queuedPerSender: 5000,
+  queuedBytesPerSender: 20 * 1024 * 1024,
+  /** Longer makes no sense, because apps delete the keys for older messages. */
+  messageDays: 30,
   /** Messages sent to a connection and not yet acknowledged. */
   unacknowledged: 50,
   /** Replies waiting for a client to read them. A full set of messages needs about 2.2 MB. */
   unreadBytes: 4 * 1024 * 1024,
+  /** Largest encrypted file: 25 MiB of content, and what the encryption adds. */
+  fileBytes: 25 * 1024 * 1024 + 1024,
+  filesPerUser: 1000,
+  fileBytesPerUser: 250 * 1024 * 1024,
+  uploadsAtOnce: 3,
   connectionsPerUser: 5,
+  blockedUsers: 1000,
 } as const;
 
 const MINUTE = 60_000;
@@ -24,32 +37,68 @@ const MINUTE = 60_000;
 export interface Config {
   /** Web origins allowed to use the API and WebSocket, such as "https://chat.example". */
   allowedOrigins: string[];
+  /**
+   * Addresses or ranges of proxies in front of this server, such as "10.0.0.2" or "10.0.0.0/24".
+   * Only they are believed when they say who a request is from. Anyone else could lie.
+   */
+  trustedProxies: string[];
+  /** Messages that nobody has collected by then are deleted, and all files. */
+  messageLifetimeMs: number;
+  /** Above this size, new messages and accounts are refused. */
+  maxDatabaseBytes: number;
+  /** All files together. Above it, uploads are refused. */
+  maxFilesBytes: number;
   challengeLifetimeMs: number;
   sessionLifetimeMs: number;
+  /** A login that nobody uses ends earlier. An open connection counts as use. */
+  sessionIdleMs: number;
   rateLimits: {
     /** Per IP address. */
     register: RateLimit;
     login: RateLimit;
-    connect: RateLimit;
     /** Per logged-in user. */
+    connect: RateLimit;
     lookup: RateLimit;
     bundle: RateLimit;
+    /** Different names that do not exist. */
+    unknownName: RateLimit;
+    /** Per logged-in user and the user they ask about. Over it, bundles have no one-time prekey. */
+    oneTimePrekey: RateLimit;
     prekeyUpload: RateLimit;
+    /** Looking at logins, and ending them. */
+    sessions: RateLimit;
     socketMessage: RateLimit;
+    upload: RateLimit;
+    /** Fetching and deleting files. */
+    download: RateLimit;
+    /** Blocking and unblocking. */
+    block: RateLimit;
   };
 }
 
 export const DEFAULT_CONFIG: Config = {
   allowedOrigins: ['http://localhost:5173'],
+  trustedProxies: [],
+  messageLifetimeMs: LIMITS.messageDays * 24 * 60 * MINUTE,
+  maxDatabaseBytes: 1024 * 1024 * 1024,
+  maxFilesBytes: 4 * 1024 * 1024 * 1024,
   challengeLifetimeMs: MINUTE,
   sessionLifetimeMs: 24 * 60 * MINUTE,
+  sessionIdleMs: 2 * 60 * MINUTE,
   rateLimits: {
     register: { max: 20, windowMs: 60 * MINUTE },
     login: { max: 30, windowMs: MINUTE },
     connect: { max: 30, windowMs: MINUTE },
     lookup: { max: 60, windowMs: MINUTE },
     bundle: { max: 30, windowMs: MINUTE },
+    unknownName: { max: 60, windowMs: 60 * MINUTE },
+    oneTimePrekey: { max: 10, windowMs: 60 * MINUTE },
     prekeyUpload: { max: 10, windowMs: MINUTE },
-    socketMessage: { max: 240, windowMs: MINUTE },
+    sessions: { max: 60, windowMs: MINUTE },
+    // A message to a group of 20 is 19 of these.
+    socketMessage: { max: 600, windowMs: MINUTE },
+    upload: { max: 100, windowMs: 60 * MINUTE },
+    download: { max: 120, windowMs: MINUTE },
+    block: { max: 60, windowMs: MINUTE },
   },
 };

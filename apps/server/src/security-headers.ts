@@ -12,7 +12,9 @@ export function contentSecurityPolicy(developmentNonce?: string): string {
     `script-src 'self'${inline}`,
     `style-src 'self'${inline}`,
     "connect-src 'self'",
-    "img-src 'self'",
+    // "blob:" is what the page itself has decrypted. No address can lead there from outside.
+    "img-src 'self' blob:",
+    'media-src blob:',
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'none'",
@@ -29,6 +31,8 @@ export function securityHeaders(developmentNonce?: string): Record<string, strin
     'Cross-Origin-Opener-Policy': 'same-origin',
     // Browsers ignore this over plain HTTP, so it does not affect development.
     'Strict-Transport-Security': 'max-age=31536000',
+    // The microphone is for voice messages, and the browser still asks the user.
+    'Permissions-Policy': 'camera=(), display-capture=(), geolocation=(), microphone=(self)',
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
   };

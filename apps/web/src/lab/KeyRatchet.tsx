@@ -14,6 +14,14 @@ export async function nextStep(chat: SampleChat, from: RatchetStep['from']): Pro
   return { from, ...keys };
 }
 
+/** What the highlights show, for screen readers. */
+function describeStep(steps: RatchetStep[]): string {
+  const [previous, step] = steps.slice(-2);
+  if (!previous || !step) return '';
+  const changed = previous.rootKey === step.rootKey ? 'message key' : 'keys in every column';
+  return `Message ${String(steps.length)} from ${NAMES[step.from]}: new ${changed}`;
+}
+
 export function KeyRatchet({ chat, first }: { chat: SampleChat; first: RatchetStep }) {
   const [steps, setSteps] = useState([first]);
   const [isBusy, setIsBusy] = useState(false);
@@ -53,6 +61,9 @@ export function KeyRatchet({ chat, first }: { chat: SampleChat; first: RatchetSt
           Bob sends
         </button>
       </div>
+      <p className="visually-hidden" aria-live="polite">
+        {steps.length > 1 && describeStep(steps)}
+      </p>
       <div className="table-scroller" role="region" aria-label="Keys for each message" tabIndex={0}>
         <table>
           <thead>

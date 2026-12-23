@@ -4,6 +4,7 @@ import { LIMITS } from './config.ts';
 const PUBLIC_KEY_BYTES = 65;
 const SIGNATURE_BYTES = 64;
 export const CHALLENGE_BYTES = 32;
+const FILE_TOKEN_BYTES = 32;
 
 /** Standard padded base64 that decodes to between min and max bytes. */
 function base64(min: number, max = min) {
@@ -24,6 +25,8 @@ function base64(min: number, max = min) {
 const publicKey = base64(PUBLIC_KEY_BYTES);
 const signature = base64(SIGNATURE_BYTES);
 const keyId = z.int().min(0).max(0xffffffff);
+/** Milliseconds since 1970. */
+const timestamp = z.int().min(0);
 
 const oneTimePrekeys = z
   .array(z.strictObject({ keyId, publicKey }))
@@ -40,7 +43,8 @@ export const registrationSchema = z.strictObject({
   identityKey: publicKey,
   identityKeySignature: signature,
   signingKey: publicKey,
-  signedPrekey: z.strictObject({ keyId, publicKey, signature }),
+  /** Apps from before prekeys had a date leave it out, and use another signature. */
+  signedPrekey: z.strictObject({ keyId, publicKey, signature, createdAt: timestamp.optional() }),
   oneTimePrekeys,
 });
 export type Registration = z.infer<typeof registrationSchema>;
@@ -50,6 +54,26 @@ export const challengeRequestSchema = z.strictObject({ username: usernameSchema 
 
 export const loginSchema = z.strictObject({
   username: usernameSchema,
+  challenge: base64(CHALLENGE_BYTES),
+  signature,
+});
+
+export const signedPrekeySchema = z.strictObject({
+  keyId,
+  createdAt: timestamp,
+  publicKey,
+  signature,
+});
+export type SignedPrekey = z.infer<typeof signedPrekeySchema>;
+
+/** The SHA-256 of a token, which is what a file is found by. */
+export const fileIdSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const fileTokenSchema = base64(FILE_TOKEN_BYTES);
+
+export const sessionIdSchema = z.uuid();
+
+export const accountDeletionSchema = z.strictObject({
   challenge: base64(CHALLENGE_BYTES),
   signature,
 });
@@ -65,5 +89,12 @@ export const socketMessageSchema = z.discriminatedUnion('type', [
     payload: base64(1, LIMITS.payloadBytes),
   }),
   z.strictObject({ type: z.literal('ack'), id: z.uuid() }),
+  /** Passed on at once if the other user is online, and never stored. */
+  z.strictObject({ type: z.literal('typing'), to: usernameSchema }),
+  /**
+   * Tells a contact that we are online, and may ask for the same. Passed on like "typing", so the
+   * server does not learn more than from that.
+   */
+  z.strictObject({ type: z.literal('online'), to: usernameSchema, isAsking: z.boolean() }),
   z.strictObject({ type: z.literal('ping') }),
 ]);

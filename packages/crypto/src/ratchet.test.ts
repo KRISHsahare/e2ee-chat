@@ -17,6 +17,7 @@ import {
   type RatchetHeader,
   type RatchetState,
   acceptRatchet,
+  expireSkippedKeys,
   nextSendingKey,
   receivingKeyFor,
   startRatchet,
@@ -271,6 +272,22 @@ describe('skipped keys', () => {
     expect(await bob.open(first)).toBe('1');
     expect(await bob.open(second)).toBe('2');
     expect(bob.state.skippedKeys).toEqual([]);
+  });
+
+  it('expire, and then the message cannot be read any more', async () => {
+    const { alice, bob } = await startedChat();
+    const [old, late] = [await alice.seal('old'), await alice.seal('late')];
+    await bob.open(await alice.seal('newest'));
+    const now = Date.now();
+    const [oldKey, lateKey] = bob.state.skippedKeys;
+    if (!oldKey || !lateKey) throw new Error('No keys were skipped');
+    // A key from before there were dates gets its time from now on.
+    const { skippedAt: _, ...undated } = lateKey;
+    bob.state = { ...bob.state, skippedKeys: [{ ...oldKey, skippedAt: now - 1000 }, undated] };
+    bob.state = expireSkippedKeys(bob.state, now - 500);
+    expect(bob.state.skippedKeys).toHaveLength(1);
+    await expect(bob.open(old)).rejects.toThrow(DecryptionError);
+    expect(await bob.open(late)).toBe('late');
   });
 
   it('cover an old chain after the conversation has changed direction', async () => {

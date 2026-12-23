@@ -34,7 +34,11 @@ export function ManInTheMiddle({ first }: { first: AttackResults }) {
         name="server"
         checked={swapsKeys === value}
         onChange={() => {
-          void runAttacks(value).then(setResults);
+          // The choice shows at once, and only the result of the last one counts.
+          setResults((current) => ({ ...current, swapsKeys: value }));
+          void runAttacks(value).then((next) => {
+            setResults((current) => (current.swapsKeys === value ? next : current));
+          });
         }}
       />
       {label}

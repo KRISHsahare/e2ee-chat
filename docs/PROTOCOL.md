@@ -16,13 +16,13 @@ P-256, because that is what the Web Crypto API supports everywhere.
 
 ## Keys
 
-| Key              | Type        | Lifetime                    | Purpose                                |
-| ---------------- | ----------- | --------------------------- | -------------------------------------- |
-| Identity key     | P-256 ECDH  | Permanent                   | Proves who takes part in a handshake   |
-| Signing key      | P-256 ECDSA | Permanent                   | Signs the other keys, and logs in      |
-| Signed prekey    | P-256 ECDH  | Permanent for now           | Lets others start while we are offline |
-| One-time prekeys | P-256 ECDH  | Deleted after one use       | Protects past conversations            |
-| Ephemeral key    | P-256 ECDH  | One handshake, never stored | Makes every handshake different        |
+| Key              | Type        | Lifetime                                     | Purpose                                |
+| ---------------- | ----------- | -------------------------------------------- | -------------------------------------- |
+| Identity key     | P-256 ECDH  | Permanent                                    | Proves who takes part in a handshake   |
+| Signing key      | P-256 ECDSA | Permanent                                    | Signs the other keys, and logs in      |
+| Signed prekey    | P-256 ECDH  | Replaced after 7 days, deleted 30 days later | Lets others start while we are offline |
+| One-time prekeys | P-256 ECDH  | Deleted after one use                        | Protects past conversations            |
+| Ephemeral key    | P-256 ECDH  | One handshake, never stored                  | Makes every handshake different        |
 
 All private keys are created in the browser and stored in IndexedDB as non-extractable `CryptoKey`
 objects. The ephemeral private key is only ever in memory. Only public keys and signatures are
@@ -37,7 +37,7 @@ Alice wants to write to Bob, who may be offline.
    remain.
 2. Alice checks that Bob's signing key signed both his identity key and his signed prekey. If she
    already knows Bob, she checks that his identity and signing keys are the same as before. If anything
-   is wrong, she stops.
+   is wrong, she stops. If the prekey is [too old](#the-signed-prekey), she waits.
 3. Alice creates an ephemeral key and computes:
 
    | Result | Alice's private key | Bob's public key        |
@@ -48,7 +48,7 @@ Alice wants to write to Bob, who may be offline.
    | DH4    | Ephemeral key       | One-time prekey, if any |
 
 4. The session secret is `DH1 || DH2 || DH3 || DH4`, used only as HKDF-SHA-256 input. The first root key
-   of the Double Ratchet is derived from it.
+   of the Double Ratchet is derived from it, without a salt and with the info `e2ee-chat/v3/ratchet/initial-root-key`.
 5. Alice saves the session, then sends the message with the handshake in its header: her identity key,
    signing key and signature, the ephemeral key, and the IDs of the prekeys she used.
 
@@ -110,11 +110,24 @@ Each is deleted once used.
 
 - One message may skip at most **1,000** others. Beyond that it is refused, before any keys are calculated.
 - At most **1,000** skipped keys are stored per session. The oldest are deleted first.
-- Skipped keys have no time limit. One for a message that never arrives stays until it is pushed out.
+- The app shows how many keys are stored for a user as missing messages. A message at the end of a chain is noticed only
+  when a later one arrives, and a missing receipt cannot be told apart from a missing text.
+- Skipped keys are deleted after **30 days**. The message can then never be read, but the count of missing messages stays.
+- A message that arrives after later ones is marked "Arrived late", because its place in the chat is otherwise misleading.
+- The sender sees a note when the other device confirmed a later message and not an earlier one, among the newest 200.
 
 A used key is gone, so a replayed message cannot be decrypted. The server may repeat a message for
 harmless reasons, such as a lost acknowledgement. Therefore the client first checks whether it has already
 saved a message with that ID, and if so only acknowledges it again.
+
+A first message is a special case, because it creates the session it needs. Its one-time prekey is deleted, but without one it could be
+opened again. So the IDs of ended sessions are remembered until every signed prekey from their time is deleted, and a message that would
+start one again is refused.
+
+### How many sessions
+
+At most **5** are kept for each contact. The one used longest ago is ended when there is another, but never the one used for sending. Messages
+of an ended session cannot be read.
 
 ### Saving the state
 
@@ -126,6 +139,8 @@ saved a message with that ID, and if so only acknowledges it again.
 - **Only one tab can use an account.** The page holds a browser lock. In addition, opening the account
   writes a new owner ID to the database, and every change first checks that ID in the same transaction. A
   tab that lost the account in the middle of something can no longer save anything.
+- **The browser database has a version.** Each version adds one step to the list in `schema.ts`, and all missing steps
+  run in one transaction. A tab with an older version closes the database when a newer one asks for it.
 
 ## Identity binding
 
@@ -151,7 +166,8 @@ the same digits. If someone in the middle gave each user a key of their own, the
 a key that matches 30 given digits would take about 2^100 attempts.
 
 **Users must compare the number in person or on a call.** Whoever controls the chat could replace a number
-sent through it. The verified mark is stored only on this device. Signal uses the same idea, but
+sent through it. They can also paste or type the other number, and the app compares it, ignoring spaces. A different one removes the verified
+mark and is recorded. The mark and its date are stored only on this device. Signal uses the same idea, but
 hashes 5,200 times to make guessing slower still.
 
 ### When keys change
@@ -169,14 +185,31 @@ starts one. Then:
 If further keys appear before the user decides, the first new ones stay, so they cannot change while being
 compared. A swap on the server alone does not affect an existing session, which keeps using the real keys.
 
+## The signed prekey
+
+The [X3DH specification](https://signal.org/docs/specifications/x3dh/) says to replace it between once a week and once a month.
+
+- **Replacing:** when the prekey is 7 days old, the client creates one with the next ID. It checks at every login and about once an hour while the
+  page is open. The new private key is saved before the public one is uploaded. The login answer names the ID that the server has, so an upload
+  that failed is noticed and repeated.
+- **Keeping:** the private keys before it stay for 30 days, for messages on their way. Then they are deleted, and nobody can
+  open those messages any more.
+- **Signature:** it covers the ID, the creation time and the key, under a label of its own. The server can change none of them.
+- **Checking:** the sender refuses a prekey older than 45 days, or with a lower ID than one seen from this contact before. The message waits,
+  the app says why, and it is sent once there is a newer prekey.
+- **Old form:** prekeys from before this rule have no date and an older signature. They are accepted only from contacts who never offered a
+  dated one. Each app replaces its own at the next login.
+
 ## One-time prekeys
 
 - The client uploads 50 when signing up.
-- When it believes that fewer than 10 are left, it uploads enough to return to 50. It checks after login
-  and after each new conversation that used one.
+- When fewer than 10 are left, it uploads enough to return to 50. The server says how many are left at login, on
+  every connection, and whenever someone asks for one.
+- One user gets at most 10 of another user's one-time prekeys within an hour, and bundles without one after that.
+  A dishonest server can always claim that none are left.
 - IDs only increase and are never reused.
 - If none are left, the handshake uses three results instead of four. It still works, with the weaker
-  protection described in [THREAT_MODEL.md](THREAT_MODEL.md).
+  protection described in [THREAT_MODEL.md](THREAT_MODEL.md). The app records this and says so.
 - A prekey that was given out but never used stays on the device, because the message may still arrive.
 
 ## When both users start at the same moment
@@ -203,11 +236,14 @@ A message goes through these states:
 | Sending           | Saved on this device, and not yet confirmed by the server          |
 | Sent              | The server has it                                                  |
 | Delivered         | The recipient's device has decrypted and saved it                  |
+| Read              | The recipient has seen it, and their settings allow telling us     |
 | Not sent          | It can never be sent, for example because the user's keys changed  |
+| Not delivered     | The server has deleted it, because nobody collected it in time     |
 | Could not decrypt | Something arrived that this device cannot read. Shown to recipient |
 
 **Nothing is lost.** The text is saved in an outbox before anything else happens, and leaves it only when
-the server confirms. The server keeps its copy until the recipient has saved the message.
+the server confirms. The server keeps its copy until the recipient has saved the message, but for 30 days at most. It says when that is, and
+the sender's app then shows the message as not delivered, unless a receipt has come.
 
 **Nothing is shown twice.** The encrypted message is saved before it is sent. If the connection breaks
 before the answer, the same bytes are sent again after reconnecting. The recipient recognises the
@@ -218,10 +254,198 @@ an encrypted receipt through the same outbox. The server cannot forge one, but i
 receipt means that the message reached the device, not that someone read it. Receipts are not confirmed
 themselves.
 
+**Read is confirmed separately,** only between contacts or in groups, and only if the reader allows it. Both kinds of receipt are
+messages like any other for the server, but it may guess them from their size and timing.
+
+**Order.** Messages are shown in the order in which they arrived, and late ones are marked. An edit, deletion, reaction or pin that arrives before its message is kept until
+that message is there. Of two edits, the one with the higher version counts, in whatever order they come. Edits and
+deletions only count if they come from the author, which is known from the session that decrypted them.
+
 **Reconnecting** is automatic, with a wait that grows after each failure and some randomness. The client
 also tries at once when the browser comes online or the page becomes visible. It sends a `ping` every 25
 seconds and reconnects if no answer comes within 10. If the server no longer knows the account, it stops
 trying and says so.
+
+## Files
+
+1. The app prepares the file. Photos are drawn again, which removes the place and other hidden details, and get a small preview. Other files stay as they
+   are.
+2. It encrypts the file with a new random key and saves the result, together with the message, in its own database.
+3. It uploads the encrypted file. If that breaks off, or the browser is closed, it starts again later with the same bytes and the same ID.
+4. Only when the server has the file is the message sent, encrypted for each recipient as always. In a group there is one file and one message for each member.
+   Members are worked out at that moment, so someone removed during the upload does not get the key.
+5. The recipient's app fetches the file only when the user opens it, checks its hash, and then keeps the **encrypted** file. The key stays in the message, which the
+   passphrase protects.
+
+Deleting a message for everyone deletes the file on the server and in every app that follows the request. Otherwise the server deletes it after 30 days, or
+earlier if it is set up so. Someone who has not opened it by then can no longer get it.
+
+The formats are in [MESSAGE_FORMAT.md](MESSAGE_FORMAT.md#files).
+
+## Messages that disappear
+
+Each chat has a timer. In a private chat both people can change it, in a group only administrators. The newest change counts, and a date in the future is
+treated as now. When someone joins a group, the administrators' apps tell them the timer.
+
+Each device deletes for itself: text, preview, file, and what was still waiting to be sent. Only the ID stays, so that a repeated message is not shown
+again. An app that is closed or locked deletes when it is next opened, before anything is shown. A reader's time starts when they see the message, so someone who was
+offline still gets it. Disappearing messages are not in backups, and their text is never in a notification.
+
+**This is a wish, not a guarantee.** Nobody can take back what was copied, photographed or saved, and a changed app can ignore it.
+
+## Being online
+
+This is off at first. If two contacts have both turned it on and one opens the chat, their app asks the other through the server and repeats this every 30 seconds. An answer counts
+for 70 seconds. Strangers and blocked users get none. It is not encrypted: the server learns whose chat is open.
+
+## Stored data
+
+### The passphrase
+
+By default the browser stores messages readable. With a passphrase they are encrypted.
+
+```text
+data key     = 32 random bytes, encrypts every record with AES-256-GCM and a random IV
+wrapping key = PBKDF2-HMAC-SHA-256(passphrase in Unicode form NFKC, 16-byte random salt, 600,000 rounds)
+stored       = salt, rounds, IV, AES-256-GCM(wrapping key, data key, AAD = "e2ee-chat/v1/vault-key")
+```
+
+- 600,000 rounds is what [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) recommends for PBKDF2.
+  Argon2id would resist guessing better, but Web Crypto does not have it.
+- **Encrypted:** messages, chats, contacts, people, groups, settings, the outbox and the list of security events.
+- **Readable:** the usernames and IDs by which records are found, their order, whether a message is pinned, sessions, and all keys. Private keys are
+  non-extractable, so nothing can encrypt them.
+- **Bound:** the AAD of a record is a JSON list with `e2ee-chat/v1/record`, the name of its store and its readable fields. So
+  a record cannot be moved to another place, and one that is not encrypted is refused.
+- **Turning it on or off** converts 200 records at a time, and saves first what it is doing. After a crash it
+  continues when the app is unlocked.
+- **A new passphrase** only wraps the same data key again.
+- **Locking** forgets the data key, disconnects and logs out. It happens on request, on every reload, and after a time without use.
+
+### Backup
+
+```text
+recovery code = 32 random characters out of 32, 160 bits
+key           = HKDF-SHA-256(recovery code, 16-byte random salt, info = "e2ee-chat/v1/key/backup")
+file          = "e2ee-chat/v1/backup" || 0x00 || salt || IV || AES-256-GCM(key, content, AAD = everything before the IV)
+```
+
+The content is JSON with messages, chats, contacts, people and groups. It has **no private keys and no sessions**: an old session could use a message key
+twice, and copied keys would let two devices act as one user.
+
+- It can be read into any account, and only adds chats that are not there yet. All of it is checked first, and one wrong value refuses the whole file.
+- **Known keys** of contacts come along, so that a key swapped since is noticed. **Verified marks** come along only into the account that made the
+  backup, because every account has other safety numbers.
+- **Groups** come back as history. Taking part needs a new invitation, because the account's keys are not those in the group.
+
+## Checking our own keys
+
+At every login, every hour, and when someone else logs in to the account, the app asks the server for its own user's public keys and compares them with
+the ones on the device. Any difference is recorded and shown. An older signed prekey of ours is not a difference, because its replacement may not have
+arrived yet.
+
+If the signing key was swapped, the login itself fails. The app tries a second time, in case the challenge had only expired, and then reports the same.
+
+**This does not prove that others get the right keys.** The server knows who is asking and could lie to everyone else. It finds a changed database, or an
+attacker who did not think of it. Only comparing safety numbers finds the rest.
+
+## Logins and deleting an account
+
+- The app compares the server's list of logins with its own, and reports any other. The user can end one, or all others.
+- Every login ends the one before in the same browser, so a stolen cookie works until then at most.
+- Deleting the account needs a new signature with a label of its own. The server is asked first, and the browser's copy is deleted after it agreed. If
+  it cannot be reached, the user decides whether to delete only the copy.
+- Usernames are never given out again, or a stranger could take the place of a known contact.
+
+## Contacts and blocking
+
+Who is a contact is decided by the two apps, with encrypted messages. The server does not know.
+
+- **Asking:** a `contact` request, or simply a first message. The other user sees a request, and learns nothing back except that it
+  arrived.
+- **Accepting:** pressing "Accept", or answering. Only then are read receipts, typing signals and profiles exchanged.
+- **Declining:** deletes the request. Whatever this user sends later is dropped without a word, so they only ever see "Sent". This is
+  reversed by writing to them.
+- **Blocking:** both the app and the server refuse everything from this user. The app does so at once, even when offline, and tells the
+  server as soon as it can. The other user's app says that no messages can be exchanged, which reveals the block. Messages they had sent
+  in between are lost, which leaves gaps in the ratchet's count. The app therefore stops reporting missing messages for them.
+
+A blocked user can still be in the same group. Their messages are then not shown, and ours are not sent to them.
+
+## Groups
+
+A group has at most 20 members. There is **no group key**. Every message is encrypted separately for each member, with the same one-to-one sessions as
+private messages. So nothing has to be shared, replaced or revoked when someone leaves: they are simply no longer written to. All
+properties of the ratchet hold for every copy. The price is one encrypted message for each member.
+
+### The list of changes
+
+The server knows nothing about groups. Members agree on them with a list of signed changes: `create`, `invite`, `join`, `leave`, `remove`,
+`role` and `info` (name and description). Each one is a JSON text with these fields:
+
+| Field    | Meaning                                                                 |
+| -------- | ----------------------------------------------------------------------- |
+| `v`      | `1`                                                                     |
+| `group`  | The ID of the group, or `null` in the first change                      |
+| `number` | `0` for the first change, then one higher each time                     |
+| `prev`   | The hash of the change before, or `null`                                |
+| `by`     | The username of the author                                              |
+| `key`    | Their public signing key                                                |
+| `action` | What changes. An invitation contains both public keys of the new member |
+
+The author signs the text exactly as it is written, with their identity signing key and the label
+`e2ee-chat/v1/signature/group-change`. The hash is SHA-256 over the label `e2ee-chat/v1/hash/group-change`, a zero byte and the same text. The ID of
+the group is the first 16 bytes of the hash of its first change. That change contains a random number, so nobody can make two groups with
+the same ID, or change who created one.
+
+Everyone checks the whole list and works out members and administrators from it. A change that breaks a rule is dropped:
+
+- Only administrators who joined can invite, remove, give the role and change the name.
+- An administrator can only remove, or demote, someone who got the role after them, or who has none.
+- Members join by signing it themselves. Nobody can add someone without their consent.
+- If the last administrator leaves, the member who was invited first takes over.
+- An invitation only counts for us if it was sent by someone whom we accepted or asked as a contact.
+
+### Which keys messages go to
+
+The keys of each member are part of the signed list. Before sending, the app compares them with the keys it uses for that person. If they
+differ, nothing is sent to that member. The list of members shows whose keys you have compared yourself. A server that swaps the keys of someone in a group is therefore noticed by everyone who was not deceived
+before the invitation. **The person who invites decides which keys count.** If they were deceived, so is the group, for that member. Comparing safety
+numbers is still the only protection against that.
+
+### Two changes at the same moment
+
+Then there are two changes with the same `prev`, and everyone has to choose the same one, in whatever order they arrive. The branch in which the
+more senior administrator took part counts, or else the one with the lower hash. So someone who was removed cannot undo it by building on an older
+change. Two rules soften this:
+
+- Whoever was removed, or left, in the branch that does not count is out anyway, if the remover had the right to do so.
+- The author of a change that did not count makes it again, automatically, if it is still allowed.
+
+### Late and missing changes
+
+Every group message names the newest change its author knew.
+
+- We do not know that change: the message waits, and the author is asked for the list. It may turn out that they are no longer a member.
+- We know newer ones: after 30 seconds the author is sent the list, because they seem to have missed something.
+- The author is not a member in our list, or not with these keys: the message is dropped.
+
+This means that a message written by someone just before they learned of their removal is not shown to those who already know. Different members may
+also see messages in a different order. There is no check that everyone in the group got the same text.
+
+### Why not a group protocol
+
+Established protocols were compared in December 2026, before files and timers were added:
+
+| Option                                               | For                                                        | Against                                                                                                                   |
+| ---------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| One encrypted copy for each member (used)            | Nothing new, all properties of the ratchet, simple removal | The work grows with the group, which has at most 20 members                                                               |
+| Sender keys                                          | One encrypted copy                                         | Weaker after a theft of keys, and every removal needs new keys from everyone                                              |
+| MLS ([RFC 9420](https://rfc-editor.org/rfc/rfc9420)) | A standard, scales to large groups, also for many devices  | Needs a server that puts changes in order, and a new identity and storage design                                          |
+| - ts-mls                                             | TypeScript, MIT license                                    | Its own [README](https://cdn.jsdelivr.net/npm/ts-mls@1.6.2/README.md) warns of undiscovered weaknesses. We found no audit |
+| - OpenMLS, mls-rs                                    | Rust, established                                          | We found no official package for browsers                                                                                 |
+
+Files do not change this: they are encrypted once, and only the small message with the key is copied. MLS should be looked at again together with several devices for each user.
 
 ## Errors
 
@@ -229,6 +453,10 @@ trying and says so.
   and shown as "Could not decrypt". Otherwise it would come back at every connection and block the queue.
   The sender is not told, so for them it stays at "Sent".
 - **Anything else** (such as a full disk): it is not acknowledged, and the server sends it again later.
+- **The content is of a type that this version does not know**: it was genuine, so it is saved and confirmed like any
+  other message, and shown as needing a newer version of the app.
+- **The server sends something that does not follow [API.md](API.md)**, such as a sender name that is not a valid username: it
+  is ignored and not acknowledged.
 - **The same message arrives twice**: the IDs of messages and receipts are saved, so the second is
   acknowledged and ignored.
 - **Sending fails without an answer**: the same encrypted message is sent again, as described above.
@@ -252,13 +480,12 @@ trying and says so.
 
 ### Weaker than Signal
 
-- **The signed prekey is never replaced.** Signal replaces it regularly and deletes the old one.
 - **Not post-quantum secure.** Signal has moved on to PQXDH and the Triple Ratchet, which add
   post-quantum key exchanges.
   Someone who records messages today could read them with a future quantum computer.
 - **Raw ECDH results are briefly in JavaScript memory.** Web Crypto cannot join secrets internally. They
   are overwritten after use, but JavaScript cannot guarantee that no copy remains.
-- **One device per user**, with no way to move or recover an account. If the browser deletes its data,
+- **One device per user.** A backup brings back the chats, but not the account. If the browser deletes its data,
   the account is lost.
 
 ### The same
@@ -274,7 +501,7 @@ trying and says so.
 | Root step       | One HKDF output, split into a root key and a chain key  | Two HKDF outputs with different labels, so the chain key is never visible to JavaScript as bytes  |
 | Encryption      | Recommends AES-256-CBC with HMAC, keys and IV from HKDF | AES-256-GCM. The HMAC output is the key, and the IV is random                                     |
 | Associated data | X3DH's associated data and the ratchet header           | The whole message header, including the ratchet fields, and all four identity keys                |
-| Skipped keys    | A limit, and deletion after a suitable time             | A limit of 1,000 per message and per session. No time limit                                       |
+| Skipped keys    | A limit, and deletion after a suitable time             | A limit of 1,000 per message and per session, and 30 days                                         |
 | Header          | Can optionally be encrypted                             | Not encrypted. The server sees counters and ratchet keys, and so how the conversation takes turns |
 
 **The root key is stored as bytes**, not as a non-extractable key, because Web Crypto accepts an HKDF salt

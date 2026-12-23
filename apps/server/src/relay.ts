@@ -2,14 +2,19 @@ import { type IncomingMessage, STATUS_CODES } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { type RawData, WebSocket, WebSocketServer } from 'ws';
 import { type Config, LIMITS } from './config.ts';
-import type { Log } from './log.ts';
+import { isBusy } from './database.ts';
+import { type Log, errorFields } from './log.ts';
+import type { Metrics } from './metrics.ts';
 import { RateLimiter } from './rate-limiter.ts';
 import { readSession } from './session-cookie.ts';
-import type { Session, Store } from './store.ts';
+import type { Session, SessionSummary, Store } from './store.ts';
+import type { UserDirectory } from './user-directory.ts';
 import { socketMessageSchema } from './validation.ts';
 
 const HEARTBEAT_MS = 30_000;
 const CLOSE_SESSION_ENDED = 4001;
+const CLOSE_GOING_AWAY = 1001;
+const CLOSE_TRY_AGAIN = 1013;
 
 interface Connection {
   socket: WebSocket;
@@ -25,6 +30,8 @@ export interface RelayOptions {
   store: Store;
   config: Config;
   log: Log;
+  directory: UserDirectory;
+  metrics: Metrics;
 }
 
 /**
@@ -35,16 +42,21 @@ export class Relay {
   readonly #store: Store;
   readonly #config: Config;
   readonly #log: Log;
+  readonly #directory: UserDirectory;
+  readonly #metrics: Metrics;
   readonly #wss = new WebSocketServer({ noServer: true, maxPayload: LIMITS.frameBytes });
   readonly #connections = new Map<number, Set<Connection>>();
   readonly #connectLimiter: RateLimiter;
   readonly #messageLimiter: RateLimiter;
   readonly #heartbeat: NodeJS.Timeout;
+  #isStopping = false;
 
-  constructor({ store, config, log }: RelayOptions) {
+  constructor({ store, config, log, directory, metrics }: RelayOptions) {
     this.#store = store;
     this.#config = config;
     this.#log = log;
+    this.#directory = directory;
+    this.#metrics = metrics;
     this.#connectLimiter = new RateLimiter(config.rateLimits.connect);
     this.#messageLimiter = new RateLimiter(config.rateLimits.socketMessage);
     this.#heartbeat = setInterval(() => {
@@ -56,10 +68,29 @@ export class Relay {
   /** Decides whether to accept a WebSocket, before the connection is upgraded. */
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void {
     socket.on('error', () => socket.destroy());
+    if (this.#isStopping) {
+      refuse(socket, 503);
+      return;
+    }
+    let session: Session | undefined;
+    try {
+      session = this.#admit(request, socket);
+    } catch (error) {
+      this.#log('connection_failed', errorFields(error));
+      refuse(socket, 503);
+    }
+    if (!session) return;
+    const accepted = session;
+    this.#wss.handleUpgrade(request, socket, head, (ws) => {
+      this.#connect(ws, accepted);
+    });
+  }
 
+  /** Returns the session if the connection is allowed, and otherwise answers with the reason. */
+  #admit(request: IncomingMessage, socket: Duplex): Session | undefined {
     if (request.url !== '/ws') {
       refuse(socket, 404);
-      return;
+      return undefined;
     }
     // Browsers do not apply the same-origin policy to WebSockets, so without this check any
     // website could open a connection using the visitor's cookie.
@@ -67,33 +98,62 @@ export class Relay {
     if (origin === undefined || !this.#config.allowedOrigins.includes(origin)) {
       this.#log('connection_refused', { reason: 'origin' });
       refuse(socket, 403);
-      return;
-    }
-    if (!this.#connectLimiter.allow(request.socket.remoteAddress ?? 'unknown')) {
-      refuse(socket, 429);
-      return;
+      return undefined;
     }
     const session = readSession(request, this.#store, this.#config);
     if (!session) {
       refuse(socket, 401);
-      return;
+      return undefined;
     }
-    if ((this.#connections.get(session.userId)?.size ?? 0) >= LIMITS.connectionsPerUser) {
+    const open = this.#connections.get(session.userId)?.size ?? 0;
+    if (!this.#connectLimiter.allow(String(session.userId)) || open >= LIMITS.connectionsPerUser) {
       refuse(socket, 429);
-      return;
+      return undefined;
     }
-    this.#wss.handleUpgrade(request, socket, head, (ws) => {
-      this.#connect(ws, session);
-    });
+    return session;
   }
 
-  /** Closes the connections that belong to a session. */
-  closeSession(session: Session): void {
-    for (const connection of this.#connections.get(session.userId) ?? []) {
-      if (connection.session.tokenHash === session.tokenHash) {
-        connection.socket.close(CLOSE_SESSION_ENDED, 'Session ended');
+  /** Closes the connections that belong to one of a user's sessions, or to all of them. */
+  closeSession(userId: number, tokenHash?: string): void {
+    for (const { socket, session } of this.#connections.get(userId) ?? []) {
+      if (tokenHash === undefined || session.tokenHash === tokenHash) {
+        socket.close(CLOSE_SESSION_ENDED, 'Session ended');
       }
     }
+  }
+
+  isConnected(userId: number, { tokenHash }: SessionSummary): boolean {
+    const connections = this.#connections.get(userId) ?? [];
+    return [...connections].some(({ session }) => session.tokenHash === tokenHash);
+  }
+
+  /** Tells a user's open connections that there is a new login. */
+  reportLogin(userId: number, id: string): void {
+    for (const { socket } of this.#connections.get(userId) ?? []) {
+      if (socket.readyState === WebSocket.OPEN) reply(socket, { type: 'login', id });
+    }
+  }
+
+  /** Tells a user's connections how many one-time prekeys are left, so they can upload more. */
+  reportPrekeys(userId: number): void {
+    const connections = this.#connections.get(userId);
+    if (!connections) return;
+    const remaining = this.#store.countPrekeys(userId);
+    for (const { socket } of connections) {
+      if (socket.readyState === WebSocket.OPEN) reply(socket, { type: 'prekeys', remaining });
+    }
+  }
+
+  /** How many users are connected, and with how many connections. */
+  count(): { users_online: number; connections: number } {
+    return { users_online: this.#connections.size, connections: this.#wss.clients.size };
+  }
+
+  /** Accepts no more connections, and asks the open ones to end. Apps connect again later. */
+  stop(): void {
+    this.#isStopping = true;
+    clearInterval(this.#heartbeat);
+    for (const socket of this.#wss.clients) socket.close(CLOSE_GOING_AWAY, 'Server stops');
   }
 
   close(): void {
@@ -122,24 +182,36 @@ export class Relay {
       connection.isAlive = true;
     });
     socket.on('error', (error) => {
-      this.#log('connection_error', { error: error.name });
+      this.#log('connection_error', errorFields(error));
     });
     socket.on('close', () => {
       clearTimeout(expiry);
       userConnections.delete(connection);
+      this.#touch(session);
       if (userConnections.size === 0) this.#connections.delete(session.userId);
       this.#log('connection_closed');
     });
     socket.on('message', (data, isBinary) => {
-      try {
+      this.#guard(socket, () => {
         this.#receive(connection, data, isBinary);
-      } catch (error) {
-        this.#log('message_failed', { error: error instanceof Error ? error.name : '?' });
-        reply(socket, { type: 'error', error: 'internal_error' });
-      }
+      });
     });
 
-    this.#deliver(connection);
+    this.#guard(socket, () => {
+      reply(socket, { type: 'prekeys', remaining: this.#store.countPrekeys(session.userId) });
+      this.#deliver(connection);
+    });
+  }
+
+  #guard(socket: WebSocket, work: () => void): void {
+    try {
+      work();
+    } catch (error) {
+      this.#log('message_failed', errorFields(error));
+      // After connecting again, the app sends again what was not confirmed, and so does the server.
+      if (isBusy(error)) socket.close(CLOSE_TRY_AGAIN, 'Busy');
+      else reply(socket, { type: 'error', error: 'internal_error' });
+    }
   }
 
   #receive(connection: Connection, data: RawData, isBinary: boolean): void {
@@ -150,7 +222,12 @@ export class Relay {
 
     // Acknowledging a real message is always allowed. Otherwise a long queue could hit the rate
     // limit, and delivery would stop.
-    if (message?.type === 'ack' && this.#store.deleteMessage(session.userId, message.id)) {
+    if (
+      message?.type === 'ack' &&
+      // It may have expired after it was sent here. Then only its place has to become free.
+      (this.#store.deleteMessage(session.userId, message.id) ||
+        connection.unacknowledged.has(message.id))
+    ) {
       for (const other of this.#connections.get(session.userId) ?? []) {
         if (other.unacknowledged.delete(message.id)) this.#deliver(other);
       }
@@ -170,22 +247,48 @@ export class Relay {
       return;
     }
     if (message.type === 'ack') return;
+    if (message.type === 'typing') {
+      this.#passOn(session, message.to, { type: 'typing' });
+      return;
+    }
+    if (message.type === 'online') {
+      this.#passOn(session, message.to, { type: 'online', isAsking: message.isAsking });
+      return;
+    }
 
     const { ref } = message;
-    const recipient = this.#store.findUser(message.to);
-    if (!recipient) {
-      reply(socket, { type: 'error', ref, error: 'unknown_user' });
+    const start = performance.now();
+    const recipient = this.#directory.find(session.userId, message.to);
+    if (typeof recipient === 'string') {
+      reply(socket, { type: 'error', ref, error: recipient });
+      return;
+    }
+    if (this.#store.isBlockedBetween(session.userId, recipient.id)) {
+      reply(socket, { type: 'error', ref, error: 'blocked' });
       return;
     }
     // The sender always comes from the session. The message has no field for it.
-    const id = this.#store.queueMessage(session.userId, recipient.id, message.payload);
-    if (id === undefined) {
+    const queued = this.#store.queueMessage(session.userId, recipient.id, message.payload);
+    if (!queued) {
+      this.#log('queue_full');
       reply(socket, { type: 'error', ref, error: 'queue_full' });
       return;
     }
     this.#log('message_queued', { bytes: message.payload.length });
-    reply(socket, { type: 'queued', ref, id });
+    reply(socket, { type: 'queued', ref, ...queued });
+    this.#metrics.countTime('message', start);
     for (const target of this.#connections.get(recipient.id) ?? []) this.#deliver(target);
+  }
+
+  /** For what is never stored. Says nothing if it fails, or this would tell whether the other user is online. */
+  #passOn(session: Session, to: string, signal: Record<string, unknown>): void {
+    const recipient = this.#store.findUser(to);
+    if (!recipient || this.#store.isBlockedBetween(session.userId, recipient.id)) return;
+    for (const { socket } of this.#connections.get(recipient.id) ?? []) {
+      if (socket.readyState === WebSocket.OPEN) {
+        reply(socket, { ...signal, from: session.username });
+      }
+    }
   }
 
   /** Sends waiting messages, oldest first, until too many are unacknowledged. */
@@ -206,11 +309,22 @@ export class Relay {
     }
   }
 
+  /** The time without use starts when the connection ends. */
+  #touch(session: Session): void {
+    try {
+      this.#store.touchSession(session);
+    } catch (error) {
+      // Happens while the server shuts down. The login then ends a little earlier.
+      this.#log('session_touch_failed', errorFields(error));
+    }
+  }
+
   #dropDeadConnections(): void {
     for (const connections of this.#connections.values()) {
       for (const connection of connections) {
         if (connection.isAlive) {
           connection.isAlive = false;
+          this.#touch(connection.session);
           connection.socket.ping();
         } else {
           connection.socket.terminate();

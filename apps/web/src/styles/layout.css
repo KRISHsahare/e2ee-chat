@@ -1,0 +1,166 @@
+/*
+ * Wide screens show the chats and the conversation, and beside them the details once they are
+ * opened. Below 76rem the details take the place of the conversation, and below 48rem only one of
+ * the three is visible.
+ */
+
+.chat {
+  display: grid;
+  grid-template-columns: minmax(17rem, 20rem) minmax(0, 1fr);
+  block-size: 100dvh;
+}
+
+.chat > * {
+  min-block-size: 0;
+}
+
+.empty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  background: var(--surface);
+  color: var(--ink-soft);
+  text-align: center;
+}
+
+.empty h2 {
+  color: var(--ink);
+  font-size: var(--text-2xl);
+}
+
+.empty p {
+  max-inline-size: 28rem;
+}
+
+.empty strong {
+  color: var(--ink);
+}
+
+.copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.empty .copy {
+  flex-direction: column;
+  min-block-size: 4.75rem;
+}
+
+.failure {
+  position: fixed;
+  z-index: 2;
+  inset-block-start: var(--space-3);
+  inset-inline: var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: fit-content;
+  margin-inline: auto;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  border: 2px solid var(--danger);
+  border-radius: var(--radius-md);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  animation: appear var(--normal) ease-out;
+}
+
+.back {
+  display: none;
+}
+
+.chat:not(.shows-details) > .details {
+  display: none;
+}
+
+@media (width >= 76rem) {
+  .chat.shows-details {
+    grid-template-columns: 20rem minmax(0, 1fr) 19rem;
+  }
+}
+
+@media (width < 76rem) {
+  .chat.shows-details > .conversation-view {
+    display: none;
+  }
+}
+
+@media (width < 48rem) {
+  .chat {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chat.has-page > .sidebar,
+  .chat:not(.has-page) > .empty {
+    display: none;
+  }
+
+  .back {
+    display: inline-grid;
+  }
+
+  .conversation-view,
+  .details,
+  .settings {
+    animation: appear var(--normal) ease-out;
+  }
+}
+
+/* Below the header, so that its buttons stay free. They do not cover the message box either. */
+.notices {
+  position: fixed;
+  z-index: 1;
+  inset-block-start: 5.25rem;
+  inset-inline-end: var(--space-4);
+  display: grid;
+  gap: var(--space-2);
+  inline-size: min(20rem, calc(100vw - 2rem));
+}
+
+.notices > li {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  animation: appear var(--normal) ease-out;
+}
+
+.notice-text {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: var(--target);
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+
+.notice-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Too important to be cut off. */
+.is-security .notice-text > * {
+  white-space: normal;
+}
+
+.notice-text span {
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+/* The list of chats shows the same, and must not be covered. */
+@media (width < 48rem) {
+  .chat:not(.has-page) > .notices {
+    display: none;
+  }
+}

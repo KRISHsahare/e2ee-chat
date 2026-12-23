@@ -12,6 +12,12 @@ there is no guaranteed response time and no reward.
 
 Only the newest version on the `main` branch is supported.
 
+## What was done so far
+
+The authors reviewed and attacked their own code, and wrote down what is [still open](docs/THREAT_MODEL.md#known-weaknesses). Tests check the published
+vectors of the building blocks, and a second implementation written from the documents. **Nobody independent has reviewed the protocol or the code**, so none of this is a
+certificate.
+
 ## What counts
 
 Please report anything that breaks a promise in the [threat model](docs/THREAT_MODEL.md), such as:

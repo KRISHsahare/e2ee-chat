@@ -1,54 +1,23 @@
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { type Browser, type Page, expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
+import { openDatabase } from '../../server/src/database.ts';
 import { SERVER_ENV } from '../playwright.config.ts';
-
-/** Opens a new, separate browser profile and signs up. */
-async function signUp(browser: Browser, username: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  // Any script error or security policy violation fails the test.
-  page.on('pageerror', (error) => {
-    throw error;
-  });
-  page.on('console', (message) => {
-    // The browser also logs answers such as 404, which are normal when searching for a user.
-    const isHttpStatus = message.text().startsWith('Failed to load resource');
-    if (message.type() === 'error' && !isHttpStatus)
-      throw new Error(`${username}: ${message.text()}`);
-  });
-  await page.goto('/');
-  await page.getByLabel('Choose a username').fill(username);
-  await page.getByRole('button', { name: 'Create account' }).click();
-  await expect(page.getByRole('status')).toHaveText('Connected');
-  return page;
-}
-
-async function openChat(page: Page, peer: string): Promise<void> {
-  await page.getByLabel('Find someone by username').fill(peer);
-  await page.getByRole('button', { name: 'Find' }).click();
-  await expect(page.getByRole('heading', { name: peer, level: 2 })).toBeVisible();
-}
-
-async function send(page: Page, text: string): Promise<void> {
-  await page.getByLabel(/^Message to/).fill(text);
-  await page.keyboard.press('Enter');
-}
-
-const message = (page: Page, text: string) => page.getByRole('article').filter({ hasText: text });
+import { ARRIVED, message, openChat, send, signUp } from './helpers.ts';
 
 test('two users sign up, chat, reload and still see their history', async ({ browser }) => {
   const [alice, bob] = await Promise.all([signUp(browser, 'alice'), signUp(browser, 'bob')]);
 
   await openChat(alice, 'bob');
   await send(alice, 'Hi Bob! Lunch at noon?');
-  await expect(message(alice, 'Lunch at noon?')).toContainText('Delivered');
+  await expect(message(alice, 'Lunch at noon?')).toContainText(ARRIVED);
 
   await bob.getByRole('link', { name: /alice/ }).click();
   await expect(message(bob, 'Hi Bob! Lunch at noon?')).toBeVisible();
   await send(bob, 'Yes, see you there!');
   await expect(message(alice, 'Yes, see you there!')).toBeVisible();
-  await expect(message(bob, 'Yes, see you there!')).toContainText('Delivered');
+  await expect(message(bob, 'Yes, see you there!')).toContainText(ARRIVED);
 
   for (const page of [alice, bob]) {
     await page.reload();
@@ -60,7 +29,7 @@ test('two users sign up, chat, reload and still see their history', async ({ bro
 
   await send(alice, 'Still works after reloading');
   await expect(message(bob, 'Still works after reloading')).toBeVisible();
-  await expect(message(alice, 'Still works after reloading')).toContainText('Delivered');
+  await expect(message(alice, 'Still works after reloading')).toContainText(ARRIVED);
 });
 
 test('a message waits as sent until the other user is back', async ({ browser }) => {
@@ -71,7 +40,25 @@ test('a message waits as sent until the other user is back', async ({ browser })
   await expect(message(carol, 'Are you there?')).toContainText('Sent');
   await dave.goto('/');
   await expect(dave.getByRole('link', { name: /carol.*Are you there\?.*1 unread/ })).toBeVisible();
-  await expect(message(carol, 'Are you there?')).toContainText('Delivered');
+  await expect(message(carol, 'Are you there?')).toContainText(ARRIVED);
+});
+
+test('a message that the server holds back is noticed', async ({ browser }) => {
+  const [nina, omar] = await Promise.all([signUp(browser, 'nina'), signUp(browser, 'omar')]);
+  await omar.goto('about:blank');
+  await openChat(nina, 'omar');
+  await send(nina, 'The first one');
+  await expect(message(nina, 'The first one')).toContainText('Sent');
+  const db = openDatabase(SERVER_ENV.DATABASE_PATH);
+  db.exec("DELETE FROM messages WHERE sender_id = (SELECT id FROM users WHERE username = 'nina')");
+  db.close();
+  await send(nina, 'The second one');
+  await omar.goto('/#/nina');
+  await expect(message(omar, 'The second one')).toBeVisible();
+  const notice = omar.locator('.missing');
+  await expect(notice).toContainText('1 message from nina is missing.');
+  // The message list gets the free space, not the notice.
+  expect((await notice.boundingBox())?.height).toBeLessThan(150);
 });
 
 test('HTML in a message is shown as text, and the page blocks injected scripts', async ({
@@ -105,11 +92,13 @@ test('HTML in a message is shown as text, and the page blocks injected scripts',
     });
   });
   expect(results).toEqual(['blocked', 'blocked', 'blocked']);
-  await expect(frank).toHaveTitle('E2EE Chat');
+  await expect(frank).toHaveTitle('AEGIS');
 });
 
 test('works with the keyboard alone', async ({ browser }) => {
   const [grace] = await Promise.all([signUp(browser, 'grace'), signUp(browser, 'heidi')]);
+  await grace.keyboard.press('Tab');
+  await expect(grace.getByRole('link', { name: 'Security' })).toBeFocused();
   await grace.keyboard.press('Tab');
   await expect(grace.getByLabel('Find someone by username')).toBeFocused();
   await grace.keyboard.type('nobody_here');
@@ -133,7 +122,7 @@ test('a second tab does not use the account until asked', async ({ browser }) =>
   const [first, peer] = await Promise.all([signUp(browser, 'ivan'), signUp(browser, 'kim')]);
   await openChat(first, 'kim');
   await send(first, 'From the first tab');
-  await expect(message(first, 'From the first tab')).toContainText('Delivered');
+  await expect(message(first, 'From the first tab')).toContainText(ARRIVED);
   const second = await first.context().newPage();
   await second.goto('/');
   await expect(second.getByRole('heading')).toHaveText('This chat is open in another tab');
@@ -147,11 +136,11 @@ test('a second tab does not use the account until asked', async ({ browser }) =>
   await second.getByRole('link', { name: /kim/ }).click();
   await expect(message(second, 'Hello second tab')).toBeVisible();
   await send(second, 'From the second tab');
-  await expect(message(second, 'From the second tab')).toContainText('Delivered');
+  await expect(message(second, 'From the second tab')).toContainText(ARRIVED);
   await first.getByRole('button', { name: 'Use this tab' }).click();
   await expect(message(first, 'Hello second tab')).toBeVisible();
   await send(first, 'Back in the first tab');
-  await expect(message(first, 'Back in the first tab')).toContainText('Delivered');
+  await expect(message(first, 'Back in the first tab')).toContainText(ARRIVED);
   await expect(peer.getByRole('article')).toHaveCount(4);
   await expect(peer.getByText('Could not decrypt')).toHaveCount(0);
 });
@@ -160,7 +149,7 @@ test('a swapped key removes the verified mark and blocks sending', async ({ brow
   const [lara, milo] = await Promise.all([signUp(browser, 'lara'), signUp(browser, 'milo')]);
   await openChat(lara, 'milo');
   await send(lara, 'Hi Milo');
-  await expect(message(lara, 'Hi Milo')).toContainText('Delivered');
+  await expect(message(lara, 'Hi Milo')).toContainText(ARRIVED);
   await milo.getByRole('link', { name: /lara/ }).click();
 
   const digits = async (page: Page) => {
@@ -175,6 +164,8 @@ test('a swapped key removes the verified mark and blocks sending', async ({ brow
   await expect(lara.getByRole('dialog')).toContainText('in person or on a call, not in this chat');
   await lara.getByRole('button', { name: 'Mark as verified' }).click();
   await expect(lara.getByRole('button', { name: 'Verified' })).toBeVisible();
+  await expect(lara.getByText('Encrypted for milo only')).toBeVisible();
+  await expect(milo.getByText('keys not compared yet')).toBeVisible();
 
   const swapKeys = fileURLToPath(new URL('../../server/demo/swap-keys.ts', import.meta.url));
   await promisify(execFile)(
@@ -182,6 +173,14 @@ test('a swapped key removes the verified mark and blocks sending', async ({ brow
     ['--conditions=development', swapKeys, 'milo', 'lara'],
     { env: { ...process.env, ...SERVER_ENV } },
   );
+
+  // The attacker logged in, so Milo's own app looks again and finds keys that are not his.
+  await milo.getByRole('button', { name: 'Close' }).click();
+  await milo.getByRole('link', { name: /^Security/ }).click();
+  await expect(milo.getByRole('region', { name: 'What happened' })).toContainText(
+    'The server has other keys for your account',
+  );
+  await expect(milo.getByRole('region', { name: 'Your keys' })).toContainText('Not your keys');
 
   await expect(lara.getByRole('alert')).toContainText('The keys for milo have changed');
   await expect(lara.getByRole('button', { name: 'Verified' })).toHaveCount(0);
@@ -193,6 +192,10 @@ test('a swapped key removes the verified mark and blocks sending', async ({ brow
   await expect(lara.getByRole('button', { name: 'Mark as verified' })).toHaveCount(0);
   await lara.getByRole('button', { name: 'Close' }).click();
   await lara.getByRole('button', { name: 'Accept new keys' }).click();
+  await lara.getByRole('button', { name: 'Do not accept' }).click();
+  await expect(lara.getByLabel('Message to milo')).toHaveCount(0);
+  await lara.getByRole('button', { name: 'Accept new keys' }).click();
+  await lara.getByRole('button', { name: 'Accept the keys' }).click();
   await expect(lara.getByLabel('Message to milo')).toBeVisible();
   expect(await digits(lara)).not.toBe(number);
 });

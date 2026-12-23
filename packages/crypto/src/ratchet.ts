@@ -46,6 +46,8 @@ interface SkippedKey {
   ratchetKey: Bytes;
   counter: number;
   messageKey: CryptoKey;
+  /** When it was skipped. Missing in states from before keys expired. */
+  skippedAt?: number;
 }
 
 /** Everything one side remembers about a session. It is secret. */
@@ -187,6 +189,18 @@ export async function receivingKeyFor(
   };
 }
 
+/**
+ * Deletes the keys of messages that did not arrive in time. Whoever steals the state later cannot
+ * read those messages then, and neither can we.
+ */
+export function expireSkippedKeys(state: RatchetState, before: number): RatchetState {
+  const skippedKeys = state.skippedKeys
+    // For keys without a date, the time starts now.
+    .map((key) => ({ ...key, skippedAt: key.skippedAt ?? Date.now() }))
+    .filter(({ skippedAt }) => skippedAt >= before);
+  return { ...state, skippedKeys };
+}
+
 /** One Diffie-Hellman ratchet step: mixes a new ECDH result into the root key. */
 async function turn(rootKey: Bytes, { privateKey }: RatchetKeyPair, peerKey: Bytes) {
   return deriveRatchetKeys(
@@ -199,9 +213,10 @@ async function turn(rootKey: Bytes, { privateKey }: RatchetKeyPair, peerKey: Byt
 async function skipTo(start: Chain, ratchetKey: Bytes, counter: number) {
   let chain = start;
   const skipped: SkippedKey[] = [];
+  const skippedAt = Date.now();
   while (chain.count < counter) {
     const { chainKey, messageKey } = await advanceChain(chain.key);
-    skipped.push({ ratchetKey, counter: chain.count, messageKey });
+    skipped.push({ ratchetKey, counter: chain.count, messageKey, skippedAt });
     chain = { key: chainKey, count: chain.count + 1 };
   }
   return { chain, skipped };

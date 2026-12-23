@@ -8,7 +8,7 @@ export function savedTheme(): Theme {
   return THEMES.find((theme) => theme === saved) ?? 'system';
 }
 
-/** The colours themselves are in index.css and follow the color-scheme property. */
+/** The colours themselves are in styles/tokens.css and follow the color-scheme property. */
 export function applyTheme(theme: Theme): void {
   document.documentElement.dataset['theme'] = theme;
   localStorage.setItem(THEME_KEY, theme);

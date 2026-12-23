@@ -1,10 +1,12 @@
 /** A scripted chat client for the tests and the demo. Private keys never leave this class. */
 import { once } from 'node:events';
 import {
+  type SignaturePurpose,
   exportPublicKey,
   generateEcdhKeyPair,
   generateSigningKeyPair,
   sign,
+  signPrekey,
 } from '@e2ee-chat/crypto';
 import { WebSocket } from 'ws';
 
@@ -15,12 +17,14 @@ export const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base
 export const fromBase64 = (text: string) => new Uint8Array(Buffer.from(text, 'base64'));
 
 export interface ServerMessage {
-  type: 'message' | 'queued' | 'error';
+  type: 'message' | 'queued' | 'error' | 'prekeys' | 'typing' | 'online' | 'login';
+  remaining?: number;
   id?: string;
   ref?: string;
   from?: string;
   payload?: string;
   queuedAt?: number;
+  expiresAt?: number;
   error?: string;
 }
 
@@ -29,7 +33,12 @@ export interface Bundle {
   identityKey: string;
   identityKeySignature: string;
   signingKey: string;
-  signedPrekey: { keyId: number; publicKey: string; signature: string };
+  signedPrekey: {
+    keyId: number;
+    createdAt: number | null;
+    publicKey: string;
+    signature: string;
+  };
   oneTimePrekey: { keyId: number; publicKey: string } | null;
 }
 
@@ -47,6 +56,8 @@ export class Client {
   readonly address: string;
   cookie = '';
   socket: WebSocket | undefined;
+  /** How many one-time prekeys the server said are left, each time it did. */
+  readonly prekeyNotices: number[] = [];
   readonly #identity: CryptoKeyPair;
   readonly #signing: CryptoKeyPair;
   readonly #inbox: ServerMessage[] = [];
@@ -88,8 +99,17 @@ export class Client {
   }
 
   async post(path: string, body?: unknown, headers: Record<string, string> = {}) {
+    return this.request('POST', path, body, headers);
+  }
+
+  async request(
+    method: string,
+    path: string,
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ) {
     return fetch(`http://${this.address}${path}`, {
-      method: 'POST',
+      method,
       headers: {
         Origin: ORIGIN,
         Cookie: this.cookie,
@@ -124,8 +144,15 @@ export class Client {
     return ((await response.json()) as { challenge: string }).challenge;
   }
 
-  async signChallenge(challenge: string) {
-    const signature = await sign(this.#signing.privateKey, 'loginChallenge', fromBase64(challenge));
+  /** A new signed prekey, ready to be uploaded. */
+  async newPrekey(keyId: number, createdAt = Date.now()) {
+    const publicKey = await exportPublicKey((await generateEcdhKeyPair()).publicKey);
+    const signature = await signPrekey(this.#signing.privateKey, { keyId, createdAt, publicKey });
+    return { keyId, createdAt, publicKey: toBase64(publicKey), signature: toBase64(signature) };
+  }
+
+  async signChallenge(challenge: string, purpose: SignaturePurpose = 'loginChallenge') {
+    const signature = await sign(this.#signing.privateKey, purpose, fromBase64(challenge));
     return { username: this.username, challenge, signature: toBase64(signature) };
   }
 
@@ -149,7 +176,13 @@ export class Client {
     });
     this.socket = socket;
     socket.on('message', (data) => {
-      this.#inbox.push(JSON.parse((data as Buffer).toString('utf8')) as ServerMessage);
+      const message = JSON.parse((data as Buffer).toString('utf8')) as ServerMessage;
+      if (message.type === 'prekeys') {
+        // Can come at any moment, so it does not take part in the order of the others.
+        this.prekeyNotices.push(message.remaining ?? NaN);
+        return;
+      }
+      this.#inbox.push(message);
       this.#wake();
     });
     await once(socket, 'open');

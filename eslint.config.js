@@ -12,6 +12,10 @@ export default defineConfig([
     languageOptions: {
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
+    rules: {
+      // Taking a field out to leave it away is the clearest way to copy the rest.
+      '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }],
+    },
   },
   {
     files: ['apps/web/**/*.{ts,tsx}'],
@@ -79,7 +83,7 @@ export default defineConfig([
         {
           patterns: [
             {
-              regex: '^(idb$|\\.\\./(?!client/(content|encoding)\\.ts$|index\\.css$))',
+              regex: '^(idb$|\\.\\./(?!client/(content|encoding|groups)\\.ts$|index\\.css$))',
               message: 'The lab must stay isolated from real accounts and conversations.',
             },
           ],

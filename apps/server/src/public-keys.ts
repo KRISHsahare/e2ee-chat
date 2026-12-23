@@ -2,7 +2,7 @@
  * Checks public keys and signatures. The server only ever verifies: it holds no private keys,
  * and ESLint stops it from importing the encryption library.
  */
-import type { Registration } from './validation.ts';
+import type { Registration, SignedPrekey } from './validation.ts';
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
@@ -10,7 +10,9 @@ type Bytes = Uint8Array<ArrayBuffer>;
 const SIGNATURE_LABELS = {
   identityKey: 'e2ee-chat/v1/signature/ecdh-public-key',
   signedPrekey: 'e2ee-chat/v1/signature/signed-prekey',
+  datedPrekey: 'e2ee-chat/v2/signature/signed-prekey',
   loginChallenge: 'e2ee-chat/v1/signature/login-challenge',
+  accountDeletion: 'e2ee-chat/v1/signature/account-deletion',
 } as const;
 
 const P256_ECDSA = { name: 'ECDSA', namedCurve: 'P-256' } as const;
@@ -47,11 +49,27 @@ export async function isValidRegistration(registration: Registration): Promise<b
   return (
     (await areValidPublicKeys(keys)) &&
     (await verifySignature(signingKey, 'identityKey', identityKeySignature, identityKey)) &&
-    (await verifySignature(
-      signingKey,
-      'signedPrekey',
-      signedPrekey.signature,
-      signedPrekey.publicKey,
-    ))
+    (await verifyPrekey(signingKey, signedPrekey))
   );
+}
+
+/** Whether a new signed prekey is a real key, signed together with its ID and date. */
+export async function isValidSignedPrekey(signingKey: Bytes, prekey: SignedPrekey) {
+  return (await areValidPublicKeys([prekey.publicKey])) && (await verifyPrekey(signingKey, prekey));
+}
+
+async function verifyPrekey(
+  signingKey: Bytes,
+  { keyId, createdAt, publicKey, signature }: Registration['signedPrekey'],
+): Promise<boolean> {
+  if (createdAt === undefined) {
+    return verifySignature(signingKey, 'signedPrekey', signature, publicKey);
+  }
+  // The same bytes as prekeyBytes in packages/crypto/src/handshake.ts.
+  const data = new Uint8Array(12 + publicKey.length);
+  const view = new DataView(data.buffer);
+  view.setUint32(0, keyId);
+  view.setBigUint64(4, BigInt(createdAt));
+  data.set(publicKey, 12);
+  return verifySignature(signingKey, 'datedPrekey', signature, data);
 }

@@ -1,0 +1,52 @@
+# HTTPS for a real server. Use it together with the first file:
+#
+#   cp .env.example .env      (then set DOMAIN in it)
+#   docker compose up --build -d
+#
+# docs/DEPLOYMENT.md explains all steps, backups and updates.
+#
+# The domain has to point to this computer, and ports 80 and 443 have to be reachable from the
+# internet. Caddy then gets a certificate by itself. Do not try this with DOMAIN=localhost in a
+# browser that you use: the server tells it to use only HTTPS for that name from then on.
+services:
+  chat:
+    # Only the proxy can reach it. It does not pass on the metrics.
+    ports: !reset []
+    environment:
+      ALLOWED_ORIGINS: https://${DOMAIN:?Set DOMAIN to the name of the server}
+      # Without this, all users would share one limit for sign-ups and logins.
+      TRUSTED_PROXIES: 172.30.77.2
+    networks: [inside]
+    restart: unless-stopped
+
+  proxy:
+    image: caddy:2-alpine
+    # It writes no access log, which would keep the addresses of all users.
+    command: caddy reverse-proxy --from ${DOMAIN} --to chat:3001
+    ports: ['80:80', '443:443', '443:443/udp']
+    volumes:
+      # Certificates. Without this, each start asks for new ones, and there is a limit for that.
+      - proxy-data:/data
+    networks:
+      inside:
+        ipv4_address: 172.30.77.2
+    depends_on:
+      chat:
+        condition: service_healthy
+    read_only: true
+    tmpfs: [/config]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ['no-new-privileges:true']
+    restart: unless-stopped
+
+networks:
+  inside:
+    ipam:
+      config:
+        - subnet: 172.30.77.0/24
+          # Other containers get addresses from here, so that none takes the one of the proxy.
+          ip_range: 172.30.77.128/25
+
+volumes:
+  proxy-data:

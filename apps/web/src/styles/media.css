@@ -1,0 +1,347 @@
+/* Files in messages */
+
+.attachment {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  max-inline-size: 100%;
+  padding-block: 0.125rem 0.25rem;
+}
+
+.attachment-problem {
+  max-inline-size: 22rem;
+  font-size: var(--text-sm);
+}
+
+.picture {
+  display: grid;
+  gap: var(--space-1);
+  inline-size: 17rem;
+  max-inline-size: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.picture-frame {
+  display: grid;
+  inline-size: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: light-dark(rgb(20 40 32 / 12%), rgb(0 0 0 / 30%));
+}
+
+.picture-frame img {
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 0;
+  object-fit: cover;
+}
+
+.picture-empty {
+  place-self: center;
+  padding: var(--space-3);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.picture-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: 1.75rem;
+  font-size: var(--text-sm);
+}
+
+.document {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--target);
+  max-inline-size: 100%;
+  padding: var(--space-1) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.document-text {
+  display: grid;
+  min-inline-size: 0;
+  font-size: var(--text-sm);
+}
+
+.document-text strong {
+  overflow-wrap: anywhere;
+}
+
+/* Sound */
+
+.player {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 var(--space-2);
+  inline-size: 19rem;
+  max-inline-size: 100%;
+}
+
+.player-name,
+.player .attachment-problem {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+
+.play {
+  display: grid;
+  place-items: center;
+  inline-size: var(--target);
+  block-size: var(--target);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--action);
+  color: var(--action-ink);
+  cursor: pointer;
+}
+
+.from-us .play {
+  background: var(--marker-ink);
+  color: var(--marker);
+}
+
+.is-sending .play,
+.is-failed .play {
+  background: var(--action);
+  color: var(--action-ink);
+}
+
+.track {
+  position: relative;
+  display: grid;
+  align-items: center;
+  block-size: var(--target);
+}
+
+.track input:not([type='radio'], [type='checkbox']) {
+  inline-size: 100%;
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: currentcolor;
+  cursor: pointer;
+}
+
+/* The bars show the position. The slider stays on top of them, for the mouse and the keyboard. */
+.track.has-waveform input:not([type='radio'], [type='checkbox']) {
+  position: absolute;
+  inset: 0;
+  block-size: 100%;
+  opacity: 0;
+}
+
+.track.has-waveform:has(:focus-visible) {
+  border-radius: var(--radius-sm);
+  outline: 3px solid var(--focus);
+}
+
+.waveform {
+  inline-size: 100%;
+  block-size: 1.75rem;
+  fill: currentcolor;
+}
+
+.waveform rect {
+  opacity: 0.4;
+}
+
+.waveform .is-played {
+  opacity: 1;
+}
+
+.player-time {
+  min-inline-size: 2.25rem;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.speed {
+  min-inline-size: var(--target);
+  min-block-size: var(--target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.speed:hover {
+  background: var(--hover);
+}
+
+.recorder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--target);
+}
+
+.recorder > .hint,
+.recorder > .error {
+  flex: 1;
+}
+
+.recorder .recorder-full {
+  flex-basis: 100%;
+}
+
+.recorder-state {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.recorder-time {
+  min-inline-size: 2.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.recording-mark {
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.recording-mark.is-paused {
+  background: var(--control-line);
+}
+
+.recorder .waveform {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+/* A picture or video over the whole page */
+
+.viewer {
+  inline-size: max-content;
+  min-inline-size: min(18rem, calc(100vw - 2rem));
+  max-inline-size: calc(100vw - 2rem);
+  max-block-size: calc(100dvh - 2rem);
+  padding: var(--space-2);
+}
+
+.viewer-bar {
+  display: flex;
+  align-items: center;
+  padding-inline-start: var(--space-2);
+}
+
+.viewer-bar p {
+  flex: 1;
+  inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer img,
+.viewer video {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: calc(100dvh - 7rem);
+  margin-inline: auto;
+  border-radius: var(--radius-sm);
+}
+
+/* What is about to be sent */
+
+.send-files {
+  inline-size: min(28rem, calc(100vw - 2rem));
+}
+
+.chosen-files {
+  display: grid;
+  gap: var(--space-3);
+  inline-size: 100%;
+}
+
+.chosen-files li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.chosen-files p {
+  display: grid;
+  min-inline-size: 0;
+}
+
+.thumbnail {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 3.5rem;
+  block-size: 3.5rem;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--bubble);
+}
+
+.thumbnail img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+/* Disappearing messages */
+
+.pick-list input[type='radio'] {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin: 0;
+  accent-color: var(--action);
+}
+
+.other-time {
+  display: grid;
+  grid-template-columns: 6rem 10rem;
+  gap: var(--space-2);
+}
+
+.other-time select {
+  min-block-size: var(--target);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+}
+
+.timer-button.is-set {
+  color: var(--ink);
+}
+
+.timer-button:disabled {
+  cursor: default;
+}
+
+@media (width < 48rem) {
+  .timer-button:not(.is-set) {
+    display: none;
+  }
+}

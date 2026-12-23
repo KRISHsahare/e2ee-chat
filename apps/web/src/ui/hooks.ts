@@ -1,65 +1,193 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { ChatClient, ContactInfo } from '../client/chat-client.ts';
-import type { ChatMessage, ConversationSummary } from '../client/key-store.ts';
+import { type RefObject, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import type { Login } from '../client/api.ts';
+import type {
+  ChatClient,
+  ContactInfo,
+  KeyState,
+  VerificationState,
+} from '../client/chat-client.ts';
+import type {
+  ChatMessage,
+  ConversationSummary,
+  GroupInfo,
+  Person,
+  SecurityEvent,
+  ShownMessage,
+  Settings as StoredSettings,
+} from '../client/key-store.ts';
 
-function useRevision(client: ChatClient): number {
-  return useSyncExternalStore(client.subscribe, () => client.revision);
+/**
+ * Passes an error from a background task to the nearest ErrorBoundary, which only sees those thrown
+ * while rendering. Without it, the page would keep saying that it is loading.
+ */
+const failRendering = (error: unknown) => (): never => {
+  throw error as Error;
+};
+
+/**
+ * Loads something from the client's storage, and again after every change. Undefined until then.
+ * With a chat, only changes to that chat count, so other conversations load nothing.
+ *
+ * "load" must stay the same function between renders.
+ */
+function useLoaded<T>(
+  client: ChatClient,
+  load: (client: ChatClient) => Promise<T>,
+  chat?: string,
+): T | undefined {
+  const revision = useSyncExternalStore(client.subscribe, () =>
+    chat === undefined ? client.revision : client.revisionOf(chat),
+  );
+  const [value, setValue] = useState<{ loaded: T }>();
+  useEffect(() => {
+    let isCurrent = true;
+    void load(client)
+      .then((loaded) => {
+        if (isCurrent) setValue({ loaded });
+      })
+      .catch((error: unknown) => {
+        if (isCurrent) setValue(failRendering(error));
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [client, load, revision]);
+  return value?.loaded;
 }
 
 export function useStatus(client: ChatClient) {
   return useSyncExternalStore(client.subscribe, () => client.status);
 }
 
-/** All conversations, or undefined while they are loading. */
-export function useConversations(client: ChatClient): ConversationSummary[] | undefined {
-  const revision = useRevision(client);
-  const [conversations, setConversations] = useState<ConversationSummary[]>();
-  useEffect(() => {
-    let isCurrent = true;
-    void client.conversations().then((loaded) => {
-      if (isCurrent) setConversations(loaded);
-    });
-    return () => {
-      isCurrent = false;
-    };
-  }, [client, revision]);
-  return conversations;
+export function useIsTyping(client: ChatClient, peer: string): boolean {
+  return useSyncExternalStore(client.subscribe, () => client.isTyping(peer));
 }
 
-/** The newest messages with one user, or undefined while they are loading. */
-export function useMessages(
-  client: ChatClient,
-  peer: string,
-  limit: number,
-): ChatMessage[] | undefined {
-  const revision = useRevision(client);
-  const [messages, setMessages] = useState<ChatMessage[]>();
+export function useIsOnline(client: ChatClient, peer: string): boolean {
+  return useSyncExternalStore(client.subscribe, () => client.isOnline(peer));
+}
+
+const loadConversations = (client: ChatClient) => client.conversations();
+const loadPeople = (client: ChatClient) => client.people();
+const loadSettings = (client: ChatClient) => client.settings();
+const loadSecurityEvents = (client: ChatClient) => client.securityEvents();
+const loadKeyState = (client: ChatClient) => client.keyState();
+const loadVerificationStates = (client: ChatClient) => client.verificationStates();
+
+/** All conversations, or undefined while they are loading. */
+export const useConversations = (client: ChatClient): ConversationSummary[] | undefined =>
+  useLoaded(client, loadConversations);
+
+export const usePeople = (client: ChatClient): Person[] | undefined =>
+  useLoaded(client, loadPeople);
+
+export const useSettings = (client: ChatClient): StoredSettings | undefined =>
+  useLoaded(client, loadSettings);
+
+/** Newest first. */
+export const useSecurityEvents = (client: ChatClient): SecurityEvent[] | undefined =>
+  useLoaded(client, loadSecurityEvents);
+
+export const useKeyState = (client: ChatClient): KeyState | undefined =>
+  useLoaded(client, loadKeyState);
+
+export const useVerificationStates = (client: ChatClient): VerificationState[] | undefined =>
+  useLoaded(client, loadVerificationStates);
+
+/**
+ * Where the account is logged in, according to the server. Undefined before the first answer, and
+ * null if there was none.
+ */
+export function useLogins(client: ChatClient): {
+  logins: Login[] | null | undefined;
+  reload: () => void;
+} {
+  const status = useStatus(client);
+  const [logins, setLogins] = useState<Login[] | null>();
+  const [turn, setTurn] = useState(0);
   useEffect(() => {
+    if (status !== 'online') return;
     let isCurrent = true;
-    void client.messages(peer, limit).then((loaded) => {
-      if (isCurrent) setMessages(loaded);
-    });
+    client.logins().then(
+      (loaded) => {
+        if (isCurrent) setLogins(loaded);
+      },
+      () => {
+        if (isCurrent) setLogins(null);
+      },
+    );
     return () => {
       isCurrent = false;
     };
-  }, [client, peer, limit, revision]);
-  return messages;
+  }, [client, status, turn]);
+  const reload = useCallback(() => {
+    setTurn((last) => last + 1);
+  }, []);
+  return { logins, reload };
+}
+
+export const useHasPassphrase = (client: ChatClient): boolean =>
+  useSyncExternalStore(client.subscribe, () => client.hasPassphrase);
+
+/** The newest messages of a chat, or undefined while they are loading. */
+export function useMessages(
+  client: ChatClient,
+  chat: string,
+  limit: number,
+): ShownMessage[] | undefined {
+  const load = useCallback((from: ChatClient) => from.messages(chat, limit), [chat, limit]);
+  return useLoaded(client, load, chat);
 }
 
 /** What is known about a user's keys, or undefined while loading or before the first message. */
 export function useContact(client: ChatClient, peer: string): ContactInfo | undefined {
-  const revision = useRevision(client);
-  const [contact, setContact] = useState<ContactInfo>();
+  const load = useCallback((from: ChatClient) => from.contact(peer), [peer]);
+  return useLoaded(client, load, peer);
+}
+
+export function usePerson(client: ChatClient, chat: string): Person | undefined {
+  const load = useCallback((from: ChatClient) => from.person(chat), [chat]);
+  return useLoaded(client, load, chat);
+}
+
+export function useGroup(client: ChatClient, chat: string): GroupInfo | undefined {
+  const load = useCallback((from: ChatClient) => from.group(chat), [chat]);
+  return useLoaded(client, load, chat);
+}
+
+/** How long messages stay, in seconds. Null if they are not deleted, undefined while loading. */
+export function useTimer(client: ChatClient, chat: string): number | null | undefined {
+  const load = useCallback((from: ChatClient) => from.timer(chat), [chat]);
+  return useLoaded(client, load, chat);
+}
+
+export function usePinned(client: ChatClient, chat: string): ChatMessage[] {
+  const load = useCallback((from: ChatClient) => from.pinned(chat), [chat]);
+  return useLoaded(client, load, chat) ?? [];
+}
+
+/** Messages that contain a text. Undefined until the first search is done. */
+export function useSearch(client: ChatClient, query: string): ChatMessage[] | undefined {
+  const [found, setFound] = useState<ChatMessage[]>();
   useEffect(() => {
     let isCurrent = true;
-    void client.contact(peer).then((loaded) => {
-      if (isCurrent) setContact(loaded);
-    });
+    // Not for every letter, because it reads all messages.
+    const timer = setTimeout(() => {
+      void client
+        .search(query)
+        .then((messages) => {
+          if (isCurrent) setFound(messages);
+        })
+        .catch((error: unknown) => {
+          if (isCurrent) setFound(failRendering(error));
+        });
+    }, 150);
     return () => {
       isCurrent = false;
+      clearTimeout(timer);
     };
-  }, [client, peer, revision]);
-  return contact;
+  }, [client, query]);
+  return found;
 }
 
 const subscribeToHash = (listener: () => void) => {
@@ -69,10 +197,68 @@ const subscribeToHash = (listener: () => void) => {
   };
 };
 
-/** The open conversation, kept in the address so that reload and the back button work. */
-export function useOpenPeer(): string | null {
-  const hash = useSyncExternalStore(subscribeToHash, () => location.hash);
-  return /^#\/([a-z0-9_]{3,32})$/.exec(hash)?.[1] ?? null;
+export type SecurityView = 'overview' | 'events' | 'report';
+
+export type Route =
+  | { name: 'home' }
+  | { name: 'settings' }
+  | { name: 'security'; view: SecurityView }
+  | { name: 'contacts' }
+  | { name: 'new-group' }
+  | {
+      name: 'chat';
+      /** A username, or the key of a group. */
+      peer: string;
+      showsDetails: boolean;
+      /** The message to show first. */
+      seq?: number;
+    };
+
+/** Without a slash, because "#/settings" is the conversation with a user called settings. */
+export const SETTINGS_LINK = '#settings';
+export const SECURITY_LINK = '#security';
+export const SECURITY_EVENTS_LINK = '#security-events';
+export const SECURITY_REPORT_LINK = '#security-report';
+export const CONTACTS_LINK = '#contacts';
+export const NEW_GROUP_LINK = '#new-group';
+export const HOME_LINK = '#/';
+export const peerLink = (peer: string) => `#/${peer}`;
+export const detailsLink = (peer: string) => `#/${peer}/details`;
+export const messageLink = (peer: string, seq: number) => `#/${peer}/${String(seq)}`;
+
+const CHAT_ROUTE = /^#\/([a-z0-9_]{3,32}|group:[0-9a-f]{32})(?:\/(details|\d{1,15}))?$/;
+
+export function parseRoute(hash: string): Route {
+  if (hash === SETTINGS_LINK) return { name: 'settings' };
+  if (hash === SECURITY_LINK) return { name: 'security', view: 'overview' };
+  if (hash === SECURITY_EVENTS_LINK) return { name: 'security', view: 'events' };
+  if (hash === SECURITY_REPORT_LINK) return { name: 'security', view: 'report' };
+  if (hash === CONTACTS_LINK) return { name: 'contacts' };
+  if (hash === NEW_GROUP_LINK) return { name: 'new-group' };
+  const [, peer, part] = CHAT_ROUTE.exec(hash) ?? [];
+  if (peer === undefined) return { name: 'home' };
+  const showsDetails = part === 'details';
+  const seq = part === undefined || showsDetails ? {} : { seq: Number(part) };
+  return { name: 'chat', peer, showsDetails, ...seq };
 }
 
-export const peerLink = (peer: string) => `#/${peer}`;
+/** The open screen, kept in the address so that reload and the back button work. */
+export function useRoute(): Route {
+  return parseRoute(useSyncExternalStore(subscribeToHash, () => location.hash));
+}
+
+/** Whether what had the keyboard focus was removed or hidden. */
+export function isFocusLost(): boolean {
+  const active = document.activeElement;
+  return !active || active === document.body || !active.checkVisibility();
+}
+
+/**
+ * Moves the keyboard and screen readers to a new screen, if what had the focus is gone. That
+ * happens where one screen replaces another, as on phones.
+ */
+export function useFocusIfLost(target: RefObject<HTMLElement | null>, isShown = true): void {
+  useEffect(() => {
+    if (isShown && isFocusLost()) target.current?.focus();
+  }, [target, isShown]);
+}

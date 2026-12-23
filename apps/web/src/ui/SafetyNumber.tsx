@@ -1,6 +1,7 @@
-import { type RefObject, useMemo } from 'react';
+import { type RefObject, type SubmitEvent, useMemo, useState } from 'react';
 import { encode } from 'uqr';
 import type { ChatClient, ContactInfo } from '../client/chat-client.ts';
+import { useAttempt } from './attempt.ts';
 
 interface SafetyNumberProps {
   client: ChatClient;
@@ -12,6 +13,7 @@ interface SafetyNumberProps {
 /** Shows the number that proves both users have each other's real keys. */
 export function SafetyNumber({ client, peer, contact, dialog }: SafetyNumberProps) {
   const { safetyNumber, isVerified, hasNewKeys } = contact;
+  const attempt = useAttempt();
   const close = () => dialog.current?.close();
 
   return (
@@ -32,6 +34,7 @@ export function SafetyNumber({ client, peer, contact, dialog }: SafetyNumberProp
         ))}
       </p>
       <p className="hint">The QR code contains the same digits. Any phone camera can read it.</p>
+      <CompareForm client={client} peer={peer} hasNewKeys={hasNewKeys} />
       <div className="dialog-actions">
         <button type="button" className="button is-quiet" onClick={close}>
           Close
@@ -41,7 +44,7 @@ export function SafetyNumber({ client, peer, contact, dialog }: SafetyNumberProp
             type="button"
             className="button"
             onClick={() => {
-              void client.markVerified(peer);
+              attempt(client.markVerified(peer));
               close();
             }}
           >
@@ -50,6 +53,60 @@ export function SafetyNumber({ client, peer, contact, dialog }: SafetyNumberProp
         )}
       </div>
     </dialog>
+  );
+}
+
+const RESULTS = {
+  same: 'The numbers are the same.',
+  different:
+    'The numbers are different. Check that nothing is mistyped. If they really differ, someone may be reading your messages, so do not send anything private.',
+  incomplete: 'That is not a whole safety number. It has 60 digits.',
+};
+
+/** For a number that came another way, because comparing 60 digits by eye is easy to get wrong. */
+function CompareForm({
+  client,
+  peer,
+  hasNewKeys,
+}: {
+  client: ChatClient;
+  peer: string;
+  hasNewKeys: boolean;
+}) {
+  const attempt = useAttempt();
+  const [typed, setTyped] = useState('');
+  const [result, setResult] = useState<keyof typeof RESULTS>();
+  const submit = (event: SubmitEvent) => {
+    event.preventDefault();
+    attempt(client.compareSafetyNumber(peer, typed).then(setResult));
+  };
+
+  return (
+    <form className="form compare" onSubmit={submit}>
+      <label htmlFor="their-number">Or enter the number from {peer}</label>
+      <input
+        id="their-number"
+        value={typed}
+        inputMode="numeric"
+        autoComplete="off"
+        aria-describedby="compare-result"
+        onChange={({ target }) => {
+          setTyped(target.value);
+          setResult(undefined);
+        }}
+      />
+      <p
+        id="compare-result"
+        className={result === 'same' ? 'check is-verified' : 'error'}
+        role="alert"
+      >
+        {result && RESULTS[result]}
+        {result === 'same' && hasNewKeys && ' You can accept the new keys.'}
+      </p>
+      <button type="submit" className="button is-quiet">
+        Compare
+      </button>
+    </form>
   );
 }
 

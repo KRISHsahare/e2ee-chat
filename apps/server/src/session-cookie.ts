@@ -35,5 +35,5 @@ export function readSession(
     ?.split(';')
     .map((part) => part.trim())
     .find((part) => part.startsWith(prefix));
-  return cookie ? store.findSession(cookie.slice(prefix.length)) : undefined;
+  return cookie ? store.findSession(cookie.slice(prefix.length), config.sessionIdleMs) : undefined;
 }

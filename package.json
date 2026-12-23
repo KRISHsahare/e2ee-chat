@@ -29,6 +29,7 @@
     "demo:swap-keys": "npm run demo:swap-keys -w @e2ee-chat/server --"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.0",
     "@playwright/test": "^1.66.1",
     "@types/node": "^24.0.0",

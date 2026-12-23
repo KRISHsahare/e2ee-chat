@@ -1,16 +1,19 @@
 import { type SubmitEvent, useId, useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
 import { ApiError } from '../client/errors.ts';
+import { isUsername } from '../client/username.ts';
 import { peerLink } from './hooks.ts';
-import { USERNAME_RULE, cleanUsername, isUsername } from './usernames.ts';
+import { USERNAME_RULE, cleanUsername } from './usernames.ts';
 
 export function FindUser({ client }: { client: ChatClient }) {
   const [input, setInput] = useState('');
   const [message, setMessage] = useState<string | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
   const messageId = useId();
 
   const search = async (event: SubmitEvent) => {
     event.preventDefault();
+    if (isBusy) return;
     const username = cleanUsername(input);
     if (!isUsername(username)) {
       setMessage(`${USERNAME_RULE}.`);
@@ -18,6 +21,7 @@ export function FindUser({ client }: { client: ChatClient }) {
       setMessage('That is your own username.');
     } else {
       setMessage(null);
+      setIsBusy(true);
       try {
         if (await client.userExists(username)) {
           setInput('');
@@ -28,9 +32,12 @@ export function FindUser({ client }: { client: ChatClient }) {
       } catch (error) {
         const isLimited = error instanceof ApiError && error.status === 429;
         setMessage(
-          isLimited ? 'Too many searches. Wait a minute.' : 'The search failed. Try again.',
+          isLimited
+            ? 'Too many searches. Try again later. It can take up to an hour.'
+            : 'The search failed. Try again.',
         );
       }
+      setIsBusy(false);
     }
   };
 
@@ -51,8 +58,9 @@ export function FindUser({ client }: { client: ChatClient }) {
           autoCapitalize="none"
           spellCheck={false}
           aria-describedby={messageId}
+          aria-invalid={message !== null}
         />
-        <button type="submit" className="button">
+        <button type="submit" className="button" aria-disabled={isBusy}>
           Find
         </button>
       </div>

@@ -1,0 +1,224 @@
+# Deployment
+
+How to run AEGIS for development and on a server, and how to back it up, update and watch it.
+
+> **AEGIS has not been audited. Do not offer it to people who need real protection.** The steps for a server were
+> checked as far as possible without one: see [what was tried](#what-was-tried).
+
+## Two environments
+
+|              | Development                                | Production                                             |
+| ------------ | ------------------------------------------ | ------------------------------------------------------ |
+| Start        | `npm ci`, then `npm run dev`               | `docker compose up --build -d`                         |
+| Address      | <http://localhost:5173>                    | `https://<DOMAIN>`                                     |
+| Web page     | Vite, which reloads after changes          | Built once, sent by the server                         |
+| HTTPS        | Not needed on `localhost`                  | Caddy, which gets and renews the certificate by itself |
+| Settings     | `apps/server/dev.env`                      | `.env`, copied from [`.env.example`](../.env.example)  |
+| Data         | `apps/server/data`                         | The Docker volume `chat-data`                          |
+| Login cookie | `session`                                  | `__Host-session`, only sent with HTTPS                 |
+| Test users   | <http://localhost:5173/dev/two-users.html> | Does not exist                                         |
+
+`docker compose up --build` without a `.env` file, or `npm run build` and `npm start`, run the production build on
+<http://localhost:3001>. That is good for a demonstration on one computer.
+
+## How the parts fit together
+
+```mermaid
+flowchart LR
+  U["Browsers<br/>encrypt and decrypt"] -- "HTTPS and WSS, 443" --> P["proxy<br/>Caddy"]
+  subgraph Server["One server with Docker Compose"]
+    P -- "HTTP, inside only" --> C["chat<br/>Node.js: page, API, WebSocket"]
+    C --> V[("chat-data<br/>SQLite and<br/>encrypted files")]
+    P --> PV[("proxy-data<br/>certificates")]
+    M["prometheus<br/>optional"] -- "own network" --> C
+    M --> MV[("prometheus-data")]
+    J["cron: deploy/backup.sh"] --> V
+    J --> B[("backups/")]
+  end
+  B -. "copy it yourself" .-> O["Another place"]
+```
+
+One image holds the page and the server. They have the same address, which keeps the login cookie and the security policy strict and simple.
+The [architecture](ARCHITECTURE.md#decisions) explains this, and why there is no PostgreSQL, Redis or S3.
+
+## Set up a server
+
+You need a Linux server with Docker, a domain that points to it, and ports 80 and 443 open.
+
+1. Get the code: `git clone <address of the repository> aegis`, then `cd aegis`.
+2. `cp .env.example .env`, and set `DOMAIN` in it.
+3. `docker compose up --build -d --wait`
+4. Open `https://<DOMAIN>` and create an account. `docker compose ps` should say "healthy".
+5. Set up [backups](#backups).
+
+There is no password or API key to set. The server creates login tokens and challenges by itself, and stores only hashes of the tokens. The only
+secret key outside the browsers is that of the certificate, which Caddy keeps in `proxy-data`.
+
+If a company network or antivirus program replaces HTTPS certificates, set `NODE_EXTRA_CA_CERTS` to the file with its certificate, and
+`BUILDX_BAKE_ENTITLEMENTS_FS=0`, so that the build can download packages.
+
+### Another proxy
+
+Any proxy will do, such as Nginx with Certbot. It has to:
+
+- Pass on WebSocket connections at `/ws`
+- Allow request bodies of 25 MB for `/api/files/`
+- Set `X-Forwarded-For` to the address it sees, not to what the client claims
+- Write no access log, or a short one. It would hold the addresses of all users
+
+Set `ALLOWED_ORIGINS` to the public address, such as `https://chat.example`, and `TRUSTED_PROXIES` to the address of the proxy.
+
+## Settings
+
+All are optional environment variables. A wrong value stops the start with a message that names it.
+
+| Name              | Default                                                   | Meaning                                                        |
+| ----------------- | --------------------------------------------------------- | -------------------------------------------------------------- |
+| `SERVER_PORT`     | `3001`                                                    |                                                                |
+| `HOST`            | `127.0.0.1`, in Docker `0.0.0.0`                          | The address it listens on                                      |
+| `ALLOWED_ORIGINS` | `http://localhost:5173`, `http://localhost:<SERVER_PORT>` | Separated by commas, all HTTP or all HTTPS                     |
+| `TRUSTED_PROXIES` | None                                                      | Addresses of your own proxies, so that limits work behind them |
+| `MESSAGE_DAYS`    | `30`                                                      | When waiting messages and files are deleted, from 1 to 30      |
+| `DATABASE_PATH`   | `apps/server/data/chat.db`, in Docker `/data/chat.db`     |                                                                |
+| `MAX_DATABASE_MB` | `1024`                                                    | Above it, new messages and accounts are refused                |
+| `FILES_PATH`      | `files`, beside the database                              | The folder for encrypted files                                 |
+| `MAX_FILES_MB`    | `4096`                                                    | Above it, uploads are refused                                  |
+| `METRICS_PORT`    | Off                                                       | Numbers for Prometheus                                         |
+| `METRICS_HOST`    | `127.0.0.1`                                               | The address for these numbers. Never make it public            |
+
+With Docker, set `DOMAIN`, `MESSAGE_DAYS`, `MAX_DATABASE_MB` and `MAX_FILES_MB` in `.env`. The compose files set the others.
+
+## Database and migrations
+
+The server creates the database and brings it up to date when it starts. `PRAGMA user_version` counts the steps, and all missing ones run in one
+transaction: either all succeed, or nothing changes. A server refuses a database from a newer version, so going back to an older version needs a backup.
+
+A new step goes at the end of `MIGRATIONS` in [database.ts](../apps/server/src/database.ts). Never change an old one.
+
+Files are stored in a folder. The browser encrypts them before the upload, so this is storage of ciphertext, and the server has no key.
+
+## Backups
+
+A backup holds accounts, public keys, blocks, waiting messages and encrypted files. The server can keep running meanwhile.
+
+**It holds no message text, but all the metadata:** usernames, and who has a message waiting from whom. It is not encrypted. Keep it where only you can read it,
+or encrypt it with a tool you trust before you copy it elsewhere.
+
+### Every night
+
+[`deploy/backup.sh`](../deploy/backup.sh) writes a new folder to `backups/`, checks it, and then deletes those older than 14 days. The container runs as user 1000, so prepare the
+folder once:
+
+```sh
+mkdir backups && sudo chown 1000 backups && sudo chmod 700 backups
+```
+
+Then add this line with `sudo crontab -e`:
+
+```
+0 3 * * * sh /srv/aegis/deploy/backup.sh >> /var/log/aegis-backup.log 2>&1
+```
+
+A backup on the same disk does not help when the disk breaks. Copy it to another place.
+
+### By hand
+
+```sh
+docker compose run --rm --no-deps -v "$PWD/backups:/backup" chat \
+  node apps/server/dist/backup-command.js create /backup/before-update
+```
+
+Use `check` instead of `create` to test an old one. Without Docker, after `npm run build`:
+`npm run backup -w @e2ee-chat/server -- create <full path of a new folder>`.
+
+### Going back to a backup
+
+```sh
+docker compose stop chat
+docker compose run --rm --no-deps -v "$PWD/backups:/backup" chat \
+  node apps/server/dist/backup-command.js restore /backup/<name>
+docker compose up -d --wait
+```
+
+The command checks the backup first. It keeps the current data beside the new, with `.before-restore-<time>` in the name. Delete that when all is well, because it takes
+space and holds metadata.
+
+What users notice:
+
+- Everyone is logged out. The app logs in again by itself.
+- Chats go on, also those that continued after the backup. The history is in the browsers, not on the server.
+- **An account created after the backup is gone.** Its browser cannot log in, and anyone can take the name. Its contacts are warned if other keys appear under it.
+- **An account deleted after the backup is back,** and so are blocks that were lifted. A newer block is missing on the server. The app of the person who blocked still hides
+  the messages, but to have the server refuse them again, they have to unblock and block once more.
+- A message that was waiting then can arrive again. The app ignores it. One sent afterwards that nobody had collected is lost. The
+  sender still sees "Sent", never "Delivered".
+
+## Updates
+
+1. Make a backup by hand, as above.
+2. `git pull`
+3. `docker compose up --build -d --wait`
+
+Users lose the connection for some seconds, and their apps connect again and send what waits. If the update fails, check out the version from before and go back to the
+backup.
+
+```mermaid
+flowchart LR
+  A["Pull request"] --> B["Checks: lint, types,<br/>unit and browser tests"]
+  A --> C["Docker: build, start,<br/>backup and restore,<br/>metrics, image scan"]
+  A --> D["Firefox and WebKit"]
+  A --> E["Audit, secrets,<br/>code scanning"]
+  B & C & D & E --> F["Merge to main"]
+  F --> G["You update the server"]
+```
+
+GitHub Actions does all but the last step. Nothing is deployed by itself, because no server exists yet and a pipeline would need access to it.
+
+## Monitoring
+
+**Health.** `GET /health` answers `200` while the database works. Docker asks every 30 seconds, and `docker compose ps` shows the result.
+
+**Logs.** `docker compose logs chat` shows one JSON object per line. Docker keeps 50 MB at most. Each has the time and the kind of event, never a username, address, key,
+token or text. For an error it has the kind and the place in the code, but not the message, because that could contain data.
+
+**Numbers.** Add `:compose.monitoring.yaml` to `COMPOSE_FILE` in `.env` and start again. Prometheus then keeps 30 days, at port 9090 of the server itself. To see it
+from your computer, use `ssh -L 9090:localhost:9090 <server>` and open <http://localhost:9090>.
+
+| Metric                                                     | Meaning                                                    |
+| ---------------------------------------------------------- | ---------------------------------------------------------- |
+| `chat_users`, `chat_users_online`, `chat_connections`      | Accounts, and who is connected                             |
+| `chat_waiting_messages`, `chat_oldest_message_seconds`     | The queue                                                  |
+| `chat_database_bytes`, `chat_database_limit_bytes`         | Size of the database, and the limit                        |
+| `chat_files`, `chat_files_bytes`, `chat_files_limit_bytes` | The same for files                                         |
+| `chat_disk_free_bytes`                                     | Free space on the disk with the files                      |
+| `chat_message_seconds`                                     | How long it takes to store one message, as a histogram     |
+| `chat_http_request_seconds`                                | How long API requests take, without files                  |
+| `chat_event_loop_delay_max_seconds`                        | The longest time in which the server could do nothing else |
+| `chat_memory_bytes`, `chat_start_time_seconds`             | Memory, and when it started                                |
+| `chat_events_total`, `chat_http_responses_total`           | Counters for each event and status code                    |
+
+[`deploy/alerts.yml`](../deploy/alerts.yml) has rules for a server that is down, errors, slow writes, full storage and many failed logins. **Prometheus only shows them.** To get
+a message, connect an Alertmanager.
+
+Errors in browsers are not reported to the server. That would tell it more about users, and an error could contain text.
+
+## When something is wrong
+
+| What you see                          | Reason and fix                                                                               |
+| ------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `server_failed` right after the start | The message says which setting is wrong, or that the database is from a newer version        |
+| The page loads, but signing up fails  | `ALLOWED_ORIGINS` is not the address in the browser                                          |
+| "Too many requests" for everyone      | `TRUSTED_PROXIES` is not the address of the proxy, so all users share one limit              |
+| Users see that the server is full     | `chat_database_bytes` or `chat_files_bytes` reached the limit. Raise it if the disk has room |
+| No certificate                        | `docker compose logs proxy`. Usually the domain does not point here, or port 80 is closed    |
+| `503 busy`                            | Another program holds the database, for example a tool that opened the file                  |
+
+## What was tried
+
+On 23 and 24 December 2026, on one Windows computer with Docker Desktop:
+
+- **Tried with Docker:** building the image, and the production setup from `.env.example` with HTTPS and monitoring. Chrome used it through Caddy over HTTPS and WSS. `backup.sh` ran while two people
+  were chatting, and their chat went on after going back to that backup. The server came back by itself after its process was killed. Prometheus loaded all rules, and the alert for a
+  server that is down fired. Someone who invents addresses did not escape the login limit. The Docker steps of CI passed when run by hand, except the scan of the image.
+- **Tried without Docker:** a clean install and build with the same steps as in the `Dockerfile`, and a start with only the production packages.
+- **Not tried:** a real domain with a certificate from Let's Encrypt (Caddy made its own for the test), a real Linux server, cron, and the scan of the image.

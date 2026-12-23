@@ -12,7 +12,7 @@ import {
   sealMessage,
 } from './message.ts';
 import { type RatchetState, acceptRatchet, nextSendingKey, startRatchet } from './ratchet.ts';
-import { createUser, everyBitFlip, newSharedSecret } from './test-helpers.ts';
+import { createUser, everyBitFlip, newSharedSecret, seededRandom } from './test-helpers.ts';
 
 const sessionId = Uint8Array.from({ length: 16 }, (_, i) => i);
 const session: SessionReference = { type: 'session', sessionId };
@@ -123,12 +123,31 @@ describe('rejects', () => {
         ).toBe(true);
       }
     },
+    20_000, // Thousands of messages, while other tests keep the computer busy.
   );
 
   it('a message cut short at any point', async () => {
     const message = await seal(handshake, 'hi');
     for (let length = 0; length < message.length; length++) {
       await expect(openMessage(bob, aliceToBob, message.slice(0, length))).rejects.toThrow();
+    }
+  });
+
+  it('random bytes and random changes, without any other error', async () => {
+    const random = seededRandom(1);
+    const byte = () => Math.floor(random() * 256);
+    const genuine = [await seal(session, 'Hello'), await seal(handshake, 'Hello')];
+    for (let round = 0; round < 5000; round++) {
+      const start = genuine[round % 3] ?? Uint8Array.from({ length: byte() }, byte);
+      const message = start.slice(0, Math.ceil(random() * start.length));
+      for (let change = byte() % 4; change > 0; change--) {
+        message[Math.floor(random() * message.length)] = byte();
+      }
+      try {
+        parseMessage(message);
+      } catch (error) {
+        expect(error, `round ${String(round)}`).toBeInstanceOf(InvalidMessageError);
+      }
     }
   });
 

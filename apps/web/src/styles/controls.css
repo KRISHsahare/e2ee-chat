@@ -1,0 +1,459 @@
+.icon {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+label,
+legend {
+  font-weight: 600;
+}
+
+input:not([type='radio'], [type='checkbox']),
+textarea {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--target);
+  padding: 0.55rem var(--space-3);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+}
+
+input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+::placeholder {
+  color: var(--ink-soft);
+  opacity: 1;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-block-size: var(--target);
+  padding: var(--space-2) 1.1rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--action);
+  color: var(--action-ink);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    opacity var(--fast),
+    transform var(--fast);
+}
+
+.button:hover {
+  background: color-mix(in oklab, var(--action), var(--surface) 15%);
+}
+
+.button:active {
+  transform: scale(0.98);
+}
+
+.button[aria-disabled='true'] {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.button.is-quiet {
+  border-color: var(--control-line);
+  background: transparent;
+  color: var(--ink);
+}
+
+.button.is-quiet:hover {
+  background: var(--hover);
+}
+
+.button.is-danger {
+  background: var(--danger);
+  color: var(--danger-ink);
+}
+
+.button.is-danger:hover {
+  background: color-mix(in oklab, var(--danger), var(--surface) 15%);
+}
+
+/* A button or link that is only an icon */
+.icon-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: var(--target);
+  block-size: var(--target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.icon-button:hover,
+.icon-button[aria-current] {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.text-button {
+  min-block-size: var(--target);
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.hint {
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.error {
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+.error:empty {
+  display: none;
+}
+
+.warning {
+  padding: 0.875rem var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--marker-soft);
+}
+
+.warning h2 {
+  margin-block-end: var(--space-1);
+  font-size: var(--text-md);
+}
+
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border-radius: 50%;
+  background: light-dark(#cbd9d2, #2f3d38);
+  color: light-dark(#17352a, #cfe3da);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.avatar.is-large {
+  inline-size: 4.5rem;
+  block-size: 4.5rem;
+  font-size: var(--text-2xl);
+}
+
+.avatar[data-tone='1'] {
+  background: light-dark(#cdd6e6, #2e3a4c);
+  color: light-dark(#1c3050, #d0ddf2);
+}
+
+.avatar[data-tone='2'] {
+  background: light-dark(#e5d3c6, #48362b);
+  color: light-dark(#4a2814, #f2d9ca);
+}
+
+.avatar[data-tone='3'] {
+  background: light-dark(#dfd0dc, #43303f);
+  color: light-dark(#46203f, #efd3e8);
+}
+
+.avatar[data-tone='4'] {
+  background: light-dark(#dadcc0, #3c3f26);
+  color: light-dark(#363a0d, #e5e9c2);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+
+.brand img {
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+}
+
+dialog {
+  max-inline-size: min(28rem, calc(100vw - 2rem));
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+dialog[open],
+dialog[open]::backdrop {
+  animation: appear var(--normal) ease-out;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
+dialog h2 {
+  margin-block-end: var(--space-2);
+  font-size: var(--text-xl);
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: var(--space-3);
+  margin-block-start: var(--space-5);
+}
+
+.digits {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  justify-content: center;
+  gap: var(--space-1) 1.25rem;
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A whole page with one message, for example when the chat is open in another tab */
+.notice-screen {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: var(--space-4);
+  max-inline-size: 34rem;
+  min-block-size: 100dvh;
+  margin-inline: auto;
+  padding: var(--space-5);
+  overflow-wrap: anywhere;
+}
+
+.notice-screen h1 {
+  font-size: var(--text-2xl);
+}
+
+/* Appears only if loading takes long enough to notice, so fast loads do not flicker. */
+.loading {
+  color: var(--ink-soft);
+  animation: appear var(--normal) 300ms backwards;
+}
+
+.skeleton {
+  display: grid;
+  gap: var(--space-3);
+  animation: appear var(--normal) 300ms backwards;
+}
+
+.skeleton > * {
+  block-size: 2.5rem;
+  border-radius: var(--radius-md);
+  background: var(--hover);
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (width < 48rem) {
+  .digits {
+    column-gap: var(--space-2);
+    font-size: var(--text-lg);
+  }
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+input[type='checkbox'] {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin: 0;
+  accent-color: var(--action);
+}
+
+.form {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  inline-size: 100%;
+}
+
+.form input:not([type='checkbox']) + label,
+.form .pick-list,
+.form .button-row {
+  margin-block-start: var(--space-3);
+}
+
+.pick-list {
+  inline-size: 100%;
+  min-inline-size: 0;
+  border: 0;
+}
+
+.pick-list label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: 3.25rem;
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-sm);
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.pick-list label:hover {
+  background: var(--hover);
+}
+
+.pick-name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  margin-block-start: var(--space-3);
+}
+
+.action {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-block-size: var(--target);
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+
+.action:hover {
+  background: var(--hover);
+}
+
+.quote-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* People with something to do about each of them */
+.members {
+  inline-size: 100%;
+}
+
+.members > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: 3.25rem;
+}
+
+.members p {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.members p > .hint {
+  display: block;
+}
+
+.members a {
+  display: inline-block;
+  padding-block: 0.625rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.members a:hover {
+  text-decoration: underline;
+}
+
+.compare {
+  text-align: start;
+  grid-template-columns: minmax(0, 1fr);
+  margin-block-start: var(--space-4);
+}
+
+/* Names in it can be long. */
+.compare label {
+  overflow-wrap: anywhere;
+}
+
+/* What to do without the passphrase, on the lock screen */
+.forgotten summary {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--target);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.forgotten .button {
+  margin-block-start: var(--space-3);
+}
+
+/* Links between the parts of one page */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  border-block-end: 1px solid var(--line);
+}
+
+.tabs a {
+  display: grid;
+  place-items: center;
+  min-block-size: var(--target);
+  padding-inline: var(--space-4);
+  border-block-end: 3px solid transparent;
+  color: var(--ink-soft);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.tabs a:hover {
+  color: var(--ink);
+}
+
+.tabs a[aria-current] {
+  border-color: var(--action);
+  color: var(--ink);
+}

@@ -1,20 +1,37 @@
+import { useRef } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
+import { useAttempt } from './attempt.ts';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
+import { Icon } from './Icon.tsx';
 
 interface KeyChangeWarningProps {
   client: ChatClient;
   peer: string;
+  /** Whether the user had compared the old keys. */
+  wasVerified: boolean;
   onCompare: () => void;
 }
 
 /** Takes the place of the message box until the user accepts the new keys. */
-export function KeyChangeWarning({ client, peer, onCompare }: KeyChangeWarningProps) {
+export function KeyChangeWarning({ client, peer, wasVerified, onCompare }: KeyChangeWarningProps) {
+  const attempt = useAttempt();
+  const dialog = useRef<HTMLDialogElement>(null);
+
   return (
     <section className="key-change" role="alert">
-      <h3>The keys for {peer} have changed</h3>
+      <h3>
+        <Icon name="shieldAlert" />
+        The keys for {peer} have changed
+      </h3>
       <p>
         Someone may be pretending to be {peer} to read your messages. You cannot send anything until
         you accept the new keys.
       </p>
+      {wasVerified && (
+        <p>
+          <strong>You had compared the old keys with {peer}.</strong> These are different ones.
+        </p>
+      )}
       <p>
         Meet or call {peer} first, and compare the new safety number. If the numbers differ, or{' '}
         {peer} knows nothing about new keys, do not accept.
@@ -26,11 +43,25 @@ export function KeyChangeWarning({ client, peer, onCompare }: KeyChangeWarningPr
         <button
           type="button"
           className="button is-danger"
-          onClick={() => void client.acceptNewKeys(peer)}
+          onClick={() => dialog.current?.showModal()}
         >
           Accept new keys
         </button>
       </div>
+      <ConfirmDialog
+        dialog={dialog}
+        title={`Did you compare the new number with ${peer}?`}
+        cancel="Do not accept"
+        confirm="Accept the keys"
+        onConfirm={() => {
+          attempt(client.acceptNewKeys(peer));
+        }}
+      >
+        <p>
+          If the keys belong to someone else, that person can read everything you send from now on.
+          You cannot go back to the old keys.
+        </p>
+      </ConfirmDialog>
     </section>
   );
 }
