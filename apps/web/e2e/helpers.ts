@@ -15,7 +15,9 @@ export async function signUp(
   page.on('console', (message) => {
     // The browser also logs answers such as 404, which are normal when searching for a user.
     const isHttpStatus = message.text().startsWith('Failed to load resource');
-    if (message.type() === 'error' && !isHttpStatus)
+    // Safari does not know one of the hints in index.html, and says so.
+    const isViewportHint = message.text().startsWith('Viewport argument key');
+    if (message.type() === 'error' && !isHttpStatus && !isViewportHint)
       throw new Error(`${username}: ${message.text()}`);
   });
   await page.goto('/');

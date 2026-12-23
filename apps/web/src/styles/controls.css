@@ -433,6 +433,7 @@ input[type='checkbox'] {
 /* Links between the parts of one page */
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
   border-block-end: 1px solid var(--line);
 }

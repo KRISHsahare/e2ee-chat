@@ -1,5 +1,5 @@
 # Antivirus programs and company proxies may replace HTTPS certificates with their own. The secret
-# extra-ca, set in compose.yaml, lets npm trust those too. It does not become part of the image.
+# extra-ca, set in compose.yaml, lets npm and apk trust those too. It does not become part of the image.
 
 FROM node:24-alpine AS build
 WORKDIR /app
@@ -13,14 +13,20 @@ COPY . .
 RUN npm run build --workspaces
 
 FROM node:24-alpine
+# Security updates that are newer than the base image.
+RUN --mount=type=secret,id=extra-ca,target=/run/extra-ca.pem \
+  cat /etc/ssl/certs/ca-certificates.crt /run/extra-ca.pem > /etc/apk/ca.pem \
+  && apk upgrade --no-cache \
+  && rm /etc/apk/ca.pem
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/crypto/package.json packages/crypto/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
+# The server does not need npm, which brings packages with known vulnerabilities.
 RUN --mount=type=secret,id=extra-ca,target=/run/extra-ca.pem \
   NODE_EXTRA_CA_CERTS=/run/extra-ca.pem npm ci --omit=dev --workspace @e2ee-chat/server \
-  && npm cache clean --force
+  && rm -rf ~/.npm /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=build /app/apps/server/dist apps/server/dist
 COPY --from=build /app/apps/web/dist apps/web/dist
 RUN mkdir /data && chown node:node /data
