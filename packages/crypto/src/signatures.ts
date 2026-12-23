@@ -8,6 +8,8 @@ const ECDSA_SHA256 = { name: 'ECDSA', hash: 'SHA-256' } as const;
  */
 const SIGNATURE_LABELS = {
   ecdhPublicKey: 'e2ee-chat/v1/signature/ecdh-public-key',
+  signedPrekey: 'e2ee-chat/v1/signature/signed-prekey',
+  loginChallenge: 'e2ee-chat/v1/signature/login-challenge',
 } as const;
 
 export type SignaturePurpose = keyof typeof SIGNATURE_LABELS;

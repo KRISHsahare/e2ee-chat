@@ -9,13 +9,16 @@
     "start": "node dist/index.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "demo": "node --conditions=development demo/two-clients.ts"
   },
   "dependencies": {
     "express": "^5.3.0",
-    "ws": "^8.23.4"
+    "ws": "^8.23.4",
+    "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@e2ee-chat/crypto": "0.1.0",
     "@types/express": "^5.0.0",
     "@types/node": "^24.0.0",
     "@types/ws": "^8.18.0"

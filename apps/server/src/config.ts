@@ -1,0 +1,51 @@
+import type { RateLimit } from './rate-limiter.ts';
+
+export const LIMITS = {
+  /** Largest JSON request body. A full batch of prekeys is about 13 KB. */
+  httpBodyBytes: 32 * 1024,
+  /** Largest encrypted message, after base64 decoding. */
+  payloadBytes: 32 * 1024,
+  /** Largest WebSocket frame: a full payload in base64, plus the JSON around it. */
+  frameBytes: 48 * 1024,
+  prekeysPerUpload: 100,
+  /** One-time prekeys a user can have waiting to be issued. */
+  availablePrekeys: 200,
+  /** Undelivered messages from one sender to one recipient. */
+  queuedPerSender: 500,
+  /** Messages sent to a connection and not yet acknowledged. */
+  unacknowledged: 50,
+  connectionsPerUser: 5,
+} as const;
+
+const MINUTE = 60_000;
+
+export interface Config {
+  /** Web origins allowed to use the API and WebSocket, such as "https://chat.example". */
+  allowedOrigins: string[];
+  challengeLifetimeMs: number;
+  sessionLifetimeMs: number;
+  rateLimits: {
+    /** Per IP address. */
+    register: RateLimit;
+    login: RateLimit;
+    connect: RateLimit;
+    /** Per logged-in user. */
+    bundle: RateLimit;
+    prekeyUpload: RateLimit;
+    socketMessage: RateLimit;
+  };
+}
+
+export const DEFAULT_CONFIG: Config = {
+  allowedOrigins: ['http://localhost:5173'],
+  challengeLifetimeMs: MINUTE,
+  sessionLifetimeMs: 24 * 60 * MINUTE,
+  rateLimits: {
+    register: { max: 20, windowMs: 60 * MINUTE },
+    login: { max: 30, windowMs: MINUTE },
+    connect: { max: 30, windowMs: MINUTE },
+    bundle: { max: 30, windowMs: MINUTE },
+    prekeyUpload: { max: 10, windowMs: MINUTE },
+    socketMessage: { max: 240, windowMs: MINUTE },
+  },
+};

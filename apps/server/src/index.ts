@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_CONFIG } from './config.ts';
 import { openDatabase } from './database.ts';
 import { createChatServer } from './server.ts';
 
@@ -6,13 +7,16 @@ const port = Number(process.env['SERVER_PORT'] ?? 3001);
 const host = process.env['HOST'] ?? '127.0.0.1';
 const databasePath =
   process.env['DATABASE_PATH'] ?? fileURLToPath(new URL('../data/chat.db', import.meta.url));
+const allowedOrigins =
+  process.env['ALLOWED_ORIGINS']?.split(',').map((origin) => origin.trim()) ??
+  DEFAULT_CONFIG.allowedOrigins;
 
-const server = createChatServer(openDatabase(databasePath));
+const { http } = createChatServer({ db: openDatabase(databasePath), config: { allowedOrigins } });
 
-server.on('error', (error) => {
+http.on('error', (error) => {
   console.error('Server failed:', error.message);
   process.exit(1);
 });
-server.listen(port, host, () => {
+http.listen(port, host, () => {
   console.log(`Server listening on http://${host}:${String(port)}`);
 });

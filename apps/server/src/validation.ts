@@ -1,0 +1,68 @@
+import { z } from 'zod';
+import { LIMITS } from './config.ts';
+
+const PUBLIC_KEY_BYTES = 65;
+const SIGNATURE_BYTES = 64;
+export const CHALLENGE_BYTES = 32;
+
+/** Standard padded base64 that decodes to between min and max bytes. */
+function base64(min: number, max = min) {
+  return z
+    .string()
+    .max(Math.ceil(max / 3) * 4)
+    .transform((value, context) => {
+      const bytes = Buffer.from(value, 'base64');
+      // Buffer ignores invalid characters, so compare the round trip.
+      if (bytes.length < min || bytes.length > max || bytes.toString('base64') !== value) {
+        context.addIssue('Invalid base64 or length');
+        return z.NEVER;
+      }
+      return new Uint8Array(bytes);
+    });
+}
+
+const publicKey = base64(PUBLIC_KEY_BYTES);
+const signature = base64(SIGNATURE_BYTES);
+const keyId = z.int().min(0).max(0xffffffff);
+
+const oneTimePrekeys = z
+  .array(z.strictObject({ keyId, publicKey }))
+  .max(LIMITS.prekeysPerUpload)
+  .refine((keys) => new Set(keys.map((key) => key.keyId)).size === keys.length, 'Repeated key ID');
+
+export const usernameSchema = z.string().regex(/^[a-z0-9_]{3,32}$/);
+
+// Every object is strict: unknown fields are refused, not ignored. A client that sends a
+// "privateKey" or "from" field by mistake gets an error.
+
+export const registrationSchema = z.strictObject({
+  username: usernameSchema,
+  identityKey: publicKey,
+  identityKeySignature: signature,
+  signingKey: publicKey,
+  signedPrekey: z.strictObject({ keyId, publicKey, signature }),
+  oneTimePrekeys,
+});
+export type Registration = z.infer<typeof registrationSchema>;
+export type OneTimePrekey = Registration['oneTimePrekeys'][number];
+
+export const challengeRequestSchema = z.strictObject({ username: usernameSchema });
+
+export const loginSchema = z.strictObject({
+  username: usernameSchema,
+  challenge: base64(CHALLENGE_BYTES),
+  signature,
+});
+
+export const prekeyUploadSchema = z.strictObject({ oneTimePrekeys });
+
+export const socketMessageSchema = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('send'),
+    /** Chosen by the client to match the reply to this request. */
+    ref: z.string().min(1).max(64),
+    to: usernameSchema,
+    payload: base64(1, LIMITS.payloadBytes),
+  }),
+  z.strictObject({ type: z.literal('ack'), id: z.uuid() }),
+]);

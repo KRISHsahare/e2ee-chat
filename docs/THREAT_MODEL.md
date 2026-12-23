@@ -3,8 +3,8 @@
 > **This is an educational project and has not been audited.** Do not rely on it to protect real
 > secrets. If you need secure messaging, use an established, reviewed app such as Signal.
 
-This document describes the intended design. The encryption library exists in `packages/crypto`, but
-the web app and server do not use it yet, so the app does not provide these protections today.
+This document describes the intended design. The encryption library and the server exist, but the web
+app does not use them yet, so the app does not provide these protections today.
 
 ## What we protect
 
@@ -31,6 +31,10 @@ and decrypted on the recipient's device. The server only stores and forwards cip
 
 The server can see who talks to whom, when, how often, and the approximate size of each message. It
 also sees IP addresses. Someone watching the network can see IP addresses, timing and traffic size.
+
+The database holds usernames, public keys, login sessions, and the sender, recipient, time and size of
+every message that is still waiting. Messages are deleted when the recipient acknowledges them. The
+server's logs do not contain usernames or message bodies.
 
 ### A compromised device
 

@@ -50,7 +50,7 @@ export default defineConfig([
   },
   {
     // The server only relays ciphertext, so it has no reason to use the crypto library.
-    files: ['apps/server/**/*.ts'],
+    files: ['apps/server/src/**/*.ts'],
     rules: {
       'no-restricted-imports': [
         'error',

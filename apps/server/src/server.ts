@@ -1,39 +1,49 @@
 import { createServer, type Server } from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
-import express from 'express';
-import { WebSocketServer } from 'ws';
+import { type Config, DEFAULT_CONFIG } from './config.ts';
+import { createHttpApi } from './http-api.ts';
+import { type Log, consoleLog } from './log.ts';
+import { Relay } from './relay.ts';
+import { Store } from './store.ts';
 
-const MAX_MESSAGE_BYTES = 64 * 1024;
+export interface ChatServer {
+  /** The HTTP server, not yet listening. */
+  http: Server;
+  /** Stops accepting connections and drops the open ones. */
+  close: () => void;
+}
 
-/** Builds the HTTP and WebSocket server without listening, so tests can pick a port. */
-export function createChatServer(db: DatabaseSync): Server {
-  const app = express();
-  app.disable('x-powered-by');
+export interface ChatServerOptions {
+  db: DatabaseSync;
+  config?: Partial<Config>;
+  log?: Log;
+}
 
-  app.get('/health', (_req, res) => {
-    try {
-      db.prepare('SELECT 1').get();
-      res.json({ status: 'ok' });
-    } catch (error) {
-      console.error('Health check failed:', error);
-      res.status(503).json({ status: 'error' });
-    }
+/** Connects the HTTP API and the WebSocket relay to one server. */
+export function createChatServer({ db, config, log = consoleLog }: ChatServerOptions): ChatServer {
+  const fullConfig = { ...DEFAULT_CONFIG, ...config };
+  const store = new Store(db);
+  const relay = new Relay({ store, config: fullConfig, log });
+  const http = createServer(
+    createHttpApi({
+      store,
+      config: fullConfig,
+      log,
+      onLogout: (session) => {
+        relay.closeSession(session);
+      },
+    }),
+  );
+  http.on('upgrade', (request, socket, head) => {
+    relay.handleUpgrade(request, socket, head);
   });
 
-  const server = createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: MAX_MESSAGE_BYTES });
-
-  // ws re-emits HTTP server errors here; index.ts handles them on the server itself.
-  wss.on('error', () => undefined);
-  wss.on('connection', (socket) => {
-    socket.on('error', (error) => {
-      console.error('WebSocket error:', error.message);
-    });
-    // Messaging arrives in a later part. Until then, refuse instead of silently dropping.
-    socket.on('message', () => {
-      socket.close(1008, 'Messaging is not implemented yet');
-    });
-  });
-
-  return server;
+  return {
+    http,
+    close: () => {
+      relay.close();
+      http.close();
+      http.closeAllConnections();
+    },
+  };
 }

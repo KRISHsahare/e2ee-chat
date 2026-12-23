@@ -2,12 +2,76 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-/** Opens the SQLite database, creating its folder if needed. Use ':memory:' in tests. */
+const SCHEMA = `
+  CREATE TABLE IF NOT EXISTS users (
+    id                      INTEGER PRIMARY KEY,
+    username                TEXT    NOT NULL UNIQUE,
+    identity_key            BLOB    NOT NULL,
+    identity_key_signature  BLOB    NOT NULL,
+    signing_key             BLOB    NOT NULL,
+    signed_prekey_id        INTEGER NOT NULL,
+    signed_prekey           BLOB    NOT NULL,
+    signed_prekey_signature BLOB    NOT NULL,
+    created_at              INTEGER NOT NULL
+  ) STRICT;
+
+  -- Issued prekeys stay here, marked as issued, so the same key can never be uploaded again.
+  CREATE TABLE IF NOT EXISTS one_time_prekeys (
+    user_id    INTEGER NOT NULL REFERENCES users (id),
+    key_id     INTEGER NOT NULL,
+    public_key BLOB    NOT NULL,
+    issued     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, key_id),
+    UNIQUE (user_id, public_key)
+  ) STRICT;
+
+  CREATE TABLE IF NOT EXISTS login_challenges (
+    challenge  BLOB    PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users (id),
+    expires_at INTEGER NOT NULL
+  ) STRICT;
+
+  -- Only a hash of the session token is stored, so a stolen database cannot be used to log in.
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash BLOB    PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users (id),
+    expires_at INTEGER NOT NULL
+  ) STRICT;
+
+  -- AUTOINCREMENT matters: seq must never be reused, because delivery resumes after the last one.
+  CREATE TABLE IF NOT EXISTS messages (
+    seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+    id           TEXT    NOT NULL UNIQUE,
+    sender_id    INTEGER NOT NULL REFERENCES users (id),
+    recipient_id INTEGER NOT NULL REFERENCES users (id),
+    payload      BLOB    NOT NULL,
+    queued_at    INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS messages_by_recipient ON messages (recipient_id, seq);
+`;
+
+/** Opens the SQLite database, creating its folder and tables if needed. */
 export function openDatabase(path: string): DatabaseSync {
   if (path !== ':memory:') {
     mkdirSync(dirname(path), { recursive: true });
   }
   const db = new DatabaseSync(path);
-  db.exec('PRAGMA journal_mode = WAL');
+  // By default SQLite leaves deleted rows readable in the file. These settings overwrite them
+  // and avoid a write-ahead log, which would keep copies of deleted messages.
+  db.exec('PRAGMA journal_mode = TRUNCATE; PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON;');
+  db.exec(SCHEMA);
   return db;
+}
+
+/** Runs a function in a transaction, undoing everything if it throws. It must be synchronous. */
+export function transaction<T>(db: DatabaseSync, run: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = run();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
 }
