@@ -141,6 +141,8 @@ test('details: undo the verification and delete the chat', async ({ browser }) =
   await expect(quinn.getByRole('heading', { name: 'Start your first chat' })).toBeVisible();
   await expect(quinn.getByRole('link', { name: /rosa/ })).toHaveCount(0);
   await quinn.reload();
+  // The app logs in again, and a search in that moment can still use the old login.
+  await expect(quinn.getByRole('status')).toHaveText('Connected');
   await openChat(quinn, 'rosa');
   await expect(quinn.getByRole('article')).toHaveCount(0);
   await expect(quinn.getByLabel('Message to rosa')).toHaveValue('');
