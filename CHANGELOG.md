@@ -36,6 +36,7 @@ The project is now called AEGIS. The next release will be 2.0.
 
 ### Fixed
 
+- After a contact's keys changed, the result of an earlier comparison could still say that the numbers are the same and that you can accept the new keys
 - Closing the details of a chat in a narrow window showed its oldest message instead of the place where you were
 - After "Back to the chats", the keyboard started at the top of the page again. Now it continues at the link that opened the page
 - The security page did not show which part a button such as "Go to backup" had jumped to
