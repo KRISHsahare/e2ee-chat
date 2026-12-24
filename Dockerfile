@@ -1,7 +1,7 @@
 # Antivirus programs and company proxies may replace HTTPS certificates with their own. The secret
 # extra-ca, set in compose.yaml, lets npm and apk trust those too. It does not become part of the image.
 
-FROM node:24-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/crypto/package.json packages/crypto/
@@ -12,7 +12,7 @@ RUN --mount=type=secret,id=extra-ca,target=/run/extra-ca.pem \
 COPY . .
 RUN npm run build --workspaces
 
-FROM node:24-alpine
+FROM node:26-alpine
 # Security updates that are newer than the base image.
 RUN --mount=type=secret,id=extra-ca,target=/run/extra-ca.pem \
   cat /etc/ssl/certs/ca-certificates.crt /run/extra-ca.pem > /etc/apk/ca.pem \
