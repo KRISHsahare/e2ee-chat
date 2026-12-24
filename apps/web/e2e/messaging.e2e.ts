@@ -448,13 +448,13 @@ test('notifications leave the way they came, and the others close the gap', asyn
       const copies = document.querySelectorAll('.notices > [inert]').length;
       const during = top(second);
       await Promise.all(document.getAnimations().map((one) => one.finished));
-      await new Promise(requestAnimationFrame);
-      const left = document.querySelectorAll('.notices > li').length;
       const focused = second?.contains(document.activeElement);
-      return { before, during, after: top(second), copies, left, focused };
+      return { before, during, after: top(second), copies, focused };
     });
   const { before, during, after, ...rest } = await dismissFirst(una);
-  expect(rest).toEqual({ copies: 1, left: 1, focused: true });
+  expect(rest).toEqual({ copies: 1, focused: true });
+  // Not at once, because the event that removes the copy can come some frames later.
+  await expect(una.locator('.notices > li')).toHaveCount(1);
   expect(during, 'it slides instead of jumping').toBeGreaterThan(after + 20);
   expect(after).toBe(before[0]);
 
@@ -464,7 +464,8 @@ test('notifications leave the way they came, and the others close the gap', asyn
   await una.evaluate(() => Promise.all(document.getAnimations().map((one) => one.finished)));
   const calm = await dismissFirst(una);
   expect(calm.during, 'nothing slides').toBe(calm.after);
-  expect(calm).toMatchObject({ copies: 1, left: 1 });
+  expect(calm.copies).toBe(1);
+  await expect(una.locator('.notices > li')).toHaveCount(1);
 });
 
 test('notifications follow the settings and hide the text', async ({ browser }) => {
@@ -480,6 +481,8 @@ test('notifications follow the settings and hide the text', async ({ browser }) 
   await shot(noah, 'notice');
   await notice.click();
   await expect(message(noah, 'Private words')).toBeVisible();
+  // Its copy has left too, so the next one is alone.
+  await expect(noah.locator('.notices > li')).toHaveCount(0);
 
   await noah.goto('/#settings');
   await noah.getByLabel(/^Show the text of messages/).click();
@@ -487,6 +490,8 @@ test('notifications follow the settings and hide the text', async ({ browser }) 
   await expect(notice).toHaveText('miaPublic words');
   await noah.getByRole('button', { name: 'Dismiss' }).click();
   await noah.getByLabel('Direct messages').click();
+  // It changes as soon as it is saved.
+  await expect(noah.getByLabel('Direct messages')).not.toBeChecked();
   await noah.reload();
   await expect(noah.getByLabel('Direct messages')).not.toBeChecked();
   await send(mia, 'Silent words');
