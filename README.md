@@ -9,6 +9,10 @@
 > Signal's published specifications in part, but it is not the Signal protocol. If you need secure messaging,
 > use an established, reviewed app such as Signal.
 
+![A simulated attack in five steps: the server swaps the keys and reads a message, until Alice and Bob compare their safety numbers](docs/images/security-lab.gif)
+
+_A simulated attack in the [Security Lab](#security-lab). The pauses are shorter than in the app._
+
 ![A conversation between two people, with a delivery state beside each message](docs/images/chat-light.png)
 
 | Sign-up                                                                           | Dark theme                                                  | Settings                                                                                              | Security                                                                                                          | Phone                                                    |
