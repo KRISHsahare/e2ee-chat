@@ -143,6 +143,9 @@ docker compose up -d --wait
 The command checks the backup first. It keeps the current data beside the new, with `.before-restore-<time>` in the name. Delete that when all is well, because it takes
 space and holds metadata.
 
+It copies everything before it moves anything, so there must be free space for a second copy of all data. If it says `Nothing was changed`, the old data is still in place, and
+you can start the server again. If it says `Do not start the server`, follow the message first: without its database, the server would delete the files it does not know.
+
 What users notice:
 
 - Everyone is logged out. The app logs in again by itself.
@@ -211,6 +214,7 @@ Errors in browsers are not reported to the server. That would tell it more about
 | "Too many requests" for everyone      | `TRUSTED_PROXIES` is not the address of the proxy, so all users share one limit              |
 | Users see that the server is full     | `chat_database_bytes` or `chat_files_bytes` reached the limit. Raise it if the disk has room |
 | No certificate                        | `docker compose logs proxy`. Usually the domain does not point here, or port 80 is closed    |
+| `metrics_failed` in the log           | The numbers could not be read, usually because of a locked database. The server goes on      |
 | `503 busy`                            | Another program holds the database, for example a tool that opened the file                  |
 
 ## What was tried

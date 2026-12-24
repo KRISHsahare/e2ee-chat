@@ -36,8 +36,15 @@ const metrics = createServer((request, response) => {
     response.writeHead(404).end();
     return;
   }
-  response.setHeader('Content-Type', 'text/plain; version=0.0.4');
-  response.end(server.metrics());
+  try {
+    const text = server.metrics();
+    response.setHeader('Content-Type', 'text/plain; version=0.0.4');
+    response.end(text);
+  } catch (error) {
+    // For example a locked database. That must not end the server.
+    consoleLog('metrics_failed', errorFields(error));
+    response.writeHead(503).end();
+  }
 });
 if (metricsPort !== undefined) metrics.listen(metricsPort, metricsHost);
 
