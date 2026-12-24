@@ -1,6 +1,6 @@
 # AEGIS progress
 
-The state on 23 December 2026. This file was started in phase 5, so earlier entries only repeat what the [master plan](AEGIS_MASTER_PLAN.md) and the git
+The state on 24 December 2026. This file was started in phase 5, so earlier entries only repeat what the [master plan](AEGIS_MASTER_PLAN.md) and the git
 history show.
 
 | Part                                                       | State                      | Details                                       |
@@ -13,6 +13,7 @@ history show.
 | Files, voice messages, timers, privacy (owner's phase 5)   | Done                       | [Report](PHASE_5_REPORT.md)                   |
 | Security center, visualizer and lab (owner's phase 6)      | Done                       | [Report](PHASE_6_REPORT.md)                   |
 | Production readiness (owner's phase 7)                     | Done, with parts not tried | [Final audit](AEGIS_FINAL_AUDIT.md)           |
+| Motion: press feedback, dialogs, chat, security, lab       | Done                       | [Motion system](MOTION_SYSTEM.md)             |
 | Multi-device (phase 7 of the plan)                         | Not started                | It needs a decision on the protocol first     |
 
 There is no separate report on the owner's phase 4. The step at that place was server hardening.
@@ -23,6 +24,12 @@ There is no separate report on the owner's phase 4. The step at that place was s
 - The new jobs on GitHub: code scanning, the scan of the image, a backup and restore in Docker, Prometheus, Firefox and WebKit. They run after the next push.
 - Safari, real phones, real microphones and screen readers.
 - Branch protection for `main`, which is a setting on GitHub that only the owner can change.
+
+## Left open by the motion work
+
+- A second security notice still replaces the first one (correction F in the [report](ANIMATION_AUDIT_SECURITY.md)).
+- In the lab: several messages in one step, so that Bob's answers in "Device compromise" can be seen, and a step for forward secrecy.
+- The reading time of "Play" is a guess. Real phones and screen readers were not tried.
 
 ## Open parts of the plan
 

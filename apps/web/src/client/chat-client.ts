@@ -1177,8 +1177,9 @@ export class ChatClient {
 
   /** Records whether the user has compared the safety number. */
   async markVerified(peer: string, isVerified = true): Promise<void> {
-    await this.#store.markVerified(peer, isVerified);
-    await this.#record(isVerified ? 'verified' : 'unverified', { user: peer });
+    if (await this.#store.markVerified(peer, isVerified)) {
+      await this.#record(isVerified ? 'verified' : 'unverified', { user: peer });
+    }
     this.#changed(peer);
   }
 

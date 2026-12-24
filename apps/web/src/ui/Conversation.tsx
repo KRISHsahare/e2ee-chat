@@ -17,7 +17,7 @@ import { KeyChangeWarning } from './KeyChangeWarning.tsx';
 import { Message } from './Message.tsx';
 import { MessageActions } from './MessageActions.tsx';
 import { formatDay, isSameDay } from './format.ts';
-import { useArrival } from './motion.ts';
+import { useArrival, useVerifiedFade } from './motion.ts';
 import { TimerButton } from './Timer.tsx';
 import { countOf, describeEvent, excerpt } from './texts.ts';
 import {
@@ -81,6 +81,8 @@ export function Conversation({
   const heading = useRef<HTMLHeadingElement>(null);
   useFocusIfLost(heading, isShown);
   useKeptPlace(scroller, isShown);
+  const safetyButton = useRef<HTMLButtonElement>(null);
+  useVerifiedFade(safetyButton, peer, contact?.isVerified);
   const newest = messages?.at(-1);
   useArrival(
     newest && {
@@ -185,6 +187,7 @@ export function Conversation({
         />
         {contact && (
           <button
+            ref={safetyButton}
             type="button"
             className={contact.isVerified ? 'safety-button is-verified' : 'safety-button'}
             onClick={onCompare}

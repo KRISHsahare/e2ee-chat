@@ -47,8 +47,8 @@ export function KeyRatchet({ chat, first }: { chat: SampleChat; first: RatchetSt
             <strong>Every message has its own key</strong>, so a stolen one opens only that message.
           </p>
           <p>
-            When the other person answers, new random keys are mixed in. After a message each way,
-            someone who only copied the earlier keys is locked out.
+            When the other person answers, new random keys are mixed in. After a few messages in
+            both directions, someone who only copied the earlier keys is locked out.
           </p>
         </>
       }

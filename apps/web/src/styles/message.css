@@ -18,7 +18,13 @@
   padding-block-start: 0.1875rem;
   /* Sideways movements belong to swipe.ts. */
   touch-action: pan-y pinch-zoom;
-  transition: transform var(--normal) ease-out;
+  transition: transform var(--normal) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message {
+    transition: none;
+  }
 }
 
 /* Comes in from the left with the message. */

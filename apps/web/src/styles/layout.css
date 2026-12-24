@@ -45,6 +45,34 @@
   gap: var(--space-2) var(--space-3);
 }
 
+/* Both icons lie on top of each other, so that one fades into the other. */
+.copy-icons {
+  display: grid;
+}
+
+.copy-icons > .icon {
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--normal) ease,
+    transform var(--normal) ease;
+}
+
+.copy-icons:not(.is-copied) > :last-child,
+.is-copied > :first-child {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .copy-icons:not(.is-copied) > :last-child,
+  .is-copied > :first-child {
+    transform: scale(0.95);
+  }
+}
+
+:root:has(:focus-visible) .copy-icons > .icon {
+  transition-duration: 0s;
+}
+
 .empty .copy {
   flex-direction: column;
   min-block-size: 4.75rem;
@@ -65,7 +93,7 @@
   border-radius: var(--radius-md);
   background: var(--raised);
   box-shadow: var(--shadow);
-  animation: appear var(--normal) ease-out;
+  animation: appear var(--normal) var(--ease-out);
 }
 
 .back {
@@ -85,8 +113,8 @@
   /* Only here they come in from the side. Elsewhere they take the place of the conversation. */
   .details {
     transition:
-      opacity 200ms var(--ease-out),
-      transform 200ms var(--ease-out);
+      opacity var(--enter) var(--ease-out),
+      transform var(--enter) var(--ease-out);
 
     @starting-style {
       opacity: 0;
@@ -128,7 +156,7 @@
   .conversation-view,
   .details,
   .settings {
-    animation: appear var(--normal) ease-out;
+    animation: appear var(--normal) var(--ease-out);
   }
 }
 
@@ -152,8 +180,8 @@
   box-shadow: var(--shadow);
   /* How they leave is in motion.ts. */
   transition:
-    opacity 400ms ease,
-    transform 400ms ease;
+    opacity var(--notice) ease,
+    transform var(--notice) ease;
 
   @starting-style {
     opacity: 0;

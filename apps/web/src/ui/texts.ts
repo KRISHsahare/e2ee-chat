@@ -102,7 +102,10 @@ export function describeSecurityEvent({ kind, user = '', count = 1 }: SecurityEv
     case 'keys-accepted':
       return { title: `You accepted new keys for ${user}`, text: 'Compare the new safety number.' };
     case 'verified':
-      return { title: `You compared keys with ${user}`, text: 'Both numbers were the same.' };
+      return {
+        title: `You compared keys with ${user}`,
+        text: 'You marked the numbers as the same, or entered one that fits.',
+      };
     case 'unverified':
       return {
         title: `${user} is no longer marked as compared`,
@@ -165,7 +168,7 @@ export function describeSecurityEvent({ kind, user = '', count = 1 }: SecurityEv
     case 'session-started':
       return {
         title: `A new encrypted session with ${user}`,
-        text: 'Both sides agreed on fresh keys. This is normal, and can happen more than once.',
+        text: 'Your browser made fresh keys for it. This is normal, and can happen more than once.',
       };
     case 'decryption-failed':
       return {

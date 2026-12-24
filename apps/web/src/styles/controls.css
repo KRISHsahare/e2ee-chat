@@ -48,9 +48,6 @@ input[aria-invalid='true'] {
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
-  transition:
-    opacity var(--fast),
-    transform var(--fast);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -59,8 +56,28 @@ input[aria-invalid='true'] {
   }
 }
 
-.button:active {
-  transform: scale(0.98);
+/* Every small control answers a press in the same way. Wide rows only turn paler, as in base.css,
+   because their edges would visibly jump. */
+.button,
+.icon-button,
+.safety-button,
+.play,
+.speed,
+.reactions button,
+.emojis button {
+  transition:
+    opacity var(--fast) var(--ease-out),
+    transform var(--fast) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.button, .safety-button, .speed, .reactions button):not(:disabled):active {
+    transform: scale(0.97);
+  }
+
+  :is(.icon-button, .play, .emojis button):not(:disabled):active {
+    transform: scale(0.95);
+  }
 }
 
 .button[aria-disabled='true'] {
@@ -225,14 +242,14 @@ dialog,
 dialog::backdrop {
   opacity: 0;
   transition:
-    opacity 150ms var(--ease-out),
-    scale 150ms var(--ease-out);
+    opacity var(--leave) var(--ease-out),
+    scale var(--leave) var(--ease-out);
 }
 
 dialog[open],
 dialog[open]::backdrop {
   opacity: 1;
-  transition-duration: 200ms;
+  transition-duration: var(--enter);
 
   @starting-style {
     opacity: 0;
@@ -259,10 +276,10 @@ dialog[open]::backdrop {
   dialog,
   dialog::backdrop {
     transition:
-      opacity 150ms var(--ease-out),
-      scale 150ms var(--ease-out),
-      display 150ms allow-discrete,
-      overlay 150ms allow-discrete;
+      opacity var(--leave) var(--ease-out),
+      scale var(--leave) var(--ease-out),
+      display var(--leave) allow-discrete,
+      overlay var(--leave) allow-discrete;
   }
 }
 
@@ -332,6 +349,21 @@ dialog h2 {
   block-size: 2.5rem;
   border-radius: var(--radius-md);
   background: var(--hover);
+}
+
+/* Says in its panel what was really done. Errors do not use this, they are there at once. */
+.confirmation {
+  color: var(--good);
+  font-weight: 600;
+  transition: opacity var(--normal) var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+:root:has(:focus-visible) .confirmation {
+  transition-duration: 0s;
 }
 
 @keyframes appear {

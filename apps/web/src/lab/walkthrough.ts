@@ -13,7 +13,15 @@ export interface Step {
   title: string;
   text: string;
   /** What goes over the network in this step. */
-  move?: { from: Place; to: Place; label: string };
+  move?: {
+    from: Place;
+    to: Place;
+    label: string;
+    /** From screen to camera, so not through the hands of the one in the middle. */
+    isDirect?: boolean;
+  };
+  /** What the sender's card shows is an answer to the message, so it comes after it. */
+  isSenderLast?: boolean;
   left: Item[];
   middle: Item[];
   right: Item[];

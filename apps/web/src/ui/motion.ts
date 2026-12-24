@@ -110,6 +110,28 @@ export function useNewReactions(list: RefObject<HTMLUListElement | null>): void 
   });
 }
 
+/**
+ * Fades in the new state when the contact on the screen becomes verified. It says that this was
+ * saved, so it needs the state from the store. A warning, an undo and the first load are there at
+ * once.
+ */
+export function useVerifiedFade(
+  target: RefObject<HTMLElement | null>,
+  peer: string,
+  isVerified: boolean | undefined,
+): void {
+  const last = useRef<{ peer: string; isVerified: boolean | undefined }>(undefined);
+  useLayoutEffect(() => {
+    const before = last.current;
+    last.current = { peer, isVerified };
+    if (!isVerified || before?.peer !== peer || before.isVerified !== false) return;
+    if (document.querySelector(':focus-visible')) return; // Done with the keyboard.
+    for (const part of target.current?.children ?? []) {
+      part.animate({ opacity: [0, 1] }, { duration: 180, easing: EASE_OUT });
+    }
+  }, [target, peer, isVerified]);
+}
+
 /** Lets the photo of a viewer grow out of its preview in the same message, if there is one. */
 export function useGrowth(viewer: RefObject<HTMLElement | null>): void {
   useEffect(() => {

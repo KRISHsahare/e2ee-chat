@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChatClient, KeyState, VerificationState } from '../client/chat-client.ts';
 import type { SecurityEvent } from '../client/key-store.ts';
-import { useAttempt } from './attempt.ts';
 import { Avatar } from './Avatar.tsx';
 import { Backup } from './Backup.tsx';
 import { Icon, type IconName } from './Icon.tsx';
@@ -18,6 +17,7 @@ import {
   SETTINGS_LINK,
   type SecurityView,
   detailsLink,
+  isFocusLost,
   useFocusIfLost,
   useHasPassphrase,
   useKeyState,
@@ -96,15 +96,20 @@ export function Security({ client, view, onLock }: SecurityProps) {
         <>
           <Findings findings={findingsOf(facts)} />
           <Overview facts={facts} />
-          <LatestEvents client={client} events={facts.events} />
           <div className="panels">
-            <PassphraseSettings client={client} settings={facts.settings} onLock={onLock} />
-            <Logins client={client} logins={logins} reload={reload} />
-            <Verification contacts={facts.contacts} />
-            <Keys keys={facts.keys} />
-            <Backup client={client} />
-            <PrivacySettings client={client} settings={facts.settings} />
+            <div>
+              <PassphraseSettings client={client} settings={facts.settings} onLock={onLock} />
+              <Logins client={client} logins={logins} reload={reload} />
+              <Verification contacts={facts.contacts} />
+            </div>
+            <div>
+              <Keys keys={facts.keys} />
+              <Backup client={client} />
+              <PrivacySettings client={client} settings={facts.settings} />
+            </div>
           </div>
+          {/* Last, because it grows while the page is open. Nobody should miss a button above. */}
+          <LatestEvents client={client} events={facts.events} />
         </>
       )}
       <footer className="hint">
@@ -277,8 +282,9 @@ function Overview({ facts }: { facts: SecurityFacts }) {
     {
       icon: 'archive',
       label: 'Backup',
-      value: backup === null ? 'None recorded' : 'Made',
-      detail: backup === null ? 'Chats are only here' : formatMoment(backup),
+      value: backup === null ? 'None recorded' : 'Encrypted',
+      detail:
+        backup === null ? 'Chats are only here' : `${formatMoment(backup)}. Did you save the file?`,
       tone: 'plain',
     },
   ];
@@ -393,16 +399,34 @@ function VerificationBar({ contacts }: { contacts: VerificationState[] }) {
 }
 
 function Logins({ client, logins, reload }: { client: ChatClient } & ReturnType<typeof useLogins>) {
-  const attempt = useAttempt();
   const status = useStatus(client);
-  const end = (id?: string) => () => {
-    attempt(client.endLogin(id).finally(reload));
-  };
+  const title = useRef<HTMLHeadingElement>(null);
   const others = logins?.filter(({ isCurrent }) => !isCurrent) ?? [];
+  /** The logins that the user ends, and how far that is. */
+  const [ending, setEnding] = useState<{ ids: string[]; state: 'busy' | 'done' | 'failed' }>();
+  const isBusy = (id: string) => ending?.state === 'busy' && ending.ids.includes(id);
+  const end = async (id?: string) => {
+    if (ending?.state === 'busy') return;
+    const ids = id === undefined ? others.map((login) => login.id) : [id];
+    setEnding({ ids, state: 'busy' });
+    try {
+      await client.endLogin(id);
+      setEnding({ ids, state: 'done' });
+    } catch (error) {
+      console.error(error);
+      setEnding({ ids, state: 'failed' });
+    }
+    reload();
+  };
+  // Only the new list from the server says that it is true.
+  const isEnded = ending?.state === 'done' && logins?.every(({ id }) => !ending.ids.includes(id));
+  useEffect(() => {
+    if (isEnded && isFocusLost()) title.current?.focus({ preventScroll: true });
+  }, [isEnded]);
 
   return (
     <section className="panel" aria-labelledby="logins-title">
-      <h3 id="logins-title" tabIndex={-1}>
+      <h3 ref={title} id="logins-title" tabIndex={-1}>
         Logins
       </h3>
       <p>
@@ -427,17 +451,38 @@ function Logins({ client, logins, reload }: { client: ChatClient } & ReturnType<
                 </span>
               </p>
               {!isCurrent && (
-                <button type="button" className="button is-quiet" onClick={end(id)}>
-                  End
+                <button
+                  type="button"
+                  className="button is-quiet"
+                  aria-disabled={isBusy(id)}
+                  onClick={() => void end(id)}
+                >
+                  {isBusy(id) ? 'Ending' : 'End'}
                 </button>
               )}
             </li>
           ))}
         </ul>
       )}
+      {isEnded && (
+        <p className="confirmation" role="status">
+          The server says that {ending.ids.length === 1 ? 'this login has' : 'these logins have'}{' '}
+          ended.
+        </p>
+      )}
+      {ending?.state === 'failed' && (
+        <p className="error" role="alert">
+          The server did not confirm this. The login may still be active, so try again.
+        </p>
+      )}
       <div className="button-row">
         {others.length > 1 && (
-          <button type="button" className="button is-quiet" onClick={end()}>
+          <button
+            type="button"
+            className="button is-quiet"
+            aria-disabled={ending?.state === 'busy'}
+            onClick={() => void end()}
+          >
             End all others
           </button>
         )}

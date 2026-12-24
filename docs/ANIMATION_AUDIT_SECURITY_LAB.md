@@ -4,7 +4,9 @@ This report suggests educational animations for the ten topics you listed. It on
 changes no code itself.
 
 - **Checked:** commit `371d18d`, on the branch `feat/swipe-to-reply`. Paths start at `apps/web/src/lab/`.
-- **Fixed since then:** corrections A and B, with browser tests. Their descriptions show the state before.
+- **Built since then:** corrections A to D, the shared sequence, "Play" and "Pause", with browser tests. From correction E,
+  only the texts. Everything uses the same times, so the special gaps for single topics are not built. The descriptions
+  show the state before.
 - **Method:** Emil Kowalski's rules. In normal screens, motion stays under 300 ms. Explanations that people
   start themselves may take longer. That is the case here, and only here.
 - **See also:** [ANIMATION_AUDIT_SECURITY.md](ANIMATION_AUDIT_SECURITY.md) for the real security screens.

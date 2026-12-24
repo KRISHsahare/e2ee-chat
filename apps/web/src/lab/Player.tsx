@@ -1,9 +1,27 @@
-import { type RefObject, useCallback, useEffect, useId, useState } from 'react';
+import {
+  type MouseEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Outcome } from './Outcome.tsx';
+import { animateStep } from './animate-step.ts';
 import type { Item, Place, Step, Walkthrough } from './walkthrough.ts';
 
 const PLACES: Place[] = ['left', 'middle', 'right'];
 const STATES = { new: 'New', gone: 'Gone', bad: 'Problem', good: 'OK' };
+
+interface View {
+  index: number;
+  /** "still" shows the finished step, and "play" goes on to the next one by itself. */
+  motion: 'still' | 'step' | 'play';
+}
+
+const FIRST: View = { index: 0, motion: 'still' };
 
 interface PlayerProps {
   walkthrough: Walkthrough;
@@ -16,7 +34,10 @@ export function Player({ walkthrough, heading }: PlayerProps) {
   const id = useId();
   const [isProtected, setIsProtected] = useState(true);
   const [steps, setSteps] = useState<Step[] | 'failed' | null>(null);
-  const [index, setIndex] = useState(0);
+  const [view, setView] = useState(FIRST);
+  const [isPaused, setIsPaused] = useState(false);
+  const player = useRef<HTMLElement>(null);
+  const running = useRef<Animation[]>([]);
 
   const run = useCallback(() => {
     let isCurrent = true;
@@ -35,10 +56,64 @@ export function Player({ walkthrough, heading }: PlayerProps) {
   }, [walkthrough, isProtected]);
   useEffect(run, [run]);
 
+  const { index, motion } = view;
+  const step = Array.isArray(steps) ? steps[index] : undefined;
+  const isPlaying = motion === 'play' && !isPaused;
+
+  // Before the browser draws, so that no effect can be seen before its cause.
+  useLayoutEffect(() => {
+    if (!player.current || !step || view.motion === 'still') return;
+    const animations = animateStep(player.current, step, view.motion === 'play');
+    running.current = animations;
+    const reading = view.motion === 'play' ? animations.at(-1) : undefined;
+    if (reading) {
+      reading.onfinish = () => {
+        const isLast = !Array.isArray(steps) || view.index + 1 === steps.length;
+        setView(isLast ? { ...view, motion: 'still' } : { ...view, index: view.index + 1 });
+      };
+    }
+    return () => {
+      for (const animation of animations) animation.cancel();
+      running.current = [];
+    };
+  }, [view, step, steps]);
+
+  const pause = useCallback(() => {
+    // Finished ones would start again later.
+    for (const one of running.current) if (one.playState === 'running') one.pause();
+    setIsPaused(true);
+  }, []);
+  const resume = () => {
+    for (const one of running.current) if (one.playState === 'paused') one.play();
+    setIsPaused(false);
+  };
+  useEffect(() => {
+    if (!isPlaying) return;
+    const stopIfHidden = () => {
+      if (document.visibilityState === 'hidden') pause();
+    };
+    document.addEventListener('visibilitychange', stopIfHidden);
+    return () => {
+      document.removeEventListener('visibilitychange', stopIfHidden);
+    };
+  }, [isPlaying, pause]);
+
+  /** Always a new object, so the same step can be played again. */
+  const show = (next: View) => {
+    setView({ ...next });
+    setIsPaused(false);
+  };
+  const play = () => {
+    const isAtEnd = Array.isArray(steps) && index + 1 === steps.length;
+    show({ index: isAtEnd ? 0 : index, motion: 'play' });
+  };
+  /** Pressed with the keyboard, the step is there at once, like everywhere else in the app. */
+  const motionFor = (event: MouseEvent) => (event.detail === 0 ? 'still' : 'step');
+
   const choose = (value: boolean) => {
     setIsProtected(value);
     setSteps(null);
-    setIndex(0);
+    show(FIRST);
   };
   const option = (value: boolean, label: string) => (
     <label>
@@ -53,10 +128,9 @@ export function Player({ walkthrough, heading }: PlayerProps) {
       {label}
     </label>
   );
-  const step = Array.isArray(steps) ? steps[index] : undefined;
 
   return (
-    <article className="player" aria-labelledby={`${id}-title`}>
+    <article ref={player} className="player" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>
         {title}
       </h2>
@@ -77,29 +151,21 @@ export function Player({ walkthrough, heading }: PlayerProps) {
         <p className="hint">Making keys for new sample users</p>
       ) : (
         <>
-          <div className="caption" aria-live="polite">
-            <p className="hint">
-              Step {index + 1} of {steps.length}
-            </p>
-            <h3>{step.title}</h3>
-            <p>{step.text}</p>
-          </div>
-          <Stage step={step} people={people} index={index} />
-          {step.outcome && (
-            <Outcome
-              title={step.outcome.title}
-              {...(step.outcome.attack && { attack: step.outcome.attack })}
-            >
-              {step.outcome.text}
-            </Outcome>
-          )}
+          {/* Above everything that changes its height, so that no button moves away. */}
           <div className="player-controls">
+            <button
+              type="button"
+              className="button is-quiet"
+              onClick={isPlaying ? pause : motion === 'play' ? resume : play}
+            >
+              {isPlaying ? 'Pause' : 'Play'}
+            </button>
             <button
               type="button"
               className="button is-quiet"
               disabled={index === 0}
               onClick={() => {
-                setIndex(index - 1);
+                show({ index: index - 1, motion: 'still' });
               }}
             >
               Previous step
@@ -107,8 +173,8 @@ export function Player({ walkthrough, heading }: PlayerProps) {
             <button
               type="button"
               className="button"
-              onClick={() => {
-                setIndex((index + 1) % steps.length);
+              onClick={(event) => {
+                show({ index: (index + 1) % steps.length, motion: motionFor(event) });
               }}
             >
               {index + 1 < steps.length ? 'Next step' : 'Start again'}
@@ -121,8 +187,11 @@ export function Player({ walkthrough, heading }: PlayerProps) {
                     title={one.title}
                     aria-current={number === index ? 'step' : undefined}
                     className={number <= index ? 'is-done' : undefined}
-                    onClick={() => {
-                      setIndex(number);
+                    onClick={(event) => {
+                      show({
+                        index: number,
+                        motion: number === index ? motionFor(event) : 'still',
+                      });
                     }}
                   >
                     <span className="visually-hidden">
@@ -133,6 +202,23 @@ export function Player({ walkthrough, heading }: PlayerProps) {
               ))}
             </ol>
           </div>
+          <div className="caption" aria-live="polite">
+            <p className="hint">
+              Step {index + 1} of {steps.length}
+              {notice !== undefined && ', only a plan'}
+            </p>
+            <h3>{step.title}</h3>
+            <p>{step.text}</p>
+          </div>
+          <Stage step={step} before={steps[index - 1]} people={people} />
+          {step.outcome && (
+            <Outcome
+              title={step.outcome.title}
+              {...(step.outcome.attack && { attack: step.outcome.attack })}
+            >
+              {step.outcome.text}
+            </Outcome>
+          )}
         </>
       )}
       <section aria-labelledby={`${id}-why`}>
@@ -151,20 +237,19 @@ export function Player({ walkthrough, heading }: PlayerProps) {
 
 function Stage({
   step,
+  before,
   people,
-  index,
 }: {
   step: Step;
+  before: Step | undefined;
   people: Walkthrough['people'];
-  index: number;
 }) {
   const { move } = step;
   const names = move && ([people[move.from].name, people[move.to].name] as const);
   return (
     <div className="stage">
       {move && names && (
-        // A new key starts the movement again.
-        <p key={index} className={`move from-${move.from} to-${move.to}`}>
+        <p className={`move from-${move.from} to-${move.to}`}>
           <span className="visually-hidden">
             {names[0]} to {names[1]}:{' '}
           </span>
@@ -179,26 +264,36 @@ function Stage({
         >
           <h4>{people[place].name}</h4>
           <p className="hint">{people[place].role}</p>
-          <Items items={step[place]} />
+          <Items items={step[place]} before={before?.[place] ?? []} />
         </section>
       ))}
     </div>
   );
 }
 
-function Items({ items }: { items: Item[] }) {
+function Items({ items, before }: { items: Item[]; before: Item[] }) {
   if (items.length === 0) return <p className="hint">Nothing happens here</p>;
   return (
     <dl>
-      {items.map(({ label, value, state }) => (
-        <div key={label} className={state && `is-${state}`}>
-          <dt>
-            {label}
-            {state && <span className="state">{STATES[state]}</span>}
-          </dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
+      {items.map(({ label, value, state }) => {
+        const was = before.find((other) => other.label === label)?.value;
+        return (
+          // The marks for what changed are only for animate-step.ts.
+          <div
+            key={label}
+            className={state && `is-${state}`}
+            data-changed={was === value ? undefined : ''}
+          >
+            <dt>
+              {label}
+              {state && <span className="state">{STATES[state]}</span>}
+            </dt>
+            <dd data-was={was === value ? undefined : was}>
+              <span>{value}</span>
+            </dd>
+          </div>
+        );
+      })}
     </dl>
   );
 }

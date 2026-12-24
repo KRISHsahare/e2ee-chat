@@ -42,16 +42,13 @@
   padding-block: var(--space-5) var(--space-6);
 }
 
-/* Two columns that fill up independently, because the parts have very different heights. */
+/* Two columns of their own, because the parts have very different heights. A panel that grows never
+   moves into the other column. */
 .panels {
-  margin-block-start: var(--space-4);
-  columns: 2 26rem;
-  column-gap: var(--space-4);
-}
-
-.security .panels > .panel {
-  break-inside: avoid;
-  margin-block: 0 var(--space-4);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+  align-items: start;
+  gap: 0 var(--space-4);
 }
 
 /* Overview */
