@@ -121,6 +121,23 @@
   color: var(--action-ink);
 }
 
+/* All icons lie on top of each other, so that one fades into the next. */
+.play > :has(.icon) {
+  display: grid;
+  grid-area: 1 / 1;
+  opacity: 0;
+  transition: opacity var(--fast) ease;
+}
+
+.play > .is-shown {
+  opacity: 1;
+}
+
+/* Fast loads do not flicker: the clock takes the place of "play" only after a moment. */
+.play:has(> .is-clock) > :has(.icon) {
+  transition-delay: 300ms;
+}
+
 .track {
   position: relative;
   display: grid;
@@ -164,6 +181,11 @@
 
 .waveform .is-played {
   opacity: 1;
+}
+
+/* The position comes in steps. Whoever moves the slider sees the result at once. */
+.is-playing .track:not(:active) rect {
+  transition: opacity var(--normal) linear;
 }
 
 .player-time {

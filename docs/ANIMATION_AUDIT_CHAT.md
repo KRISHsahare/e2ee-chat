@@ -4,10 +4,11 @@ This report looks at eleven moments of the chat and says what should move, what 
 why. It only contains suggestions. No code was changed.
 
 - **Checked:** commit `fe9958e`, on the branch `feat/swipe-to-reply`. Paths start at `apps/web/src/`.
-- **Built since then:** numbers 1 to 6, with browser tests. Their descriptions show the state before.
+- **Built since then:** numbers 1 to 7, with browser tests. Their descriptions show the state before.
   Number 1 uses WAAPI in `ui/motion.ts` instead of CSS, because only the code knows which message is new.
   In number 6, the first reaction still moves the older messages, but less than 20 px instead of 36 px:
-  without any extra room it would cover the next message.
+  without any extra room it would cover the next message. In number 7, everything changes at once with
+  reduced motion, like the other fades that use `--fast` and `--normal`.
 - **Method:** Emil Kowalski's rules. An idea has to pass four questions: how often people see it, why it
   moves, whether it stays fast, and whether motion helps there.
 - **See also:** [AEGIS_ANIMATION_OPPORTUNITIES.md](AEGIS_ANIMATION_OPPORTUNITIES.md) covers the whole
@@ -350,5 +351,4 @@ day.
 
 ## Where to start
 
-Numbers 1 to 6 are built. Number 7, the voice messages, is optional. Decide on the button for new messages
-separately, because it is a new function.
+Numbers 1 to 7 are built. Decide on the button for new messages separately, because it is a new function.

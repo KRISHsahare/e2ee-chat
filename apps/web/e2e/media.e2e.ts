@@ -255,15 +255,51 @@ test('voice messages: record, pause, throw away, send and play', async ({ browse
   await shot(han, 'voice-phone');
   await player.getByRole('button', { name: 'Speed 1×' }).click();
   await expect(player.getByRole('button', { name: 'Speed 1.5×' })).toBeVisible();
+  // Every fade: what changes, and when it began after the last press.
+  await player.evaluate((element) => {
+    const fades: { what: string; after: number }[] = [];
+    Object.assign(window, { fades });
+    let pressed = 0;
+    element.addEventListener('pointerdown', () => (pressed = performance.now()), true);
+    element.addEventListener('transitionstart', ({ target }) => {
+      const icon = [...element.querySelectorAll('.play > :has(.icon)')].indexOf(target as Element);
+      fades.push({
+        what: ['play', 'clock', 'pause'][icon] ?? (target as Element).tagName,
+        after: performance.now() - pressed,
+      });
+    });
+  });
+  const fades = () =>
+    han.evaluate(() => (window as unknown as { fades: { what: string; after: number }[] }).fades);
+  const count = async (what: string) => (await fades()).filter((one) => one.what === what).length;
+  await han.route('**/api/files/**', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await route.continue();
+  });
   await player.getByRole('button', { name: 'Play' }).click();
+  await expect(player.getByRole('button', { name: 'Loading' })).toBeVisible();
   await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
+  const clock = (await fades()).find(({ what }) => what === 'clock');
+  expect(clock?.after, 'the clock waits').toBeGreaterThanOrEqual(300);
+  await expect.poll(() => count('pause')).toBe(1);
+  await expect.poll(() => count('rect'), 'the bars fade').toBeGreaterThan(0);
   const audio = player.locator('audio');
   const at = () => audio.evaluate((one: HTMLAudioElement) => one.currentTime);
   await expect.poll(at).toBeGreaterThan(0.5);
   expect(await audio.evaluate((one: HTMLAudioElement) => one.playbackRate)).toBe(1.5);
+  const bar = player.locator('rect').first();
+  const mayFade = () => bar.evaluate((one) => getComputedStyle(one).transitionDuration !== '0s');
+  expect(await mayFade()).toBe(true);
+  await player.getByRole('slider').hover({ position: { x: 20, y: 20 } });
+  await han.mouse.down();
+  expect(await mayFade(), 'the bars follow the slider at once').toBe(false);
+  await han.mouse.up();
   await player.getByRole('button', { name: 'Pause' }).click();
+  await expect(player.getByRole('button', { name: 'Play' })).toBeVisible();
+  const bars = await count('rect');
   await player.getByRole('slider').fill('3000');
   await expect.poll(at).toBeCloseTo(3, 0);
+  expect(await count('rect')).toBe(bars);
   await expect(player.locator('.player-time')).toHaveText('0:03');
   await player.getByRole('button', { name: 'Play' }).click();
   // At the end it is ready to be played again.
