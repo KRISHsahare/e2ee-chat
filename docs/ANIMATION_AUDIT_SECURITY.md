@@ -5,7 +5,7 @@ changed keys, backups and security notices. It only contains suggestions. It cha
 
 - **Checked:** commit `4a75eee`, on the branch `feat/swipe-to-reply`. Paths start at `apps/web/src/`.
 - **Built since then:** corrections A to E, and the suggested motion 1 and 2, with tests. Their descriptions show the state
-  before. Open: correction F. Number 3 was left out, because the list now stands at the end of the page.
+  before. Correction F followed with AEGIS_ANIMATION_REVIEW.md. Number 3 was left out, because the list now stands at the end of the page.
 - **Method:** Emil Kowalski's rules. An idea has to pass four questions: how often people see it, why it
   moves, whether it stays fast, and whether motion helps there. Your strict requirements come first.
 - **See also:** [AEGIS_ANIMATION_OPPORTUNITIES.md](AEGIS_ANIMATION_OPPORTUNITIES.md) for the whole app. Where

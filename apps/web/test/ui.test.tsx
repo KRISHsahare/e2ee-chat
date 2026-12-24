@@ -3,8 +3,9 @@ import { expect, it } from 'vitest';
 import type { ChatMessage } from '../src/client/key-store.ts';
 import { isUsername } from '../src/client/username.ts';
 import { Message } from '../src/ui/Message.tsx';
+import { withNotice } from '../src/ui/Notices.tsx';
 import { SignUpScreen } from '../src/ui/SignUpScreen.tsx';
-import { parseRoute } from '../src/ui/hooks.ts';
+import { SECURITY_LINK, parseRoute } from '../src/ui/hooks.ts';
 import { cleanUsername } from '../src/ui/usernames.ts';
 
 const onSignUp = () => Promise.resolve();
@@ -81,4 +82,18 @@ it('reads the open screen from the address', () => {
   for (const hash of ['#/Bob', '#/bob/other', '#/../bob', '#/bo b']) {
     expect(parseRoute(hash)).toEqual({ name: 'home' });
   }
+});
+
+it('never loses a security warning among other notices', () => {
+  const notice = (chat: string, title = chat) => ({ chat, title, text: '' });
+  const titles = (...chats: string[]) =>
+    chats
+      .map((chat) => notice(chat))
+      .reduce(withNotice, [])
+      .map(({ title }) => title);
+  expect(titles('ann', 'bob', 'ann')).toEqual(['ann', 'bob']);
+  expect(titles('ann', 'bob', 'cat', 'dan')).toEqual(['bob', 'cat', 'dan']);
+  expect(titles(SECURITY_LINK, 'ann', 'bob', 'cat')).toEqual([SECURITY_LINK, 'bob', 'cat']);
+  expect(titles(SECURITY_LINK, 'ann', SECURITY_LINK)).toEqual(['2 security warnings', 'ann']);
+  expect(titles(SECURITY_LINK, SECURITY_LINK, SECURITY_LINK)).toEqual(['3 security warnings']);
 });

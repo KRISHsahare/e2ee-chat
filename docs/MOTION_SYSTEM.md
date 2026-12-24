@@ -88,6 +88,8 @@ A library would only make sense for springs, or for several lists whose items le
 ## Security
 
 - Warnings, errors, safety numbers and recovery codes are **complete in the first frame**.
+- A warning never replaces another one silently. The notice counts them: "2 security warnings".
+- A busy button does not answer a press, because nothing would happen.
 - A confirmation appears only after the work is finished. "This login has ended" also waits for the new list from
   the server.
 - The change to "Verified" fades once, after it was saved. No check mark draws itself: a person compared the
@@ -105,15 +107,16 @@ A library would only make sense for springs, or for several lists whose items le
 | Wide rows, links, tabs             | Only paler. Their edges would visibly jump                                                   | `styles/base.css`                        |
 | Copy button                        | The two icons fade into each other, `--normal`. "Copied" is there at once                    | `styles/layout.css`                      |
 | Dialogs                            | In `--enter`, out `--leave`, from `scale(0.97)`. Out only in browsers that support `overlay` | `styles/controls.css`                    |
-| Message menu, photo viewer         | The same, but only the fade                                                                  | `styles/controls.css`                    |
-| Photo                              | Grows from its preview, 300 ms                                                               | `useGrowth`                              |
+| Photo viewer                       | The same, but only the fade                                                                  | `styles/controls.css`                    |
+| Message menu                       | Fades in `--fast`, because it opens many times a day. It closes at once                      | `styles/controls.css`                    |
+| Photo                              | Grows from its preview, 300 ms. At once with the keyboard                                    | `useGrowth`                              |
 | Details, from 76rem                | Slide in 1rem from the right, `--enter`. They leave at once                                  | `styles/layout.css`                      |
 | Pages on phones                    | Fade in, `--normal`                                                                          | `styles/layout.css`                      |
 | Notices                            | In from the right, `--notice`. Out the same way, 200 ms, while the others close the gap      | `styles/layout.css`, `leaveOnRemoval`    |
 | New message                        | Only the first of a group from someone else, at the end of the chat, 180 ms                  | `useArrival`                             |
 | Sending                            | Turns pale after 300 ms, so fast messages do not flicker                                     | `styles/message.css`                     |
 | Reactions                          | A new emoji from someone else, 180 ms                                                        | `useNewReactions`                        |
-| Swipe to reply                     | Follows the finger, and goes back in `--normal`                                              | `ui/swipe.ts`                            |
+| Swipe to reply                     | Follows the finger, and goes back in `--normal`. Its arrow fades in with the distance        | `ui/swipe.ts`                            |
 | Reply and edit bar                 | Rises out of the message box, `--leave`                                                      | `styles/conversation.css`                |
 | Voice messages                     | Icons fade in `--fast`. The bars fill up in `--normal`                                       | `styles/media.css`                       |
 | "Verified"                         | Icon and text fade in once, 180 ms                                                           | `useVerifiedFade`                        |

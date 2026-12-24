@@ -172,6 +172,14 @@ test('a photo grows out of its preview', async ({ browser }) => {
   await viewer.getByRole('button', { name: 'Close' }).click();
   await expect(viewer, 'it closes in the middle of the movement').toHaveCount(0);
 
+  if (isChrome) {
+    await open.press('Enter');
+    await isVisible(viewer.getByRole('img'));
+    const count = await viewer.evaluate((one) => one.getAnimations({ subtree: true }).length);
+    expect(count, 'at once with the keyboard').toBe(0);
+    await viewer.getByRole('button', { name: 'Close' }).click();
+  }
+
   await per.emulateMedia({ reducedMotion: 'reduce' });
   await open.click();
   await isVisible(viewer.getByRole('img'));

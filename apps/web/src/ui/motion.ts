@@ -131,12 +131,15 @@ export function useVerifiedFade(
   }, [target, peer, isVerified]);
 }
 
-/** Lets the photo of a viewer grow out of its preview in the same message, if there is one. */
+/**
+ * Lets the photo of a viewer grow out of its preview in the same message, if there is one. Not if it
+ * is opened with the keyboard. That can only be seen before the viewer is shown and takes the focus.
+ */
 export function useGrowth(viewer: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const photo = viewer.current?.querySelector('img');
     const preview = viewer.current?.parentElement?.querySelector('.picture-frame img');
-    if (!photo || !preview || isReduced()) return;
+    if (!photo || !preview || isReduced() || document.querySelector(':focus-visible')) return;
     let isCurrent = true;
     const grow = () => {
       if (!isCurrent) return;

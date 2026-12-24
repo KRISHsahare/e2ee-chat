@@ -64,7 +64,6 @@
   padding: var(--space-2);
   border-radius: var(--radius-md);
   text-decoration: none;
-  transition: background var(--fast);
 }
 
 @media (hover: hover) and (pointer: fine) {

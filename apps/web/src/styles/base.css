@@ -72,7 +72,7 @@ label {
 }
 
 a:active,
-button:not(:disabled):active {
+button:not(:disabled, [aria-disabled='true']):active {
   opacity: 0.6;
 }
 

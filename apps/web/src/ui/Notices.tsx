@@ -17,6 +17,32 @@ interface Shown {
   chat: string;
   title: string;
   text: string;
+  /** How many security warnings it stands for. */
+  count?: number;
+}
+
+/**
+ * News about the same chat keeps its place, so that nothing moves under the mouse. Security warnings
+ * share one place too, so it says how many there are, and other notices never push it out.
+ */
+export function withNotice(all: Shown[], next: Shown): Shown[] {
+  const old = all.find(({ chat }) => chat === next.chat);
+  if (old) {
+    const count = (old.count ?? 1) + 1;
+    const news =
+      next.chat === SECURITY_LINK
+        ? {
+            ...next,
+            title: `${String(count)} security warnings`,
+            text: 'Open the Security page to see all of them.',
+            count,
+          }
+        : next;
+    return all.map((one) => (one === old ? news : one));
+  }
+  const isTooMany = all.length >= MAX_SHOWN;
+  const oldest = isTooMany ? all.find(({ chat }) => chat !== SECURITY_LINK) : undefined;
+  return [...all.filter((one) => one !== oldest), next];
 }
 
 /**
@@ -46,12 +72,7 @@ export function Notices({ client, openChat }: { client: ChatClient; openChat: st
       if (!document.hasFocus() && settings.usesSystem && showInSystem(next)) return;
       const isSeen = open.current === chat && document.visibilityState === 'visible';
       if (isSeen) return;
-      // News about the same chat keeps its place, so that nothing moves under the mouse.
-      setShown((all) =>
-        all.some((other) => other.chat === chat)
-          ? all.map((other) => (other.chat === chat ? next : other))
-          : [...all, next].slice(-MAX_SHOWN),
-      );
+      setShown((all) => withNotice(all, next));
       if (isSecurity) return; // Stays until the user has dealt with it.
       const timer = setTimeout(() => {
         timers.delete(timer);
@@ -132,8 +153,9 @@ export const hasSystemNotices = () => 'Notification' in window;
 function showInSystem({ chat, title, text }: Shown): boolean {
   if (!hasSystemNotices() || Notification.permission !== 'granted') return false;
   try {
-    // The tag replaces an older one about the same chat.
-    const notification = new Notification(title, { body: text, tag: `${APP_NAME}/${chat}` });
+    // The tag replaces an older one about the same chat. Security warnings all stay.
+    const tag = chat === SECURITY_LINK ? '' : `${APP_NAME}/${chat}`;
+    const notification = new Notification(title, { body: text, tag });
     notification.onclick = () => {
       window.focus();
       location.hash = linkTo(chat);

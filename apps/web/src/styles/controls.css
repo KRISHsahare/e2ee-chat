@@ -71,7 +71,10 @@ input[aria-invalid='true'] {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :is(.button, .safety-button, .speed, .reactions button):not(:disabled):active {
+  :is(.button, .safety-button, .speed, .reactions button):not(
+      :disabled,
+      [aria-disabled='true']
+    ):active {
     transform: scale(0.97);
   }
 
@@ -254,6 +257,12 @@ dialog[open]::backdrop {
   @starting-style {
     opacity: 0;
   }
+}
+
+/* The menu of a message opens many times a day. */
+.message-actions[open],
+.message-actions[open]::backdrop {
+  transition-duration: var(--fast);
 }
 
 /* Not the viewer, whose photo grows by itself, and not the menu that opens many times a day. */

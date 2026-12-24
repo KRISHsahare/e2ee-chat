@@ -27,7 +27,7 @@ There is no separate report on the owner's phase 4. The step at that place was s
 
 ## Left open by the motion work
 
-- A second security notice still replaces the first one (correction F in the [report](ANIMATION_AUDIT_SECURITY.md)).
+- Four optional points of the [strict review](AEGIS_ANIMATION_REVIEW.md).
 - In the lab: several messages in one step, so that Bob's answers in "Device compromise" can be seen, and a step for forward secrecy.
 - The reading time of "Play" is a guess. Real phones and screen readers were not tried.
 

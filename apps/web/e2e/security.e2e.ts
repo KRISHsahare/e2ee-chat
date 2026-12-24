@@ -282,6 +282,20 @@ test('a login that is not ours is reported and can be ended', async ({ browser }
   );
 });
 
+test('a second security warning does not hide the first', async ({ browser }) => {
+  const page = await signUp(browser, 'sec_wanda');
+  // Someone logged in as this user, and replaced the keys on the server.
+  const login = { id: 'a'.repeat(32), createdAt: 0, lastUsedAt: 0, isCurrent: false };
+  const sessions = [{ ...login, isConnected: true }];
+  await page.route('**/api/sessions**', (route) => route.fulfill({ json: { sessions } }));
+  await page.route('**/api/users/sec_wanda/identity', (route) => route.fulfill({ json: {} }));
+  await page.reload();
+  await page.getByRole('button', { name: /^2 security warnings/ }).click({ timeout: 10_000 });
+  const events = page.getByRole('region', { name: 'What happened' });
+  await expect(events).toContainText('There is another login to your account');
+  await expect(events).toContainText('The server has other keys for your account');
+});
+
 test('an account is only deleted here if the server deleted it, or the user insists', async ({
   browser,
 }) => {

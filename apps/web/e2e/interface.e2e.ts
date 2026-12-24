@@ -128,6 +128,27 @@ test('settings: theme, copying the username and deleting the account', async ({ 
   await expect(page.getByLabel('Choose a username')).toBeVisible();
 });
 
+test('a busy button does not answer a press', async ({ page }) => {
+  await page.goto('/');
+  const button = page.getByRole('button', { name: 'Create account' });
+  const scale = async () => {
+    await button.hover();
+    await page.mouse.down();
+    await page.waitForTimeout(200);
+    const { transform } = await button.evaluate((one) => ({
+      transform: getComputedStyle(one).transform,
+    }));
+    await page.mouse.move(0, 0); // Letting go somewhere else presses nothing.
+    await page.mouse.up();
+    return transform;
+  };
+  expect(await scale()).toBe('matrix(0.97, 0, 0, 0.97, 0, 0)');
+  await button.evaluate((one) => {
+    one.setAttribute('aria-disabled', 'true');
+  });
+  await expect.poll(scale).toBe('none');
+});
+
 test('dialogs move with a mouse, but are there at once with the keyboard', async ({ browser }) => {
   test.skip(!isChrome, 'Other browsers close dialogs at once, or cannot be tested reliably');
   const page = await signUp(browser, 'dia_ida', { viewport: { width: 1100, height: 700 } });

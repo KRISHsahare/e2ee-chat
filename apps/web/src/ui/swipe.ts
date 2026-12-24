@@ -14,6 +14,9 @@ const EDGE_PX = 24;
 /** Beyond the end, it moves only this part of the way. */
 const RESISTANCE = 0.2;
 
+/** It fades in with the distance, and is complete when letting go replies. */
+const iconOf = (message: HTMLElement) => message.querySelector<HTMLElement>('.swipe-icon');
+
 interface Swipe {
   pointerId: number;
   startX: number;
@@ -38,9 +41,10 @@ export function useSwipe(onReply: (() => void) | undefined) {
     if (current?.pointerId !== event.pointerId) return;
     swipe.current = undefined;
     const { style } = event.currentTarget;
+    const icon = iconOf(event.currentTarget);
     style.transition = '';
     style.transform = '';
-    style.removeProperty('--swiped');
+    if (icon) Object.assign(icon.style, { transition: '', opacity: '' });
     if (!isDone || !current.isMoving) return;
     const distance = event.clientX - current.startX;
     const isFlick =
@@ -87,7 +91,11 @@ export function useSwipe(onReply: (() => void) | undefined) {
       const distance = Math.max(0, clientX - current.startX);
       const shown = Math.min(distance, REPLY_PX) + Math.max(0, distance - REPLY_PX) * RESISTANCE;
       currentTarget.style.transform = `translateX(${String(shown)}px)`;
-      currentTarget.style.setProperty('--swiped', String(Math.min(1, distance / REPLY_PX)));
+      const icon = iconOf(currentTarget);
+      if (icon) {
+        const opacity = String(Math.min(1, distance / REPLY_PX));
+        Object.assign(icon.style, { transition: 'none', opacity });
+      }
     },
     onPointerUp: (event: PointerEvent<HTMLElement>) => {
       end(event, true);

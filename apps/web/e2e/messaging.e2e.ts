@@ -211,9 +211,12 @@ test('phones: swiping a message to the right replies to it', async ({ browser })
   // It follows the finger, minus the first pixels. Short and slow is not enough.
   await drag(50);
   await expect.poll(place).toBeCloseTo(start + 40, 0);
+  const icon = article.locator('.swipe-icon');
+  await expect(icon).toHaveCSS('opacity', /^0\.7/);
   await ada.waitForTimeout(150); // Holding still is not a flick.
   await touch('touchEnd');
   await expect.poll(place).toBe(start);
+  await expect(icon).toHaveCSS('opacity', '0');
   await expect(reply).toHaveCount(0);
 
   // The other way, up and from the edge do nothing.

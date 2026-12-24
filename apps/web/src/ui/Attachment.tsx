@@ -149,8 +149,8 @@ function Viewer({
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  useGrowth(dialog); // Before it is shown.
   useShown(dialog);
-  useGrowth(dialog);
   const name = file.name || KIND_NAMES[file.kind];
   return (
     <dialog ref={dialog} className="viewer" aria-label={name} onClose={onClose}>
