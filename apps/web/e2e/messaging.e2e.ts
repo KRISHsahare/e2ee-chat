@@ -433,7 +433,8 @@ test('notifications leave the way they came, and the others close the gap', asyn
   }
   // A second message changes nothing about the order.
   await send(viv, 'Hello again');
-  await expect(viv.getByRole('article')).toHaveCount(2);
+  // If it arrived after the notice was dismissed, there would be a new one.
+  await expect(message(viv, 'Hello again')).toContainText('Delivered');
   await expect(una.getByRole('button', { name: /^viv|^wyn/ })).toHaveText([/^viv/, /^wyn/]);
   await una.evaluate(() => Promise.all(document.getAnimations().map((one) => one.finished)));
 
@@ -453,7 +454,7 @@ test('notifications leave the way they came, and the others close the gap', asyn
     });
   const { before, during, after, ...rest } = await dismissFirst(una);
   expect(rest).toEqual({ copies: 1, focused: true });
-  // Not at once, because the event that removes the copy can come some frames later.
+  // The copy is removed after the animation has ended.
   await expect(una.locator('.notices > li')).toHaveCount(1);
   expect(during, 'it slides instead of jumping').toBeGreaterThan(after + 20);
   expect(after).toBe(before[0]);
