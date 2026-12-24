@@ -34,7 +34,8 @@ export function SafetyNumber({ client, peer, contact, dialog }: SafetyNumberProp
         ))}
       </p>
       <p className="hint">The QR code contains the same digits. Any phone camera can read it.</p>
-      <CompareForm client={client} peer={peer} hasNewKeys={hasNewKeys} />
+      {/* The dialog stays in the page, but a result is only true for the number it was made for. */}
+      <CompareForm key={safetyNumber} client={client} peer={peer} hasNewKeys={hasNewKeys} />
       <div className="dialog-actions">
         <button type="button" className="button is-quiet" onClick={close}>
           Close

@@ -825,6 +825,10 @@ describe('safety numbers', () => {
     const sent = await allMessages(alice);
     await expect(alice.client.send('bob', 'Secret')).rejects.toThrow(IdentityChangedError);
     await alice.client.markVerified('bob'); // Has no effect before accepting.
+    const verified = (await alice.client.securityEvents()).filter(
+      ({ kind }) => kind === 'verified',
+    );
+    expect(verified, 'only the first time, which was saved').toHaveLength(1);
     const aliceAgain = await reopen(alice);
     await expect(aliceAgain.client.send('bob', 'Secret')).rejects.toThrow(IdentityChangedError);
     expect(await allMessages(aliceAgain)).toEqual(sent);

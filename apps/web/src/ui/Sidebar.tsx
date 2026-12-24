@@ -64,6 +64,7 @@ export function Sidebar({ client, conversations, openPeer, route, onLock }: Side
       <div className="sidebar-top">
         <Brand />
         <a
+          id="open-security"
           href={SECURITY_LINK}
           className="icon-button"
           title="Security"
@@ -101,6 +102,7 @@ export function Sidebar({ client, conversations, openPeer, route, onLock }: Side
           autoComplete="off"
         />
         <a
+          id="open-contacts"
           href={CONTACTS_LINK}
           className="icon-button"
           title="Contacts"
@@ -116,6 +118,7 @@ export function Sidebar({ client, conversations, openPeer, route, onLock }: Side
           )}
         </a>
         <a
+          id="open-new-group"
           href={NEW_GROUP_LINK}
           className="icon-button"
           title="New group"
@@ -171,6 +174,7 @@ export function Sidebar({ client, conversations, openPeer, route, onLock }: Side
           <ConnectionStatus status={status} />
         </div>
         <a
+          id="open-settings"
           href={SETTINGS_LINK}
           className="icon-button"
           aria-current={route === 'settings' ? 'page' : undefined}

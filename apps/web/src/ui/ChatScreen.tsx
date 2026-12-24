@@ -93,6 +93,14 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
     };
   }, [peer]);
 
+  // The same for the pages that a link in the sidebar opens.
+  const lastRoute = useRef(route.name);
+  useEffect(() => {
+    const left = lastRoute.current;
+    lastRoute.current = route.name;
+    if (route.name === 'home' && isFocusLost()) document.getElementById(`open-${left}`)?.focus();
+  }, [route.name]);
+
   // Without names, because others can see the title of a tab.
   useEffect(() => {
     document.title = unread > 0 ? `(${String(unread)}) ${APP_NAME}` : APP_NAME;

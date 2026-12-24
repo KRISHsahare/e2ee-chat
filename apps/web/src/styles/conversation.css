@@ -60,8 +60,10 @@
   cursor: pointer;
 }
 
-.safety-button:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .safety-button:hover {
+    background: var(--hover);
+  }
 }
 
 .safety-button.is-verified {
@@ -283,8 +285,10 @@
   cursor: pointer;
 }
 
-.pinned:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .pinned:hover {
+    background: var(--hover);
+  }
 }
 
 .pinned-text {
@@ -334,6 +338,21 @@
   border-radius: var(--radius-md);
   background: var(--bubble);
   font-size: var(--text-sm);
+  /* Rises out of the message box. The messages make room for it at once. */
+  transition:
+    opacity var(--leave) var(--ease-out),
+    transform var(--leave) var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-context {
+    transition-property: opacity;
+  }
 }
 
 .composer-context p {

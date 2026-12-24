@@ -39,6 +39,9 @@ const stored = (page: Page) =>
     return text;
   });
 
+// Otherwise the pages of all tests stay open until the end, which slows the later ones down.
+test.afterEach(({ browser }) => Promise.all(browser.contexts().map((context) => context.close())));
+
 test('a passphrase encrypts the chats, and the app asks for it', async ({ browser }) => {
   const [nora, omar] = await Promise.all([
     signUp(browser, 'sec_nora'),
@@ -58,6 +61,8 @@ test('a passphrase encrypts the chats, and the app asks for it', async ({ browse
   await nora.getByRole('button', { name: 'Encrypt my data' }).click();
   await expect(nora.getByRole('alert')).toContainText('not the same');
   await setPassphrase(nora);
+  await expect(nora.getByText('Your private keys are not.')).toBeVisible();
+  await expect(nora.getByRole('heading', { name: 'Passphrase' })).toBeFocused();
   expect(await stored(nora)).not.toContain('blue pot');
 
   // Locking shows nothing, and messages wait.
@@ -103,6 +108,11 @@ test('the app locks itself, and another tab asks for the passphrase too', async 
   await page.clock.fastForward('14:00');
   await page.keyboard.press('Shift');
   await page.clock.fastForward('14:00');
+  await page.mouse.move(40, 40);
+  await page.mouse.move(50, 50);
+  await page.clock.fastForward('14:00');
+  // Safari also reports a mouse that lies still, whenever the page moves below it.
+  await page.mouse.move(50, 50);
   await expect(page.getByRole('button', { name: 'Lock now' })).toBeVisible();
   await page.clock.fastForward('02:00');
   await expect(page.getByRole('heading', { name: 'Locked' })).toBeVisible();
@@ -147,6 +157,7 @@ test('a backup brings the chats into a new account', async ({ browser }) => {
   await quin.getByLabel('I have the file and the code').check();
   await quin.getByRole('button', { name: 'Done' }).click();
   await expect(quin.getByText(code.slice(0, 4))).toHaveCount(0);
+  await expect(quin.getByRole('heading', { name: 'Backup' })).toBeFocused();
 
   const sam = await signUp(browser, 'sec_sam');
   await sam.goto('/#security');
@@ -185,7 +196,47 @@ test('safety numbers can be compared by pasting them', async ({ browser }) => {
   await compare(number);
   await expect(dialog.getByRole('alert')).toHaveText('The numbers are the same.');
   await dialog.getByRole('button', { name: 'Close' }).click();
-  await expect(tara.getByRole('button', { name: 'Verified' })).toBeVisible();
+  const verified = tara.getByRole('button', { name: 'Verified' });
+  await expect(verified).toBeVisible();
+
+  // Only the moment when it was saved fades in. Undoing it, and opening the chat, do not.
+  const fades = await tara.evaluateHandle(async () => {
+    await Promise.allSettled(document.getAnimations().map(({ finished }) => finished)); // The first
+    const seen: unknown[] = [];
+    // In a frame, so that also a short animation is seen once.
+    const known = new Set<Animation>();
+    const look = () => {
+      for (const one of document
+        .querySelector('.safety-button')
+        ?.getAnimations({ subtree: true }) ?? []) {
+        const { target } = one.effect as KeyframeEffect;
+        if (known.has(one) || one instanceof CSSTransition) continue;
+        known.add(one);
+        seen.push(target?.textContent);
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+    return seen;
+  });
+  const next = async () => {
+    await tara.waitForTimeout(100); // The last frames have to be looked at too.
+    return fades.evaluate((seen) => seen.splice(0));
+  };
+  await tara.getByRole('link', { name: 'Details' }).click();
+  await tara.getByRole('button', { name: 'Undo verification' }).click();
+  const check = tara.getByRole('button', { name: 'Check safety number' });
+  await expect(check).toBeVisible();
+  expect(await next()).toEqual([]);
+  await check.click();
+  await dialog.getByRole('button', { name: 'Mark as verified' }).click();
+  await expect(verified).toBeVisible();
+  expect(await next()).toEqual(['', 'Verified']);
+  await tara.getByRole('link', { name: /^Security/ }).click();
+  await tara.goBack();
+  await expect(verified).toBeVisible();
+  expect(await next()).toEqual([]);
+
   await tara.getByRole('link', { name: /^Security/ }).click();
   await expect(tara.getByRole('region', { name: 'Your contacts’ keys' })).toContainText(
     'Compared by you',
@@ -201,20 +252,48 @@ test('a login that is not ours is reported and can be ended', async ({ browser }
     { ...login, id: 'a'.repeat(32), isCurrent: true },
     { ...login, id: 'b'.repeat(32) },
   ];
-  await page.route('**/api/sessions**', (route) => {
+  let answer = Promise.resolve(500);
+  await page.route('**/api/sessions**', async (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { sessions: logins } });
-    logins.pop();
-    return route.fulfill({ status: 204 });
+    const status = await answer;
+    if (status === 204) logins.pop();
+    return route.fulfill({ status });
   });
   await page.reload();
   await page.getByRole('button', { name: /another login/ }).click();
   const list = page.getByRole('region', { name: 'Logins' });
   await expect(list).toContainText('Another login');
+  page.removeAllListeners('console'); // The first try fails.
   await list.getByRole('button', { name: 'End' }).click();
+  await expect(list.getByRole('alert')).toContainText('may still be active');
+  await expect(list).toContainText('Another login');
+  let finish: (status: number) => void = () => undefined;
+  answer = new Promise((resolve) => (finish = resolve));
+  await list.getByRole('button', { name: 'End' }).click();
+  await expect(list.getByRole('button', { name: 'Ending' })).toBeVisible();
+  await expect(list.getByRole('alert')).toHaveCount(0);
+  await expect(list.getByRole('status')).toHaveCount(0);
+  finish(204);
   await expect(list.getByText('Another login')).toHaveCount(0);
+  await expect(list.getByRole('status')).toHaveText('The server says that this login has ended.');
+  await expect(list.getByRole('heading', { name: 'Logins' })).toBeFocused();
   await expect(page.getByRole('region', { name: 'What happened' })).toContainText(
     'There is another login to your account',
   );
+});
+
+test('a second security warning does not hide the first', async ({ browser }) => {
+  const page = await signUp(browser, 'sec_wanda');
+  // Someone logged in as this user, and replaced the keys on the server.
+  const login = { id: 'a'.repeat(32), createdAt: 0, lastUsedAt: 0, isCurrent: false };
+  const sessions = [{ ...login, isConnected: true }];
+  await page.route('**/api/sessions**', (route) => route.fulfill({ json: { sessions } }));
+  await page.route('**/api/users/sec_wanda/identity', (route) => route.fulfill({ json: {} }));
+  await page.reload();
+  await page.getByRole('button', { name: /^2 security warnings/ }).click({ timeout: 10_000 });
+  const events = page.getByRole('region', { name: 'What happened' });
+  await expect(events).toContainText('There is another login to your account');
+  await expect(events).toContainText('The server has other keys for your account');
 });
 
 test('an account is only deleted here if the server deleted it, or the user insists', async ({
@@ -326,4 +405,32 @@ test('all security pages are accessible, also on a phone', async ({ browser }) =
       await check(page, `${hash}, ${String(size.width)} wide`);
     }
   }
+});
+
+test('no button on the security page moves because something happened', async ({ browser }) => {
+  const [page, dora, emil] = await Promise.all([
+    signUp(browser, 'sec_cleo', { viewport: { width: 1440, height: 900 } }),
+    signUp(browser, 'sec_dora'),
+    signUp(browser, 'sec_emil'),
+  ]);
+  // The first contact adds a piece of advice above the panels. Later ones only change its number.
+  await openChat(emil, 'sec_cleo');
+  await send(emil, 'Hello');
+  await expect(message(emil, 'Hello')).toContainText(ARRIVED);
+  await page.goto('/#security');
+  const places = () =>
+    page.locator('.panels button').evaluateAll((all) =>
+      all.map((one) => {
+        const { x, y } = one.getBoundingClientRect();
+        return `${one.textContent}: ${String(x)}, ${String(y)}`;
+      }),
+    );
+  const events = page.getByRole('region', { name: 'What happened' });
+  await expect(events).toBeVisible();
+  const before = await places();
+  const count = await events.getByRole('listitem').count();
+  await openChat(dora, 'sec_cleo');
+  await send(dora, 'Hello');
+  await expect.poll(() => events.getByRole('listitem').count()).toBeGreaterThan(count);
+  expect(await places()).toEqual(before);
 });

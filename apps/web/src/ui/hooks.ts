@@ -1,4 +1,12 @@
-import { type RefObject, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { Login } from '../client/api.ts';
 import type {
   ChatClient,
@@ -261,4 +269,26 @@ export function useFocusIfLost(target: RefObject<HTMLElement | null>, isShown = 
   useEffect(() => {
     if (isShown && isFocusLost()) target.current?.focus();
   }, [target, isShown]);
+}
+
+/**
+ * Keeps the place in a conversation while the details cover it, because a hidden scroll area
+ * forgets it. Counted from the oldest message, so that new ones do not move it.
+ */
+export function useKeptPlace(scroller: RefObject<HTMLElement | null>, isShown: boolean): void {
+  const place = useRef<number>(undefined);
+  useLayoutEffect(() => {
+    const area = scroller.current;
+    if (!area) return;
+    if (!isShown) {
+      // Wide screens show both, and there it can still be scrolled.
+      if (area.checkVisibility()) place.current = undefined;
+      return;
+    }
+    if (place.current !== undefined) area.scrollTo({ top: place.current - area.scrollHeight });
+    return () => {
+      // React runs this before it hides the area. At the newest message it stays there by itself.
+      place.current = area.scrollTop === 0 ? undefined : area.scrollHeight + area.scrollTop;
+    };
+  }, [scroller, isShown]);
 }

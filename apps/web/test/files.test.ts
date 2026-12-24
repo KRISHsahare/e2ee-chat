@@ -121,25 +121,27 @@ describe('files', () => {
     const [id = ''] = readdirSync(filesPath);
     const path = join(filesPath, id);
     const original = readFileSync(path);
-    const setSize = (size: number) =>
-      db.prepare('UPDATE files SET size = ? WHERE id = ?').run(size, id);
+    // As a new file, because the server may still be reading the end of the old one. It would send
+    // what is added there, and that breaks the next download.
+    const replace = (data: Buffer) => {
+      rmSync(path);
+      writeFileSync(path, data);
+      db.prepare('UPDATE files SET size = ? WHERE id = ?').run(data.length, id);
+    };
 
     const changed = Buffer.from(original);
     changed[200] = (changed[200] ?? 0) ^ 1;
-    writeFileSync(path, changed);
+    replace(changed);
     await expect(bob.client.openFile(seq)).rejects.toMatchObject({ reason: 'damaged' });
 
-    writeFileSync(path, original.subarray(0, 100));
-    setSize(100);
+    replace(original.subarray(0, 100));
     await expect(bob.client.openFile(seq)).rejects.toMatchObject({ reason: 'interrupted' });
 
-    writeFileSync(path, Buffer.concat([original, original]));
-    setSize(original.length * 2);
+    replace(Buffer.concat([original, original]));
     await expect(bob.client.openFile(seq)).rejects.toMatchObject({ reason: 'damaged' });
     expect(await readStore('bob', 'files')).toEqual([]);
 
-    writeFileSync(path, original);
-    setSize(original.length);
+    replace(original);
     expect(await bob.client.openFile(seq)).toEqual(content);
   });
 

@@ -18,6 +18,7 @@ export function Backup({ client }: { client: ChatClient }) {
   const [isBusy, setIsBusy] = useState(false);
   const [isAsking, setIsAsking] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
 
   // The browser would keep the file in memory until the page closes.
   useEffect(
@@ -41,7 +42,7 @@ export function Backup({ client }: { client: ChatClient }) {
 
   return (
     <section className="panel" aria-labelledby="backup-title">
-      <h3 id="backup-title" tabIndex={-1}>
+      <h3 ref={title} id="backup-title" tabIndex={-1}>
         Backup
       </h3>
       <p>
@@ -52,6 +53,7 @@ export function Backup({ client }: { client: ChatClient }) {
         <MadeBackup
           made={made}
           onDone={() => {
+            title.current?.focus({ preventScroll: true }); // The button is about to disappear.
             setMade(null);
           }}
         />
@@ -167,6 +169,9 @@ function MadeBackup({ made, onDone }: { made: Made; onDone: () => void }) {
       <h4 ref={title} tabIndex={-1}>
         Your recovery code
       </h4>
+      <p className="confirmation" role="status">
+        The encrypted file is ready. The app keeps no copy of it, so download it now.
+      </p>
       <p className="recovery-code">
         {made.code.split('-').map((group, index) => (
           <span key={index}>{group} </span>
@@ -250,6 +255,7 @@ function RestoreForm({ client }: { client: ChatClient }) {
         value={code}
         autoComplete="off"
         autoCapitalize="characters"
+        autoCorrect="off"
         spellCheck={false}
         aria-describedby="backup-hint backup-result"
         onChange={({ target }) => {
@@ -264,7 +270,7 @@ function RestoreForm({ client }: { client: ChatClient }) {
         className={result?.isError ? 'error' : ''}
         role={result?.isError ? 'alert' : 'status'}
       >
-        {result?.text}
+        {result?.isError ? result.text : <span className="confirmation">{result?.text}</span>}
       </p>
       <button type="submit" className="button" aria-disabled={isBusy}>
         {isBusy ? 'Restoring' : 'Restore'}

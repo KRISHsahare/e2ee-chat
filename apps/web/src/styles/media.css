@@ -121,6 +121,23 @@
   color: var(--action-ink);
 }
 
+/* All icons lie on top of each other, so that one fades into the next. */
+.play > :has(.icon) {
+  display: grid;
+  grid-area: 1 / 1;
+  opacity: 0;
+  transition: opacity var(--fast) ease;
+}
+
+.play > .is-shown {
+  opacity: 1;
+}
+
+/* Fast loads do not flicker: the clock takes the place of "play" only after a moment. */
+.play:has(> .is-clock) > :has(.icon) {
+  transition-delay: 300ms;
+}
+
 .track {
   position: relative;
   display: grid;
@@ -166,6 +183,11 @@
   opacity: 1;
 }
 
+/* The position comes in steps. Whoever moves the slider sees the result at once. */
+.is-playing .track:not(:active) rect {
+  transition: opacity var(--normal) linear;
+}
+
 .player-time {
   min-inline-size: 2.25rem;
   font-size: var(--text-sm);
@@ -186,8 +208,10 @@
   cursor: pointer;
 }
 
-.speed:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .speed:hover {
+    background: var(--hover);
+  }
 }
 
 .recorder {
@@ -243,9 +267,14 @@
   max-inline-size: calc(100vw - 2rem);
   max-block-size: calc(100dvh - 2rem);
   padding: var(--space-2);
+  /* The photo starts at its preview, which can be outside. */
+  overflow: visible;
 }
 
 .viewer-bar {
+  /* Above the photo while it grows, so that its buttons always work. */
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   padding-inline-start: var(--space-2);

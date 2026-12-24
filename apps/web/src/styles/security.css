@@ -13,6 +13,17 @@
   background: var(--raised);
 }
 
+/* Leaves room for the panel's edge above the title. */
+.security .panel > h3 {
+  scroll-margin-block-start: var(--space-6);
+}
+
+/* Reached with a button above. Panels stand beside each other, so the right one is marked. */
+.security .panel:has(> h3:focus) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .security .panel > :is(ul, dl, p, div) {
   max-inline-size: 100%;
 }
@@ -31,16 +42,13 @@
   padding-block: var(--space-5) var(--space-6);
 }
 
-/* Two columns that fill up independently, because the parts have very different heights. */
+/* Two columns of their own, because the parts have very different heights. A panel that grows never
+   moves into the other column. */
 .panels {
-  margin-block-start: var(--space-4);
-  columns: 2 26rem;
-  column-gap: var(--space-4);
-}
-
-.security .panels > .panel {
-  break-inside: avoid;
-  margin-block: 0 var(--space-4);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+  align-items: start;
+  gap: 0 var(--space-4);
 }
 
 /* Overview */
@@ -248,7 +256,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-.bars > button:hover,
+@media (hover: hover) and (pointer: fine) {
+  .bars > button:hover {
+    background: var(--hover);
+  }
+}
+
 .bars > [aria-pressed='true'] {
   background: var(--hover);
 }

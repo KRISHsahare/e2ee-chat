@@ -48,17 +48,39 @@ input[aria-invalid='true'] {
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .button:hover {
+    background: color-mix(in oklab, var(--action), var(--surface) 15%);
+  }
+}
+
+/* Every small control answers a press in the same way. Wide rows only turn paler, as in base.css,
+   because their edges would visibly jump. */
+.button,
+.icon-button,
+.safety-button,
+.play,
+.speed,
+.reactions button,
+.emojis button {
   transition:
-    opacity var(--fast),
-    transform var(--fast);
+    opacity var(--fast) var(--ease-out),
+    transform var(--fast) var(--ease-out);
 }
 
-.button:hover {
-  background: color-mix(in oklab, var(--action), var(--surface) 15%);
-}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.button, .safety-button, .speed, .reactions button):not(
+      :disabled,
+      [aria-disabled='true']
+    ):active {
+    transform: scale(0.97);
+  }
 
-.button:active {
-  transform: scale(0.98);
+  :is(.icon-button, .play, .emojis button):not(:disabled):active {
+    transform: scale(0.95);
+  }
 }
 
 .button[aria-disabled='true'] {
@@ -72,8 +94,10 @@ input[aria-invalid='true'] {
   color: var(--ink);
 }
 
-.button.is-quiet:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .button.is-quiet:hover {
+    background: var(--hover);
+  }
 }
 
 .button.is-danger {
@@ -81,8 +105,10 @@ input[aria-invalid='true'] {
   color: var(--danger-ink);
 }
 
-.button.is-danger:hover {
-  background: color-mix(in oklab, var(--danger), var(--surface) 15%);
+@media (hover: hover) and (pointer: fine) {
+  .button.is-danger:hover {
+    background: color-mix(in oklab, var(--danger), var(--surface) 15%);
+  }
 }
 
 /* A button or link that is only an icon */
@@ -100,7 +126,13 @@ input[aria-invalid='true'] {
   cursor: pointer;
 }
 
-.icon-button:hover,
+@media (hover: hover) and (pointer: fine) {
+  .icon-button:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+}
+
 .icon-button[aria-current] {
   background: var(--hover);
   color: var(--ink);
@@ -205,13 +237,70 @@ dialog {
   overflow-wrap: anywhere;
 }
 
-dialog[open],
-dialog[open]::backdrop {
-  animation: appear var(--normal) ease-out;
-}
-
 dialog::backdrop {
   background: rgb(0 0 0 / 55%);
+}
+
+dialog,
+dialog::backdrop {
+  opacity: 0;
+  transition:
+    opacity var(--leave) var(--ease-out),
+    scale var(--leave) var(--ease-out);
+}
+
+dialog[open],
+dialog[open]::backdrop {
+  opacity: 1;
+  transition-duration: var(--enter);
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+/* The menu of a message opens many times a day. */
+.message-actions[open],
+.message-actions[open]::backdrop {
+  transition-duration: var(--fast);
+}
+
+/* Not the viewer, whose photo grows by itself, and not the menu that opens many times a day. */
+@media (prefers-reduced-motion: no-preference) {
+  dialog:not(.viewer, .message-actions) {
+    scale: 0.97;
+  }
+
+  dialog[open]:not(.viewer, .message-actions) {
+    scale: 1;
+
+    @starting-style {
+      scale: 0.97;
+    }
+  }
+}
+
+/* Leaving needs a browser that can keep a closed dialog above the page. Others close it at once. */
+@supports (overlay: auto) {
+  dialog,
+  dialog::backdrop {
+    transition:
+      opacity var(--leave) var(--ease-out),
+      scale var(--leave) var(--ease-out),
+      display var(--leave) allow-discrete,
+      overlay var(--leave) allow-discrete;
+  }
+}
+
+/* Meanwhile, the page below already works. */
+dialog:not([open]) {
+  pointer-events: none;
+}
+
+/* Opened or closed with the keyboard, it is there or gone at once. */
+:root:has(:focus-visible) dialog,
+:root:has(:focus-visible) dialog::backdrop {
+  transition-duration: 0s;
 }
 
 dialog h2 {
@@ -269,6 +358,21 @@ dialog h2 {
   block-size: 2.5rem;
   border-radius: var(--radius-md);
   background: var(--hover);
+}
+
+/* Says in its panel what was really done. Errors do not use this, they are there at once. */
+.confirmation {
+  color: var(--good);
+  font-weight: 600;
+  transition: opacity var(--normal) var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+:root:has(:focus-visible) .confirmation {
+  transition-duration: 0s;
 }
 
 @keyframes appear {
@@ -334,8 +438,10 @@ input[type='checkbox'] {
   cursor: pointer;
 }
 
-.pick-list label:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .pick-list label:hover {
+    background: var(--hover);
+  }
 }
 
 .pick-name {
@@ -361,8 +467,10 @@ input[type='checkbox'] {
   cursor: pointer;
 }
 
-.action:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .action:hover {
+    background: var(--hover);
+  }
 }
 
 .quote-text {
@@ -401,8 +509,10 @@ input[type='checkbox'] {
   text-decoration: none;
 }
 
-.members a:hover {
-  text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+  .members a:hover {
+    text-decoration: underline;
+  }
 }
 
 .compare {
@@ -449,8 +559,10 @@ input[type='checkbox'] {
   text-decoration: none;
 }
 
-.tabs a:hover {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .tabs a:hover {
+    color: var(--ink);
+  }
 }
 
 .tabs a[aria-current] {

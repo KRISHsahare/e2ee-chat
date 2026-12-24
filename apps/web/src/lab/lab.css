@@ -161,8 +161,10 @@ body {
   cursor: pointer;
 }
 
-.byte-grid button:hover {
-  border-color: var(--control-line);
+@media (hover: hover) and (pointer: fine) {
+  .byte-grid button:hover {
+    border-color: var(--control-line);
+  }
 }
 
 .byte-grid button[aria-pressed='true'] {
@@ -321,8 +323,10 @@ mark {
   text-decoration: none;
 }
 
-.collection-list a:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .collection-list a:hover {
+    background: var(--hover);
+  }
 }
 
 .collection-list a[aria-current] {
@@ -383,29 +387,31 @@ mark {
   overflow: clip;
 }
 
+/* The columns of the cards, so that the label ends above the one who gets it. */
 .move {
   display: grid;
   grid-row: 1;
+  grid-template-columns: subgrid;
   align-items: center;
   background: linear-gradient(var(--control-line), var(--control-line)) center / 100% 1px no-repeat;
 }
 
-.move.from-left.to-right,
-.move.from-right.to-left {
+/* With :where(), the single column for phones below still wins. */
+.move:where(.from-left.to-right, .from-right.to-left) {
   grid-column: 1 / 4;
 }
 
-.move.from-left.to-middle,
-.move.from-middle.to-left {
+.move:where(.from-left.to-middle, .from-middle.to-left) {
   grid-column: 1 / 3;
 }
 
-.move.from-middle.to-right,
-.move.from-right.to-middle {
+.move:where(.from-middle.to-right, .from-right.to-middle) {
   grid-column: 2 / 4;
 }
 
 .packet {
+  grid-column: -2 / -1;
+  line-height: 1.2; /* Two lines still fit above narrow cards. */
   justify-self: center;
   padding: 0.25rem 0.75rem;
   border-radius: var(--radius-sm);
@@ -413,7 +419,10 @@ mark {
   color: var(--marker-ink);
   font-size: var(--text-sm);
   font-weight: 600;
-  animation: travel 450ms ease-out;
+}
+
+:is(.from-right, .to-left) > .packet {
+  grid-column: 1 / 2;
 }
 
 .packet::after {
@@ -425,28 +434,7 @@ mark {
 }
 
 :is(.from-right, .to-left) > .packet::before {
-  content: '\2190 ' / '';
-}
-
-.move {
-  --from: -4rem;
-}
-
-.move:is(.from-right, .to-left) {
-  --from: 4rem;
-}
-
-@keyframes travel {
-  from {
-    transform: translateX(var(--from));
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .packet {
-    animation: none;
-  }
+  content: '\2190\a0' / '';
 }
 
 .person {
@@ -486,8 +474,17 @@ mark {
 }
 
 .person dd {
+  position: relative;
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* The value from the step before. Only seen while it fades into the new one. */
+.person dd[data-was]::after {
+  position: absolute;
+  inset: 0;
+  content: attr(data-was) / '';
+  opacity: 0;
 }
 
 .person .state {
@@ -514,15 +511,20 @@ mark {
   color: var(--danger);
 }
 
-.person .is-gone dd {
-  text-decoration: line-through;
-}
-
 .player-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
+}
+
+/* Their words change, and the ones beside them should stay where they are, also in a wide font. */
+.player-controls > .button {
+  min-inline-size: 6rem;
+}
+
+.player-controls > .button:not(.is-quiet) {
+  min-inline-size: 9rem;
 }
 
 .player-controls > .button:disabled {
@@ -594,8 +596,38 @@ mark {
     grid-column: 1;
   }
 
+  /* Between the two cards, on its way down or up. */
   .move {
+    grid-template-columns: minmax(0, 1fr);
     min-block-size: 2.75rem;
+  }
+
+  .move > .packet {
+    grid-column: 1;
+  }
+
+  .packet::after {
+    content: ' \2193' / '';
+  }
+
+  :is(.from-right, .to-left) > .packet::before {
+    content: '\2191\a0' / '';
+  }
+
+  .is-middle {
+    order: 2;
+  }
+
+  .is-right {
+    order: 4;
+  }
+
+  .move:is(.from-left, .to-left) {
+    order: 1;
+  }
+
+  .move:is(.from-right, .to-right):not(.from-left, .to-left) {
+    order: 3;
   }
 }
 

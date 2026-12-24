@@ -6,6 +6,7 @@ import { Icon } from './Icon.tsx';
 import { formatDuration } from './format.ts';
 
 const SPEEDS = [1, 1.5, 2];
+const ICONS = ['play', 'clock', 'pause'] as const;
 
 /** Shared by all players: the chosen speed, and who plays, because only one does at a time. */
 const shared: { speed: number; playing: HTMLAudioElement | null } = { speed: 1, playing: null };
@@ -76,11 +77,16 @@ export function Player({ file, isLoading, onLoad }: PlayerProps) {
   const time = formatDuration(position > 0 || isPlaying ? position : length);
   const { waveform } = file;
   const isVoice = file.kind === 'voice';
+  const icon = isLoading ? 'clock' : isPlaying ? 'pause' : 'play';
   return (
-    <div className={isVoice ? 'player is-voice' : 'player'}>
+    <div className={`player${isVoice ? ' is-voice' : ''}${isPlaying ? ' is-playing' : ''}`}>
       {!isVoice && <p className="player-name">{file.name || 'Audio'}</p>}
       <button type="button" className="play" onClick={() => void toggle()}>
-        <Icon name={isLoading ? 'clock' : isPlaying ? 'pause' : 'play'} />
+        {ICONS.map((name) => (
+          <span key={name} className={name === icon ? `is-shown is-${name}` : ''}>
+            <Icon name={name} />
+          </span>
+        ))}
         <span className="visually-hidden">
           {isLoading ? 'Loading' : isPlaying ? 'Pause' : 'Play'}
         </span>

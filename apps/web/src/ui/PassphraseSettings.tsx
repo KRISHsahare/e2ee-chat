@@ -1,4 +1,4 @@
-import { type SubmitEvent, useId, useState } from 'react';
+import { type SubmitEvent, useId, useRef, useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
 import { WrongPassphraseError } from '../client/errors.ts';
 import type { Settings } from '../client/key-store.ts';
@@ -17,6 +17,12 @@ const LOCK_CHOICES = [
 
 type Task = 'set' | 'change' | 'remove';
 
+const DONE: Record<Task, string> = {
+  set: 'What this browser stores is now encrypted. Your private keys are not.',
+  change: 'The passphrase was changed. The old one no longer works.',
+  remove: 'What this browser stores is no longer encrypted.',
+};
+
 interface PassphraseSettingsProps {
   client: ChatClient;
   settings: Settings;
@@ -26,17 +32,21 @@ interface PassphraseSettingsProps {
 export function PassphraseSettings({ client, settings, onLock }: PassphraseSettingsProps) {
   const attempt = useAttempt();
   const [task, setTask] = useState<Task | null>(null);
+  const [done, setDone] = useState<Task | null>(null);
+  const title = useRef<HTMLHeadingElement>(null);
   const { hasPassphrase } = client;
   const close = () => {
+    title.current?.focus({ preventScroll: true }); // The form is about to disappear.
     setTask(null);
   };
   const open = (next: Task) => () => {
+    setDone(null);
     setTask(next);
   };
 
   return (
     <section className="panel" aria-labelledby="passphrase-title">
-      <h3 id="passphrase-title" tabIndex={-1}>
+      <h3 ref={title} id="passphrase-title" tabIndex={-1}>
         Passphrase
       </h3>
       {hasPassphrase ? (
@@ -51,8 +61,22 @@ export function PassphraseSettings({ client, settings, onLock }: PassphraseSetti
         </p>
       )}
 
+      {done && (
+        <p className="confirmation" role="status">
+          {DONE[done]}
+        </p>
+      )}
       {task ? (
-        <PassphraseForm key={task} client={client} task={task} onDone={close} />
+        <PassphraseForm
+          key={task}
+          client={client}
+          task={task}
+          onCancel={close}
+          onDone={() => {
+            close();
+            setDone(task);
+          }}
+        />
       ) : hasPassphrase ? (
         <>
           <div className="button-row">
@@ -108,10 +132,12 @@ const BUTTONS: Record<Task, [idle: string, busy: string]> = {
 function PassphraseForm({
   client,
   task,
+  onCancel,
   onDone,
 }: {
   client: ChatClient;
   task: Task;
+  onCancel: () => void;
   onDone: () => void;
 }) {
   const [current, setCurrent] = useState('');
@@ -168,6 +194,7 @@ function PassphraseForm({
         value={value}
         autoComplete={autoComplete}
         autoCapitalize="none"
+        autoCorrect="off"
         spellCheck={false}
         aria-describedby={`${id}hint ${id}error`}
         onChange={({ target }) => {
@@ -209,7 +236,7 @@ function PassphraseForm({
           {BUTTONS[task][isBusy ? 1 : 0]}
         </button>
         {!isBusy && (
-          <button type="button" className="button is-quiet" onClick={onDone}>
+          <button type="button" className="button is-quiet" onClick={onCancel}>
             Cancel
           </button>
         )}

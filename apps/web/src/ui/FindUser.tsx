@@ -56,6 +56,7 @@ export function FindUser({ client }: { client: ChatClient }) {
           placeholder="Exact username"
           autoComplete="off"
           autoCapitalize="none"
+          autoCorrect="off"
           spellCheck={false}
           aria-describedby={messageId}
           aria-invalid={message !== null}

@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useRef } from 'react';
 import {
   type MessageStatus,
   type Problem,
@@ -9,6 +9,8 @@ import {
 import { Attachment, type OpenFile } from './Attachment.tsx';
 import { Icon, type IconName } from './Icon.tsx';
 import { formatMoment, formatTime } from './format.ts';
+import { useNewReactions } from './motion.ts';
+import { useSwipe } from './swipe.ts';
 import { countOf, describeTime, excerpt } from './texts.ts';
 
 const STATUS: Partial<Record<MessageStatus, { text: string; icon: IconName }>> = {
@@ -19,6 +21,8 @@ const STATUS: Partial<Record<MessageStatus, { text: string; icon: IconName }>> =
   failed: { text: 'Not sent', icon: 'alert' },
   unreadable: { text: 'Could not decrypt', icon: 'alert' },
 };
+/** The invisible copy keeps room for it, so the message does not change its width with each step. */
+const LONGEST_STEP = 'Delivered';
 const UNDELIVERED = { text: 'Not delivered', icon: 'alert' } as const;
 const BLOCKED = { text: 'Blocked, the keys changed', icon: 'shieldAlert' } as const;
 
@@ -62,6 +66,9 @@ export const Message = memo(
     const isBlocked = status === 'unreadable' && problem === 'identity_changed';
     const shown = isBlocked ? BLOCKED : message.isUndelivered ? UNDELIVERED : STATUS[status];
     const isPlain = !message.isDeleted && status !== 'unreadable' && status !== 'unsupported';
+    const canReply = onReply && isPlain && status !== 'failed' && message.id !== null;
+    const reply = () => onReply?.(seq);
+    const swipe = useSwipe(canReply ? reply : undefined);
     const failures = Object.values(deliveries ?? {}).filter((step) => step === 'failed').length;
     const classes = [
       'message',
@@ -71,11 +78,16 @@ export const Message = memo(
     ];
 
     return (
-      <article id={`message-${String(seq)}`} className={classes.join(' ')} tabIndex={-1}>
+      <article id={`message-${String(seq)}`} className={classes.join(' ')} tabIndex={-1} {...swipe}>
         <h4 className={from && isTheirs && startsGroup ? 'message-author' : 'visually-hidden'}>
           {author}
         </h4>
         <div className="message-row">
+          {canReply && (
+            <span className="swipe-icon">
+              <Icon name="reply" />
+            </span>
+          )}
           <div className="message-body" dir="auto">
             {message.isForwarded && (
               <p className="message-note">
@@ -112,7 +124,9 @@ export const Message = memo(
               <p
                 className="message-text"
                 data-time={`${message.expiresIn === undefined ? '' : '\u2003 '}${message.isLate ? 'Arrived late ' : ''}${message.version === undefined ? '' : 'Edited '}${formatTime(sentAt)}`}
-                data-status={shown?.text}
+                data-status={
+                  shown && shown.text.length > LONGEST_STEP.length ? shown.text : LONGEST_STEP
+                }
               >
                 {text}
               </p>
@@ -143,14 +157,8 @@ export const Message = memo(
           </div>
           {onMore && (
             <div className="message-tools">
-              {onReply && isPlain && status !== 'failed' && message.id !== null && (
-                <button
-                  type="button"
-                  className="icon-button reply-button"
-                  onClick={() => {
-                    onReply(seq);
-                  }}
-                >
+              {canReply && (
+                <button type="button" className="icon-button reply-button" onClick={reply}>
                   <Icon name="reply" />
                   <span className="visually-hidden">Reply</span>
                 </button>
@@ -248,11 +256,13 @@ function Reactions({
   us: string;
   onReact: MessageProps['onReact'];
 }) {
+  const list = useRef<HTMLUListElement>(null);
+  useNewReactions(list);
   const users = Map.groupBy(Object.keys(reactions), (user) => reactions[user]?.emoji ?? null);
   users.delete(null);
   if (users.size === 0) return null;
   return (
-    <ul className="reactions" aria-label="Reactions">
+    <ul ref={list} className="reactions" aria-label="Reactions">
       {Array.from(users, ([emoji, names]) => {
         const isOurs = names.includes(us);
         const label = names.map((name) => (name === us ? 'you' : name)).join(', ');
