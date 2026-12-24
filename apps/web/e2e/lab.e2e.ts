@@ -200,3 +200,30 @@ for (const [name, size] of [
     }
   });
 }
+
+test('on a phone, all three views are as wide as the screen allows', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Its messages go to, from and past the server.
+  for (const hash of ['attacks/replay', 'attacks/device-compromise', 'protocol/key-agreement']) {
+    await page.goto(`/lab.html#${hash}`);
+    const steps = page.getByRole('list', { name: 'Steps' }).getByRole('button');
+    await expect(steps.first()).toBeVisible();
+    for (const step of await steps.all()) {
+      await step.click();
+      const missing = await page.locator('.stage').evaluate((stage) =>
+        Array.from(stage.children, (child) => stage.clientWidth - child.clientWidth).filter(
+          (difference) => difference > 2, // The borders
+        ),
+      );
+      expect(missing, `${hash}, ${(await step.textContent()) ?? ''}`).toEqual([]);
+    }
+  }
+});
+
+test('a deleted key is not crossed out, as if it were still there', async ({ page }) => {
+  await page.goto('/lab.html#attacks/replay');
+  await page.getByRole('button', { name: 'Next step' }).click();
+  const deleted = page.getByRole('region', { name: 'Bob’s view' }).getByText('Deleted');
+  await expect(deleted).toHaveCount(1);
+  await expect(deleted).toHaveCSS('text-decoration-line', 'none');
+});

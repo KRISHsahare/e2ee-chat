@@ -3,7 +3,7 @@ import { Outcome } from './Outcome.tsx';
 import type { Item, Place, Step, Walkthrough } from './walkthrough.ts';
 
 const PLACES: Place[] = ['left', 'middle', 'right'];
-const STATES = { new: 'New', gone: 'Deleted', bad: 'Problem', good: 'OK' };
+const STATES = { new: 'New', gone: 'Gone', bad: 'Problem', good: 'OK' };
 
 interface PlayerProps {
   walkthrough: Walkthrough;

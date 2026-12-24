@@ -394,18 +394,16 @@ mark {
   background: linear-gradient(var(--control-line), var(--control-line)) center / 100% 1px no-repeat;
 }
 
-.move.from-left.to-right,
-.move.from-right.to-left {
+/* With :where(), the single column for phones below still wins. */
+.move:where(.from-left.to-right, .from-right.to-left) {
   grid-column: 1 / 4;
 }
 
-.move.from-left.to-middle,
-.move.from-middle.to-left {
+.move:where(.from-left.to-middle, .from-middle.to-left) {
   grid-column: 1 / 3;
 }
 
-.move.from-middle.to-right,
-.move.from-right.to-middle {
+.move:where(.from-middle.to-right, .from-right.to-middle) {
   grid-column: 2 / 4;
 }
 
@@ -516,10 +514,6 @@ mark {
 
 .person .is-bad .state {
   color: var(--danger);
-}
-
-.person .is-gone dd {
-  text-decoration: line-through;
 }
 
 .player-controls {

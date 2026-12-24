@@ -5,7 +5,7 @@ export type Place = 'left' | 'middle' | 'right';
 export interface Item {
   label: string;
   value: string;
-  /** "bad" is something that should not have happened. "gone" was deleted. */
+  /** "bad" is something that should not have happened. "gone" was deleted or given away. */
   state?: 'new' | 'gone' | 'bad' | 'good';
 }
 
