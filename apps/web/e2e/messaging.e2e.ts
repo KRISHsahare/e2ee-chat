@@ -122,7 +122,8 @@ test('messages: reply, react, edit, pin, forward, delete, typing and read', asyn
 });
 
 test('conversations: search, archive and mute', async ({ browser }) => {
-  test.setTimeout(75_000);
+  // Sending and collecting 131 messages alone took 71 seconds in WebKit on GitHub.
+  test.setTimeout(150_000);
   const [hal, ivy] = await Promise.all([signUp(browser, 'hal'), signUp(browser, 'ivy')]);
   await befriend(hal, ivy, ['hal', 'ivy']);
   await send(hal, 'The needle');
