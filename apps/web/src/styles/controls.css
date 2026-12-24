@@ -217,13 +217,64 @@ dialog {
   overflow-wrap: anywhere;
 }
 
-dialog[open],
-dialog[open]::backdrop {
-  animation: appear var(--normal) ease-out;
-}
-
 dialog::backdrop {
   background: rgb(0 0 0 / 55%);
+}
+
+dialog,
+dialog::backdrop {
+  opacity: 0;
+  transition:
+    opacity 150ms var(--ease-out),
+    scale 150ms var(--ease-out);
+}
+
+dialog[open],
+dialog[open]::backdrop {
+  opacity: 1;
+  transition-duration: 200ms;
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+/* Not the viewer, whose photo grows by itself, and not the menu that opens many times a day. */
+@media (prefers-reduced-motion: no-preference) {
+  dialog:not(.viewer, .message-actions) {
+    scale: 0.97;
+  }
+
+  dialog[open]:not(.viewer, .message-actions) {
+    scale: 1;
+
+    @starting-style {
+      scale: 0.97;
+    }
+  }
+}
+
+/* Leaving needs a browser that can keep a closed dialog above the page. Others close it at once. */
+@supports (overlay: auto) {
+  dialog,
+  dialog::backdrop {
+    transition:
+      opacity 150ms var(--ease-out),
+      scale 150ms var(--ease-out),
+      display 150ms allow-discrete,
+      overlay 150ms allow-discrete;
+  }
+}
+
+/* Meanwhile, the page below already works. */
+dialog:not([open]) {
+  pointer-events: none;
+}
+
+/* Opened or closed with the keyboard, it is there or gone at once. */
+:root:has(:focus-visible) dialog,
+:root:has(:focus-visible) dialog::backdrop {
+  transition-duration: 0s;
 }
 
 dialog h2 {

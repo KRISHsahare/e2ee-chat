@@ -29,6 +29,7 @@ The project is now called AEGIS. The next release will be 2.0.
 - A photo grows out of its preview when it is opened, and the reply bar rises out of the message box
 - Reactions sit on the edge of the message, so they hardly move the others, and a new one from someone else fades in
 - Voice messages: the bars darken smoothly, play and pause fade into each other, and the clock appears only if loading takes a moment
+- Dialogs fade out in Chrome and Edge instead of disappearing in one frame. Opened or closed with the keyboard, they are there or gone at once
 - Scripts and styles are sent compressed and kept by the browser. The app needs 124 KB of JavaScript instead of 471 KB on the first visit
 - The server reuses its database queries, and passes on about 10 % more messages
 

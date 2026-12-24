@@ -1,9 +1,11 @@
 # AEGIS: motion in the navigation
 
 This report looks at how people move around in AEGIS: the sidebar, the main sections, side panels, menus
-and dialogs. It only contains suggestions. No code was changed.
+and dialogs. It only contains suggestions. It changes no code itself.
 
 - **Checked:** commit `7393b97`, on the branch `feat/swipe-to-reply`. Paths start at `apps/web/src/`.
+- **Built since then:** corrections A to C and suggestion 1 (dialogs), with browser tests. Their descriptions show
+  the state before.
 - **Method:** Emil Kowalski's rules. An idea has to pass four questions: how often people see it, why it
   moves, whether it stays fast, and whether motion helps there.
 - **See also:** [AEGIS_ANIMATION_OPPORTUNITIES.md](AEGIS_ANIMATION_OPPORTUNITIES.md) for the whole app and
@@ -90,7 +92,7 @@ Both use `--ease-out`, which is `cubic-bezier(0.23, 1, 0.32, 1)` (`styles/tokens
 
 ### 1. Dialogs: entry and dismissal
 
-The first report already proposed this, and it is not built yet. New are the two exceptions and the
+The first report already proposed this, but it was not built at the time. New are the two exceptions and the
 keyboard rule.
 
 | Detail             | Value                                                                                     |

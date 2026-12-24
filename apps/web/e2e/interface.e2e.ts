@@ -127,6 +127,53 @@ test('settings: theme, copying the username and deleting the account', async ({ 
   await expect(page.getByLabel('Choose a username')).toBeVisible();
 });
 
+test('dialogs move with a mouse, but are there at once with the keyboard', async ({ browser }) => {
+  test.skip(!isChrome, 'Other browsers close dialogs at once, or cannot be tested reliably');
+  const page = await signUp(browser, 'dia_ida', { viewport: { width: 1100, height: 700 } });
+  await page.getByRole('link', { name: 'Settings' }).click();
+  /** What moved since the last call. */
+  const moved = await page.evaluateHandle(() => {
+    const seen: string[] = [];
+    document.addEventListener('transitionrun', ({ target, propertyName, pseudoElement }) => {
+      if (!(target instanceof HTMLDialogElement) || pseudoElement) return;
+      if (!['opacity', 'scale'].includes(propertyName)) return;
+      seen.push(`${target.open ? 'in' : 'out'} ${propertyName}`);
+    });
+    return seen;
+  });
+  const next = async () => {
+    // Nothing may still be running, and events of the last frame have to arrive.
+    await page.waitForTimeout(300);
+    return moved.evaluate((seen) => seen.splice(0).sort());
+  };
+  const open = page.getByRole('button', { name: 'Delete account' });
+  const keep = page.getByRole('button', { name: 'Keep account' });
+
+  await open.click();
+  expect(await next()).toEqual(['in opacity', 'in scale']);
+  await keep.click();
+  await expect(open).toBeFocused();
+  // The page works while the dialog leaves.
+  await page.getByLabel('Dark').click({ force: true });
+  await expect(page.getByLabel('Dark')).toBeChecked({ timeout: 100 });
+  expect(await next()).toEqual(['out opacity', 'out scale']);
+  await expect(page.locator('dialog:visible')).toHaveCount(0);
+
+  await open.press('Enter');
+  await expect(keep).toBeFocused();
+  expect(await next()).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+  expect(await next()).toEqual([]);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.getByRole('heading', { name: 'Settings', level: 2 }).click();
+  await open.click();
+  expect(await next()).toEqual(['in opacity']);
+  await keep.click();
+  expect(await next()).toEqual(['out opacity']);
+});
+
 test('a user called settings can be written to', async ({ browser }) => {
   const [paula] = await Promise.all([signUp(browser, 'paula'), signUp(browser, 'settings')]);
   await openChat(paula, 'settings');
@@ -156,6 +203,7 @@ test('details: undo the verification and delete the chat', async ({ browser }) =
   await quinn.getByLabel('Message to rosa').fill('An unsent draft');
   await quinn.getByRole('button', { name: 'Delete chat' }).click();
   await quinn.getByRole('button', { name: 'Keep the chat' }).click();
+  await expect(quinn.locator('dialog:visible')).toHaveCount(0);
   await expect(message(quinn, 'Hi Rosa')).toBeVisible();
   await quinn.getByRole('button', { name: 'Delete chat' }).click();
   await quinn.getByRole('dialog').getByRole('button', { name: 'Delete chat' }).click();
