@@ -67,8 +67,10 @@
   transition: background var(--fast);
 }
 
-.conversation:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .conversation:hover {
+    background: var(--hover);
+  }
 }
 
 .conversation[aria-current] {

@@ -5,6 +5,8 @@
   background: var(--page);
   color: var(--ink);
   -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent; /* Pressed controls fade instead, see below. */
+  overscroll-behavior: none; /* Pulling down would reload the page, and lock the app. */
 }
 
 *,
@@ -49,9 +51,39 @@ a {
 
 input,
 textarea,
+select,
 button {
   font: inherit;
   color: inherit;
+}
+
+/* Also next to small text: iPhones zoom into a field below 16 pixels, and stay there. */
+input,
+textarea,
+select {
+  font-size: var(--text-md);
+}
+
+/* No waiting for a second tap. Zooming with two fingers still works. */
+a,
+button,
+label {
+  touch-action: manipulation;
+}
+
+a:active,
+button:not(:disabled):active {
+  opacity: 0.6;
+}
+
+/* Holding a finger on a control neither selects its text nor opens the menu for links. */
+button,
+.icon-button,
+.conversation,
+.tabs a {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 :focus-visible {

@@ -339,8 +339,10 @@ button.quote {
   cursor: pointer;
 }
 
-.emojis button:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .emojis button:hover {
+    background: var(--hover);
+  }
 }
 
 .emojis button[aria-pressed='true'] {

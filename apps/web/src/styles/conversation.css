@@ -60,8 +60,10 @@
   cursor: pointer;
 }
 
-.safety-button:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .safety-button:hover {
+    background: var(--hover);
+  }
 }
 
 .safety-button.is-verified {
@@ -283,8 +285,10 @@
   cursor: pointer;
 }
 
-.pinned:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .pinned:hover {
+    background: var(--hover);
+  }
 }
 
 .pinned-text {

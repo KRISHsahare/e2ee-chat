@@ -250,6 +250,7 @@ function RestoreForm({ client }: { client: ChatClient }) {
         value={code}
         autoComplete="off"
         autoCapitalize="characters"
+        autoCorrect="off"
         spellCheck={false}
         aria-describedby="backup-hint backup-result"
         onChange={({ target }) => {

@@ -161,8 +161,10 @@ body {
   cursor: pointer;
 }
 
-.byte-grid button:hover {
-  border-color: var(--control-line);
+@media (hover: hover) and (pointer: fine) {
+  .byte-grid button:hover {
+    border-color: var(--control-line);
+  }
 }
 
 .byte-grid button[aria-pressed='true'] {
@@ -321,8 +323,10 @@ mark {
   text-decoration: none;
 }
 
-.collection-list a:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .collection-list a:hover {
+    background: var(--hover);
+  }
 }
 
 .collection-list a[aria-current] {

@@ -186,8 +186,10 @@
   cursor: pointer;
 }
 
-.speed:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .speed:hover {
+    background: var(--hover);
+  }
 }
 
 .recorder {

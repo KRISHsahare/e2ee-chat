@@ -53,8 +53,10 @@ input[aria-invalid='true'] {
     transform var(--fast);
 }
 
-.button:hover {
-  background: color-mix(in oklab, var(--action), var(--surface) 15%);
+@media (hover: hover) and (pointer: fine) {
+  .button:hover {
+    background: color-mix(in oklab, var(--action), var(--surface) 15%);
+  }
 }
 
 .button:active {
@@ -72,8 +74,10 @@ input[aria-invalid='true'] {
   color: var(--ink);
 }
 
-.button.is-quiet:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .button.is-quiet:hover {
+    background: var(--hover);
+  }
 }
 
 .button.is-danger {
@@ -81,8 +85,10 @@ input[aria-invalid='true'] {
   color: var(--danger-ink);
 }
 
-.button.is-danger:hover {
-  background: color-mix(in oklab, var(--danger), var(--surface) 15%);
+@media (hover: hover) and (pointer: fine) {
+  .button.is-danger:hover {
+    background: color-mix(in oklab, var(--danger), var(--surface) 15%);
+  }
 }
 
 /* A button or link that is only an icon */
@@ -100,7 +106,13 @@ input[aria-invalid='true'] {
   cursor: pointer;
 }
 
-.icon-button:hover,
+@media (hover: hover) and (pointer: fine) {
+  .icon-button:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+}
+
 .icon-button[aria-current] {
   background: var(--hover);
   color: var(--ink);
@@ -334,8 +346,10 @@ input[type='checkbox'] {
   cursor: pointer;
 }
 
-.pick-list label:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .pick-list label:hover {
+    background: var(--hover);
+  }
 }
 
 .pick-name {
@@ -361,8 +375,10 @@ input[type='checkbox'] {
   cursor: pointer;
 }
 
-.action:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .action:hover {
+    background: var(--hover);
+  }
 }
 
 .quote-text {
@@ -401,8 +417,10 @@ input[type='checkbox'] {
   text-decoration: none;
 }
 
-.members a:hover {
-  text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+  .members a:hover {
+    text-decoration: underline;
+  }
 }
 
 .compare {
@@ -449,8 +467,10 @@ input[type='checkbox'] {
   text-decoration: none;
 }
 
-.tabs a:hover {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .tabs a:hover {
+    color: var(--ink);
+  }
 }
 
 .tabs a[aria-current] {

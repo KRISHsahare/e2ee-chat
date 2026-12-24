@@ -73,6 +73,7 @@ export function SignUpScreen({ lostUsername, onSignUp }: SignUpScreenProps) {
           }}
           autoComplete="off"
           autoCapitalize="none"
+          autoCorrect="off"
           spellCheck={false}
           autoFocus
           aria-describedby={`${hintId} ${errorId}`}

@@ -168,6 +168,7 @@ function PassphraseForm({
         value={value}
         autoComplete={autoComplete}
         autoCapitalize="none"
+        autoCorrect="off"
         spellCheck={false}
         aria-describedby={`${id}hint ${id}error`}
         onChange={({ target }) => {

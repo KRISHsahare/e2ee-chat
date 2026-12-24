@@ -248,7 +248,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-.bars > button:hover,
+@media (hover: hover) and (pointer: fine) {
+  .bars > button:hover {
+    background: var(--hover);
+  }
+}
+
 .bars > [aria-pressed='true'] {
   background: var(--hover);
 }

@@ -87,6 +87,24 @@ test('settings: theme, copying the username and deleting the account', async ({ 
   await page.reload();
   await expect(page.getByLabel('Dark')).toBeChecked();
   expect(await scheme()).toBe('dark');
+  /** Whether the bars of a phone's browser get the colour of the page. */
+  const barsMatch = () =>
+    page.evaluate(() => {
+      const bars = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
+      const probe = document.createElement('i');
+      probe.style.color = bars.find(({ media }) => matchMedia(media).matches)?.content ?? '';
+      document.body.append(probe);
+      const { color } = getComputedStyle(probe);
+      probe.remove();
+      return color === getComputedStyle(document.documentElement).backgroundColor;
+    });
+  expect(await barsMatch()).toBe(true);
+  await page.getByLabel('Light').check();
+  expect(await barsMatch()).toBe(true);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  expect(await barsMatch()).toBe(true);
+  await page.getByLabel('Automatic').check();
+  expect(await barsMatch()).toBe(true);
   await page.getByRole('button', { name: 'Copy username' }).click();
   await expect(page.getByText('Copied')).toBeVisible();
   if (isChrome) {
@@ -190,6 +208,37 @@ test('new messages in other chats are signalled', async ({ browser }) => {
   await expect(uma.getByRole('link', { name: /will/ })).toBeFocused();
   await uma.getByRole('link', { name: /vera/ }).click();
   await expect(uma).toHaveTitle('AEGIS');
+});
+
+test('phones: a tap leaves no hover colour, and no field makes the page zoom in', async ({
+  browser,
+}) => {
+  const page = await signUp(browser, 'tapper', PHONE);
+  /** iPhones zoom into fields with text below 16 pixels. */
+  const smallFields = () =>
+    page
+      .locator('input:not([type=checkbox], [type=radio], [type=range]), textarea, select')
+      .evaluateAll((fields) =>
+        fields
+          .filter((field) => parseFloat(getComputedStyle(field).fontSize) < 16)
+          .map(({ id }) => id),
+      );
+  expect(await smallFields()).toEqual([]);
+
+  await page.goto('/#security-events');
+  await expect(page.getByLabel('Severity')).toBeVisible();
+  expect(await smallFields()).toEqual([]);
+
+  if (!isChrome) return; // The others do not pretend to be a phone without a mouse.
+  await page.goto('/#settings');
+  const button = page.getByRole('button', { name: 'Save profile' });
+  const colour = () => button.evaluate((element) => getComputedStyle(element).backgroundColor);
+  const before = await colour();
+  await button.tap();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.waitForTimeout(300); // Longer than the colour takes to change.
+  expect(await button.evaluate((element) => element.matches(':hover'))).toBe(true);
+  expect(await colour()).toBe(before);
 });
 
 test('phones: Enter starts a new line, and an open chat shows that it is offline', async ({
