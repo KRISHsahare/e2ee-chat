@@ -50,6 +50,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(eva.getByText('Compared by you')).toBeVisible();
       await check(eva, 'details');
       await eva.goto('/#settings');
+      await expect(eva.getByRole('heading', { name: 'Settings', level: 2 })).toBeVisible();
       await check(eva, 'settings');
       await eva.getByRole('button', { name: 'Delete account' }).click();
       await check(eva, 'dialog');

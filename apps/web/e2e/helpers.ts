@@ -58,7 +58,10 @@ export const PHONE: BrowserContextOptions = {
   hasTouch: true,
 };
 
-/** Runs the automatic accessibility rules, and checks that nothing scrolls sideways. */
+/**
+ * Runs the automatic accessibility rules, and checks that nothing scrolls sideways. The screen has
+ * to be there already, or it may fade in during the check.
+ */
 export async function check(page: Page, screen: string): Promise<void> {
   // Colours are wrong while something fades in. It may also be cancelled.
   await page.evaluate(() =>

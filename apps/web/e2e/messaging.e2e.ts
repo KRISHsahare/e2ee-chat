@@ -53,6 +53,7 @@ test('contacts: ask, accept, see the profile, block and unblock', async ({ brows
   await expect(message(ada, 'Can you hear me?')).toContainText('You cannot exchange messages');
   await expect(message(ben, 'Can you hear me?')).toHaveCount(0);
   await ben.goto('/#contacts');
+  await expect(ben.getByRole('heading', { name: 'Contacts', level: 2 })).toBeVisible();
   await check(ben, 'contacts');
   await shot(ben, 'contacts');
   // The server has to know before the message is sent again.
@@ -340,6 +341,7 @@ for (const [size, options] of [
     await shot(kim, `group-${size}`);
 
     await jan.getByRole('main').getByRole('link', { name: 'Details' }).click();
+    await expect(jan.getByRole('heading', { name: 'Details', level: 2 })).toBeVisible();
     await check(jan, 'details of a group');
     await shot(jan, 'group-details');
     await jan.getByRole('button', { name: `Manage ${names[2]}` }).click();
@@ -575,6 +577,7 @@ test('notifications follow the settings and hide the text', async ({ browser }) 
   const [mia, noah] = await Promise.all([signUp(browser, 'mia'), signUp(browser, 'noah')]);
   await befriend(mia, noah, ['mia', 'noah']);
   await noah.goto('/#settings');
+  await expect(noah.getByRole('heading', { name: 'Settings', level: 2 })).toBeVisible();
   await check(noah, 'settings');
   await shot(noah, 'settings');
   await send(mia, 'Private words');
