@@ -4,8 +4,10 @@ This report looks at eleven moments of the chat and says what should move, what 
 why. It only contains suggestions. No code was changed.
 
 - **Checked:** commit `fe9958e`, on the branch `feat/swipe-to-reply`. Paths start at `apps/web/src/`.
-- **Built since then:** numbers 1 to 5, with browser tests. Their descriptions show the state before.
+- **Built since then:** numbers 1 to 6, with browser tests. Their descriptions show the state before.
   Number 1 uses WAAPI in `ui/motion.ts` instead of CSS, because only the code knows which message is new.
+  In number 6, the first reaction still moves the older messages, but less than 20 px instead of 36 px:
+  without any extra room it would cover the next message.
 - **Method:** Emil Kowalski's rules. An idea has to pass four questions: how often people see it, why it
   moves, whether it stays fast, and whether motion helps there.
 - **See also:** [AEGIS_ANIMATION_OPPORTUNITIES.md](AEGIS_ANIMATION_OPPORTUNITIES.md) covers the whole
@@ -337,8 +339,8 @@ suggestions there:
 | 4. Reply bar                     | Works, with the focus in the message box from the start             |
 | 5. Photo out of its preview      | Works with the app's real security policy. No scroll bars appeared. |
 
-**Not tried:** the rule for the first message of a group, the fixed width of the status, the reactions, the
-voice messages, closing a photo in the middle, and reduced motion. Firefox, Safari and real phones were not
+**Not tried for this report:** the rule for the first message of a group, the fixed width of the status, the
+reactions, the voice messages, closing a photo in the middle, and reduced motion. Firefox, Safari and real phones were not
 tested. Whether the place really stays where it is while you read older messages should be checked in Safari,
 because browsers handle that differently.
 
@@ -348,5 +350,5 @@ day.
 
 ## Where to start
 
-Numbers 1 to 5 are built. Next would be number 6, the reactions, and its first part matters more. Decide on
-the button for new messages separately, because it is a new function.
+Numbers 1 to 6 are built. Number 7, the voice messages, is optional. Decide on the button for new messages
+separately, because it is a new function.

@@ -280,22 +280,34 @@ button.quote {
   cursor: pointer;
 }
 
+/* They cover the empty bottom edge of the bubble, so the first one hardly moves other messages. */
 .reactions {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
-  padding-block-start: var(--space-1);
+  gap: var(--space-2) var(--space-1);
+  margin-block-start: -0.4rem;
+  padding-inline: var(--space-2);
 }
 
 .reactions button {
+  position: relative;
   min-inline-size: 2.25rem;
-  min-block-size: 2rem;
+  min-block-size: 1.5rem;
   padding: 0 var(--space-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--raised);
   font-size: var(--text-sm);
+  line-height: 1;
   cursor: pointer;
+}
+
+/* Easier to hit than it looks. */
+.reactions button::after {
+  position: absolute;
+  inset: -0.25rem 0;
+  content: '';
 }
 
 .reactions button[aria-pressed='true'] {

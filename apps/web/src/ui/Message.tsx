@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useRef } from 'react';
 import {
   type MessageStatus,
   type Problem,
@@ -9,6 +9,7 @@ import {
 import { Attachment, type OpenFile } from './Attachment.tsx';
 import { Icon, type IconName } from './Icon.tsx';
 import { formatMoment, formatTime } from './format.ts';
+import { useNewReactions } from './motion.ts';
 import { useSwipe } from './swipe.ts';
 import { countOf, describeTime, excerpt } from './texts.ts';
 
@@ -255,11 +256,13 @@ function Reactions({
   us: string;
   onReact: MessageProps['onReact'];
 }) {
+  const list = useRef<HTMLUListElement>(null);
+  useNewReactions(list);
   const users = Map.groupBy(Object.keys(reactions), (user) => reactions[user]?.emoji ?? null);
   users.delete(null);
   if (users.size === 0) return null;
   return (
-    <ul className="reactions" aria-label="Reactions">
+    <ul ref={list} className="reactions" aria-label="Reactions">
       {Array.from(users, ([emoji, names]) => {
         const isOurs = names.includes(us);
         const label = names.map((name) => (name === us ? 'you' : name)).join(', ');

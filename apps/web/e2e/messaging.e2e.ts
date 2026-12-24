@@ -456,6 +456,71 @@ test('the chat stays calm while messages arrive and are sent', async ({ browser 
   expect(pale, 'and becomes pale').not.toBe(slow[0]?.colour);
 });
 
+test('a new reaction fades in on the edge of the message', async ({ browser }) => {
+  const [kim, leo] = await Promise.all([
+    signUp(browser, 'rea_kim', { viewport: { width: 320, height: 640 } }),
+    signUp(browser, 'rea_leo'),
+  ]);
+  await befriend(kim, leo, ['rea_kim', 'rea_leo']);
+  await send(kim, 'Older');
+  await send(kim, 'Shall we meet at the station');
+  await expect(message(kim, 'station')).toContainText('Read');
+  await kim.evaluate(() => {
+    const faded = new Set<string>();
+    Object.assign(window, { faded });
+    const look = () => {
+      for (const { effect } of document.getAnimations()) {
+        if (!(effect instanceof KeyframeEffect) || !effect.target?.matches('.reactions > li'))
+          continue;
+        faded.add(
+          `${effect.target.textContent} ${String(effect.getKeyframes()[0]?.['transform'])}`,
+        );
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  const faded = () => kim.evaluate(() => [...(window as unknown as { faded: string[] }).faded]);
+  const chip = (emoji: string) => message(kim, 'station').getByRole('button', { name: emoji });
+  const top = () => message(kim, 'Older').evaluate((one) => one.getBoundingClientRect().top);
+
+  const before = await top();
+  await act(leo, 'station', '👍');
+  await expect(chip('👍')).toBeVisible();
+  expect(await faded()).toEqual([expect.stringMatching(/👍.*scale/u)]);
+  expect(before - (await top()), 'the others hardly move').toBeLessThan(20);
+  const hidden = await message(kim, 'station').evaluate((one) => {
+    const bottom = (selector: string) =>
+      one.querySelector(selector)?.getBoundingClientRect().bottom ?? 0;
+    const start = one.querySelector('.reactions')?.getBoundingClientRect().top ?? 0;
+    return { edge: bottom('.message-body') - start, time: bottom('.message-meta') - start };
+  });
+  expect(hidden.edge, 'it sits on the edge').toBeGreaterThan(0);
+  expect(hidden.time, 'and does not cover the time').toBeLessThanOrEqual(0.5);
+  await shot(kim, 'reaction-narrow');
+
+  // One more of the same, and our own ones, are there at once.
+  await chip('👍').click();
+  await expect(chip('👍')).toContainText('2');
+  await act(kim, 'station', '❤️');
+  await expect(chip('❤️')).toBeVisible();
+  await act(leo, 'station', '❤️');
+  await expect(chip('❤️')).toContainText('2');
+  expect(await faded()).toHaveLength(1);
+
+  await kim.getByRole('link', { name: 'Back to the chats' }).click();
+  await openChat(kim, 'rea_leo');
+  await expect(chip('❤️')).toBeVisible();
+  expect(await faded(), 'nothing fades in an opened chat').toHaveLength(1);
+
+  await kim.emulateMedia({ reducedMotion: 'reduce' });
+  await act(leo, 'station', '👍');
+  await expect(chip('👍')).toBeVisible();
+  const last = (await faded()).slice(1);
+  expect(last, 'only a fade').toEqual([expect.not.stringContaining('scale')]);
+  await check(kim, 'reactions');
+});
+
 test('notifications leave the way they came, and the others close the gap', async ({ browser }) => {
   const [una, viv, wyn] = await Promise.all(
     ['una', 'viv', 'wyn'].map((name) => signUp(browser, name)),

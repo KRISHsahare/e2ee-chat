@@ -93,6 +93,23 @@ export function useArrival(
   }, [isLoaded, seq, mayFade, scroller]);
 }
 
+/** Fades in an emoji that someone else adds while the message is shown, but not one more of it. */
+export function useNewReactions(list: RefObject<HTMLUListElement | null>): void {
+  const known = useRef<Set<Element>>(undefined);
+  useLayoutEffect(() => {
+    const before = known.current;
+    known.current = new Set(list.current?.children);
+    if (!before) return;
+    for (const item of known.current) {
+      if (before.has(item) || item.querySelector('[aria-pressed="true"]')) continue;
+      item.animate(
+        { opacity: [0, 1], transform: [isReduced() ? 'none' : 'scale(0.95)', 'none'] },
+        { duration: 180, easing: EASE_OUT },
+      );
+    }
+  });
+}
+
 /** Lets the photo of a viewer grow out of its preview in the same message, if there is one. */
 export function useGrowth(viewer: RefObject<HTMLElement | null>): void {
   useEffect(() => {
