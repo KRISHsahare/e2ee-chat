@@ -421,6 +421,57 @@ test('changes that cannot be stored are reported, and nothing is lost', async ({
   await expect(hugo.getByLabel('Choose a username')).toBeVisible();
 });
 
+test('narrow windows: going back leads to where it started', async ({ browser }) => {
+  const [mia, noa] = await Promise.all([
+    signUp(browser, 'nav_mia', { viewport: { width: 700, height: 560 } }),
+    signUp(browser, 'nav_noa'),
+  ]);
+  await openChat(noa, 'nav_mia');
+  for (let index = 10; index < 35; index++) await send(noa, `Line ${String(index)}`);
+  await mia.getByRole('link', { name: /nav_noa/ }).click();
+  await expect(message(mia, 'Line 34')).toBeVisible();
+
+  // The same place, also if a message arrived in the meantime.
+  await mia.locator('.scroller').evaluate((scroller) => {
+    scroller.scrollTop = -300;
+  });
+  const place = () =>
+    message(mia, 'Line 22').evaluate((one) => Math.round(one.getBoundingClientRect().top));
+  const before = await place();
+  for (const text of ['', 'Line 35']) {
+    await mia.getByRole('main').getByRole('link', { name: 'Details' }).click();
+    await expect(mia.getByRole('heading', { name: 'Details' })).toBeFocused();
+    if (text) {
+      await send(noa, text);
+      await expect(mia.locator('.message', { hasText: text })).toHaveCount(1);
+    }
+    await mia.getByRole('link', { name: 'Close details' }).click();
+    await expect(message(mia, 'Line 22')).toBeVisible();
+    expect(Math.abs((await place()) - before), text || 'nothing new').toBeLessThanOrEqual(2);
+  }
+
+  await mia.getByRole('link', { name: 'Back to the chats' }).click();
+  await expect(mia.getByRole('link', { name: /nav_noa/ })).toBeFocused();
+  for (const name of [/^Settings/, /^Security/, /^Contacts/, /^New group/]) {
+    const link = mia.locator('.sidebar').getByRole('link', { name });
+    await link.press('Enter');
+    await expect(mia.getByRole('heading', { level: 2 })).toBeFocused();
+    await mia.getByRole('link', { name: 'Back to the chats' }).press('Enter');
+    await expect(link).toBeFocused();
+  }
+
+  // From one page to the next, the focus goes there and not back.
+  await mia.setViewportSize({ width: 1100, height: 560 });
+  await mia.getByRole('link', { name: 'Settings', exact: true }).click();
+  await mia.getByRole('link', { name: 'Open security' }).click();
+  await expect(mia.getByRole('heading', { name: 'Security', level: 2 })).toBeFocused();
+  // Panels stand beside each other, so the right one is marked.
+  const panel = mia.locator('.panel', { has: mia.locator('#backup-title') });
+  await expect(panel).toHaveCSS('outline-style', 'none');
+  await mia.getByRole('button', { name: 'Go to backup' }).click();
+  await expect(panel).toHaveCSS('outline-style', 'solid');
+});
+
 test('chats that cannot be read are reported instead of loading forever', async ({ browser }) => {
   const page = await signUp(browser, 'jule');
   page.removeAllListeners('console');

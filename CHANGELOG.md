@@ -34,6 +34,9 @@ The project is now called AEGIS. The next release will be 2.0.
 
 ### Fixed
 
+- Closing the details of a chat in a narrow window showed its oldest message instead of the place where you were
+- After "Back to the chats", the keyboard started at the top of the page again. Now it continues at the link that opened the page
+- The security page did not show which part a button such as "Go to backup" had jumped to
 - In Safari, the app did not lock itself after the chosen time if the page kept changing below a mouse that lay still
 - The sign-up page said to wait an hour when only the login limit of one minute was reached
 - Someone without an account could test 30 names a minute through the login. Now it is 60 names that do not exist in an hour, for each address

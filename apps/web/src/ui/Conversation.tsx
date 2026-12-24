@@ -27,6 +27,7 @@ import {
   useFocusIfLost,
   useIsOnline,
   useIsTyping,
+  useKeptPlace,
   useMessages,
   usePinned,
   useStatus,
@@ -79,6 +80,7 @@ export function Conversation({
   const scroller = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useFocusIfLost(heading, isShown);
+  useKeptPlace(scroller, isShown);
   const newest = messages?.at(-1);
   useArrival(
     newest && {

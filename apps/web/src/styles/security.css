@@ -13,6 +13,17 @@
   background: var(--raised);
 }
 
+/* Leaves room for the panel's edge above the title. */
+.security .panel > h3 {
+  scroll-margin-block-start: var(--space-6);
+}
+
+/* Reached with a button above. Panels stand beside each other, so the right one is marked. */
+.security .panel:has(> h3:focus) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .security .panel > :is(ul, dl, p, div) {
   max-inline-size: 100%;
 }
