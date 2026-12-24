@@ -79,7 +79,8 @@ A library would only make sense for springs, or for several lists whose items le
   the same. So put each movement into `no-preference`, or limit the transition to `opacity` in `reduce`.
 - **Keyboard:** dialogs, the details and confirmations are there at once. The rule is
   `:root:has(:focus-visible) … { transition-duration: 0s }`. In the Lab, "Next step" does the same, but "Play" always
-  shows the motion, because it was asked for.
+  shows the motion, because it was asked for. "Verified" always fades, because browsers do not agree on when
+  `:focus-visible` applies after a dialog closes, and a fade in its place moves nothing.
 - **Focus** never waits for motion. When a focused button disappears, the focus goes to the title of its panel.
 - **Words carry the meaning.** Without any motion or colour, everything is still said.
 - **Nothing flashes, pulses or repeats.**

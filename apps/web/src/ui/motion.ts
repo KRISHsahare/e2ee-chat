@@ -125,7 +125,6 @@ export function useVerifiedFade(
     const before = last.current;
     last.current = { peer, isVerified };
     if (!isVerified || before?.peer !== peer || before.isVerified !== false) return;
-    if (document.querySelector(':focus-visible')) return; // Done with the keyboard.
     for (const part of target.current?.children ?? []) {
       part.animate({ opacity: [0, 1] }, { duration: 180, easing: EASE_OUT });
     }

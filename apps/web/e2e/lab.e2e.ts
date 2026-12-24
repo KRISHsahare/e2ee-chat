@@ -350,11 +350,16 @@ test('the buttons of the player stay where they are', async ({ page }) => {
     const places = () =>
       buttons.evaluateAll((all) =>
         all.map((one) => {
-          const { x, y } = one.getBoundingClientRect();
-          return [x, y + scrollY];
+          // The place in the layout: a pressed button is a little smaller for a moment.
+          const { offsetLeft, offsetTop } = one as HTMLElement;
+          return [offsetLeft, offsetTop];
         }),
       );
     await expect(buttons).toHaveCount(3);
+    // A wide font, because not every computer has the usual one.
+    await buttons.evaluateAll((all) => {
+      for (const one of all) (one as HTMLElement).style.fontFamily = 'Verdana, sans-serif';
+    });
     const first = await places();
     for (const step of [2, 3, 4]) {
       await buttons.last().click();
