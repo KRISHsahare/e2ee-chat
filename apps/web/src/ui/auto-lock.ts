@@ -23,7 +23,7 @@ export function useAutoLock(minutes: number, onLock: () => void): void {
         // Safari also sends this for a mouse that lies still, whenever the page moves below it. An
         // arriving message must not keep the app open, so only a new place counts.
         const before = place;
-        place = [event.screenX, event.screenY].join();
+        place = [event.clientX, event.clientY].join();
         if (before === undefined || before === place) return;
       }
       lastUse = Date.now();

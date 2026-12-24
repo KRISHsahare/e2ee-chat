@@ -42,8 +42,10 @@ test('contacts: ask, accept, see the profile, block and unblock', async ({ brows
   await shot(ben, 'details');
 
   await ben.getByRole('button', { name: 'Block', exact: true }).click();
+  const blocked = ben.waitForResponse(/\/api\/blocks\/ada$/);
   await ben.getByRole('dialog').getByRole('button', { name: 'Block', exact: true }).click();
   await expect(ben.getByText('You blocked ada')).toBeVisible();
+  await blocked; // The page shows it before the server knows.
   await send(ada, 'Can you hear me?');
   await expect(message(ada, 'Can you hear me?')).toContainText('You cannot exchange messages');
   await expect(message(ben, 'Can you hear me?')).toHaveCount(0);
@@ -281,6 +283,7 @@ for (const [size, options] of [
     await expect(jan.getByRole('heading', { name: 'Hiking', level: 2 })).toBeVisible();
 
     await kim.getByRole('link', { name: /Hiking/ }).click();
+    await expect(kim.getByRole('heading', { name: 'Hiking', level: 2 })).toBeVisible();
     await check(kim, 'an invitation');
     await shot(kim, `invitation-${size}`);
     await kim.getByRole('button', { name: 'Join' }).click();
