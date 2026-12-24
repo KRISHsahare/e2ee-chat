@@ -20,6 +20,8 @@ const STATUS: Partial<Record<MessageStatus, { text: string; icon: IconName }>> =
   failed: { text: 'Not sent', icon: 'alert' },
   unreadable: { text: 'Could not decrypt', icon: 'alert' },
 };
+/** The invisible copy keeps room for it, so the message does not change its width with each step. */
+const LONGEST_STEP = 'Delivered';
 const UNDELIVERED = { text: 'Not delivered', icon: 'alert' } as const;
 const BLOCKED = { text: 'Blocked, the keys changed', icon: 'shieldAlert' } as const;
 
@@ -121,7 +123,9 @@ export const Message = memo(
               <p
                 className="message-text"
                 data-time={`${message.expiresIn === undefined ? '' : '\u2003 '}${message.isLate ? 'Arrived late ' : ''}${message.version === undefined ? '' : 'Edited '}${formatTime(sentAt)}`}
-                data-status={shown?.text}
+                data-status={
+                  shown && shown.text.length > LONGEST_STEP.length ? shown.text : LONGEST_STEP
+                }
               >
                 {text}
               </p>

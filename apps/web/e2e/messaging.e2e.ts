@@ -323,6 +323,103 @@ for (const [size, options] of [
   });
 }
 
+test('the chat stays calm while messages arrive and are sent', async ({ browser }) => {
+  const viewport = { width: 1000, height: 420 };
+  const [ivo, jan] = await Promise.all([
+    signUp(browser, 'ivo', { viewport }),
+    signUp(browser, 'jan', { viewport }),
+  ]);
+  await befriend(ivo, jan, ['ivo', 'jan']);
+
+  // Looks at every frame, from now on until the next call.
+  const watch = (page: Page) =>
+    page.evaluate(() => {
+      const seen = {
+        faded: new Set<string>(),
+        tops: [] as number[],
+        steps: [] as { status: string; width: number; colour: string }[],
+      };
+      const view = window as unknown as { seen: typeof seen };
+      const before = view.seen as typeof seen | undefined;
+      view.seen = seen;
+      const look = () => {
+        if (view.seen !== seen) return;
+        for (const { effect } of document.getAnimations()) {
+          const target = effect instanceof KeyframeEffect ? effect.target : null;
+          if (!target?.matches('.entry')) continue;
+          seen.faded.add(target.querySelector('.message-text')?.textContent ?? '');
+        }
+        const messages = [...document.querySelectorAll('.message')];
+        seen.tops.push(messages[0]?.getBoundingClientRect().top ?? 0);
+        const newest = messages.at(-1);
+        const body = newest?.querySelector('.message-body');
+        if (body && newest?.matches('.from-us')) {
+          seen.steps.push({
+            status: newest.querySelector('.message-status-text')?.textContent ?? '',
+            width: body.getBoundingClientRect().width,
+            colour: getComputedStyle(body).backgroundColor,
+          });
+        }
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+      return before && { ...before, faded: [...before.faded] };
+    });
+
+  const settled = () =>
+    expect.poll(() => ivo.evaluate(() => document.getAnimations().length)).toBe(0);
+  await send(jan, 'First');
+  await expect(message(ivo, 'First')).toBeVisible();
+  await settled();
+  await watch(ivo);
+  await send(ivo, 'Answer');
+  await expect(message(ivo, 'Answer')).toContainText('Read');
+  const sent = await watch(ivo);
+  expect(sent?.faded, 'our own message is there at once').toEqual([]);
+  const widths = new Set(sent?.steps.map(({ width }) => width));
+  expect(widths.size, 'the status does not change the width').toBe(1);
+
+  await send(jan, 'Second');
+  await send(jan, 'Third');
+  await expect(message(ivo, 'Third')).toBeVisible();
+  await settled();
+  const arrived = await watch(ivo);
+  expect(arrived?.faded, 'only the first of a group fades in').toEqual(['Second']);
+  const tops = arrived?.tops ?? [];
+  expect(tops, 'the others only move up').toEqual([...tops].sort((a, b) => b - a));
+
+  await ivo.goto('/#settings');
+  await openChat(ivo, 'jan');
+  await expect(message(ivo, 'Third')).toBeVisible();
+  // Ends the group of jan, and is long enough to scroll.
+  await send(ivo, Array.from({ length: 30 }, () => 'Line').join('\n'));
+  await expect(message(ivo, 'Line')).toContainText('Read');
+  await ivo.locator('.scroller').evaluate((scroller) => {
+    scroller.scrollTop = -200;
+  });
+  await send(jan, 'Fourth');
+  await expect(message(ivo, 'Fourth')).toHaveCount(1);
+  const quiet = await watch(ivo);
+  expect(quiet?.faded, 'nothing fades in an opened chat or while reading').toEqual([]);
+
+  // Nothing leaves the browser from now on, so this stays on its way.
+  await ivo.evaluate(() => {
+    WebSocket.prototype.send = () => undefined;
+  });
+  await send(ivo, 'Slow');
+  await expect(message(ivo, 'Slow')).toContainText('Sending');
+  const colour = message(ivo, 'Slow').locator('.message-body');
+  const pale = await colour.evaluate(async (body) => {
+    await Promise.all(body.getAnimations().map((one) => one.finished));
+    return getComputedStyle(body).backgroundColor;
+  });
+  const slow = (await watch(ivo))?.steps.filter(({ status }) => status === 'Sending') ?? [];
+  expect(slow[0]?.colour, 'it starts in the colour of a sent message').toBe(
+    sent?.steps.at(-1)?.colour,
+  );
+  expect(pale, 'and becomes pale').not.toBe(slow[0]?.colour);
+});
+
 test('notifications leave the way they came, and the others close the gap', async ({ browser }) => {
   const [una, viv, wyn] = await Promise.all(
     ['una', 'viv', 'wyn'].map((name) => signUp(browser, name)),

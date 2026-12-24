@@ -1,7 +1,8 @@
 import { type RefObject, useLayoutEffect, useRef } from 'react';
 
-/** Faster than the entrance, which is in layout.css. */
-const TIMING = { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' };
+const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
+/** For notices. Faster than their entrance, which is in layout.css. */
+const TIMING = { duration: 200, easing: EASE_OUT };
 const isReduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
@@ -60,4 +61,34 @@ export function useClosingGaps(list: RefObject<HTMLUListElement | null>): void {
     }
     tops.current = now;
   });
+}
+
+/**
+ * Fades in the newest message, but only the first one of a group from someone else that arrives
+ * while the chat is open and its end is visible. Everything else is there at once.
+ */
+export function useArrival(
+  newest: { seq: number; isFirstFromThem: boolean } | undefined,
+  isLoaded: boolean,
+  scroller: RefObject<HTMLElement | null>,
+): void {
+  const last = useRef<number>(undefined);
+  const seq = newest?.seq ?? 0;
+  const mayFade = newest?.isFirstFromThem ?? false;
+  useLayoutEffect(() => {
+    if (!isLoaded) return;
+    const before = last.current;
+    last.current = seq;
+    // Older than before if the newest one was deleted.
+    if (before === undefined || seq <= before || !mayFade) return;
+    // The scroll area is reversed, so its end is 0.
+    if (!scroller.current || scroller.current.scrollTop < -1) return;
+    document.getElementById(`message-${String(seq)}`)?.parentElement?.animate(
+      {
+        opacity: [0, 1],
+        transform: [isReduced() ? 'none' : 'translateY(0.375rem)', 'none'],
+      },
+      { duration: 180, easing: EASE_OUT },
+    );
+  }, [isLoaded, seq, mayFade, scroller]);
 }

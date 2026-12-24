@@ -7,15 +7,9 @@
   padding-inline: var(--gutter);
 }
 
-.transcript > .entry:last-child {
-  animation: arrive var(--normal) ease-out;
-}
-
-@keyframes arrive {
-  from {
-    opacity: 0;
-    transform: translateY(0.375rem);
-  }
+/* A new message would first get the height above, and then its own, which moves the others twice. */
+.entry:last-child {
+  content-visibility: visible;
 }
 
 .message {
@@ -217,9 +211,18 @@
   clip-path: none;
 }
 
+/* Pale only if sending takes long enough to notice, so fast messages do not flicker. */
 .is-sending .message-body {
   background: var(--marker-soft);
   color: inherit;
+  transition:
+    background-color var(--normal) ease 300ms,
+    color var(--normal) ease 300ms;
+
+  @starting-style {
+    background: var(--marker);
+    color: var(--marker-ink);
+  }
 }
 
 .is-failed .message-body,

@@ -4,7 +4,7 @@ import { type Notice, type Settings, groupIdOf } from '../client/key-store.ts';
 import { APP_NAME } from './Brand.tsx';
 import { Icon } from './Icon.tsx';
 import { SECURITY_LINK, peerLink } from './hooks.ts';
-import { leaveOnRemoval, useClosingGaps } from './notice-motion.ts';
+import { leaveOnRemoval, useClosingGaps } from './motion.ts';
 import { describeNotice } from './texts.ts';
 
 const LIFETIME_MS = 8000;

@@ -17,6 +17,7 @@ import { KeyChangeWarning } from './KeyChangeWarning.tsx';
 import { Message } from './Message.tsx';
 import { MessageActions } from './MessageActions.tsx';
 import { formatDay, isSameDay } from './format.ts';
+import { useArrival } from './motion.ts';
 import { TimerButton } from './Timer.tsx';
 import { countOf, describeEvent, excerpt } from './texts.ts';
 import {
@@ -78,6 +79,15 @@ export function Conversation({
   const scroller = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useFocusIfLost(heading, isShown);
+  const newest = messages?.at(-1);
+  useArrival(
+    newest && {
+      seq: newest.seq,
+      isFirstFromThem: isIncoming(newest) && startsGroup(messages?.at(-2), newest),
+    },
+    messages !== undefined,
+    scroller,
+  );
 
   // Seen only when it is really visible, which it is not behind the details on a phone.
   useEffect(() => {

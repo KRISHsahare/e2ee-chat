@@ -6,7 +6,7 @@ where it would make it worse. It changes no code.
 - **Checked:** commit `e82e9db`, on the branch `feat/swipe-to-reply`. Line numbers refer to it.
 - **Method:** Emil Kowalski's rules for motion. Each idea had to pass four questions, in this order:
   how often people see it, why it moves, whether it stays fast, and whether motion helps there.
-- **Built since then:** number 1, in `ui/notice-motion.ts`. Its description below shows the state before.
+- **Built since then:** number 1, and the correction for arriving messages, in `ui/motion.ts`. Their descriptions below show the state before.
 - **Paths** start at `apps/web/src/`, unless they say something else.
 
 ## Result
@@ -281,7 +281,7 @@ something is my estimate, because the app collects no usage data.
 ## Verdict
 
 AEGIS needs very little motion. People use it every day, and it has to look trustworthy, so calm and
-fast are right. Number 1 is built. Next are correction 1 and number 2. If you stop there, most of the
+fast are right. Number 1 and correction 1 are built. Next is number 2. If you stop there, most of the
 improvement is done. Numbers 3 to 5 round it off, and number 6 is a gift.
 
 To turn a row into a plan that can be built: `improve-animations plan <suggestion>`, for example
