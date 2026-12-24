@@ -8,6 +8,9 @@ import { WebSocket as NodeWebSocket } from 'ws';
 import { ChatClient } from '../src/client/chat-client.ts';
 import { ARRIVED, message, openChat, send, signUp } from './helpers.ts';
 
+// Otherwise the pages of all tests stay open until the end, which slows the later ones down.
+test.afterEach(({ browser }) => Promise.all(browser.contexts().map((context) => context.close())));
+
 test('a browser and Node.js understand each other', async ({ browser, baseURL }) => {
   if (baseURL === undefined) throw new Error('No address');
   let cookie = '';

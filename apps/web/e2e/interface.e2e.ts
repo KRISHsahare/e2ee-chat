@@ -73,6 +73,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }
 }
 
+// Otherwise the pages of all tests stay open until the end, which slows the later ones down.
+test.afterEach(({ browser }) => Promise.all(browser.contexts().map((context) => context.close())));
+
 test('settings: theme, copying the username and deleting the account', async ({ browser }) => {
   const page = await signUp(browser, 'olga', {
     colorScheme: 'light',

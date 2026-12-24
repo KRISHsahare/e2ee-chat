@@ -82,6 +82,9 @@ const isVisible = (picture: Locator) =>
     .poll(() => picture.evaluate((element) => (element as HTMLImageElement).naturalWidth))
     .toBeGreaterThan(0);
 
+// Otherwise the pages of all tests stay open until the end, which slows the later ones down.
+test.afterEach(({ browser }) => Promise.all(browser.contexts().map((context) => context.close())));
+
 test('photos lose their hidden place, and arrive, open and can be saved', async ({ browser }) => {
   const [ada, ben] = await Promise.all([signUp(browser, 'pho_ada'), signUp(browser, 'pho_ben')]);
   await befriend(ada, ben, ['pho_ada', 'pho_ben']);

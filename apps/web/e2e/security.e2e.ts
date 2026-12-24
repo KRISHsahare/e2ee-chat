@@ -39,6 +39,9 @@ const stored = (page: Page) =>
     return text;
   });
 
+// Otherwise the pages of all tests stay open until the end, which slows the later ones down.
+test.afterEach(({ browser }) => Promise.all(browser.contexts().map((context) => context.close())));
+
 test('a passphrase encrypts the chats, and the app asks for it', async ({ browser }) => {
   const [nora, omar] = await Promise.all([
     signUp(browser, 'sec_nora'),

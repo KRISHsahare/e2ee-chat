@@ -6,6 +6,9 @@ import { openDatabase } from '../../server/src/database.ts';
 import { SERVER_ENV } from '../playwright.config.ts';
 import { ARRIVED, message, openChat, send, signUp } from './helpers.ts';
 
+// Otherwise the pages of all tests stay open until the end, which slows the later ones down.
+test.afterEach(({ browser }) => Promise.all(browser.contexts().map((context) => context.close())));
+
 test('two users sign up, chat, reload and still see their history', async ({ browser }) => {
   const [alice, bob] = await Promise.all([signUp(browser, 'alice'), signUp(browser, 'bob')]);
 

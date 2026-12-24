@@ -18,6 +18,9 @@ const shot = (page: Page, name: string) =>
     ? page.screenshot({ path: `${process.env['SHOTS']}/${name}.png` })
     : Promise.resolve();
 
+// Otherwise the pages of all tests stay open until the end, which slows the later ones down.
+test.afterEach(({ browser }) => Promise.all(browser.contexts().map((context) => context.close())));
+
 test('contacts: ask, accept, see the profile, block and unblock', async ({ browser }) => {
   const [ada, ben] = await Promise.all([signUp(browser, 'ada'), signUp(browser, 'ben')]);
   await ada.goto('/#settings');
