@@ -487,7 +487,8 @@ test('a new reaction fades in on the edge of the message', async ({ browser }) =
   const before = await top();
   await act(leo, 'station', '👍');
   await expect(chip('👍')).toBeVisible();
-  expect(await faded()).toEqual([expect.stringMatching(/👍.*scale/u)]);
+  // It is noticed only with the next frame.
+  await expect.poll(faded).toEqual([expect.stringMatching(/👍.*scale/u)]);
   expect(before - (await top()), 'the others hardly move').toBeLessThan(20);
   const hidden = await message(kim, 'station').evaluate((one) => {
     const bottom = (selector: string) =>
@@ -516,8 +517,8 @@ test('a new reaction fades in on the edge of the message', async ({ browser }) =
   await kim.emulateMedia({ reducedMotion: 'reduce' });
   await act(leo, 'station', '👍');
   await expect(chip('👍')).toBeVisible();
-  const last = (await faded()).slice(1);
-  expect(last, 'only a fade').toEqual([expect.not.stringContaining('scale')]);
+  const last = async () => (await faded()).slice(1);
+  await expect.poll(last, 'only a fade').toEqual([expect.not.stringContaining('scale')]);
   await check(kim, 'reactions');
 });
 
