@@ -83,8 +83,10 @@
   cursor: pointer;
 }
 
-.themes label:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .themes label:hover {
+    background: var(--hover);
+  }
 }
 
 .themes label:has(:checked) {

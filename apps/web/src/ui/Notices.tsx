@@ -4,6 +4,7 @@ import { type Notice, type Settings, groupIdOf } from '../client/key-store.ts';
 import { APP_NAME } from './Brand.tsx';
 import { Icon } from './Icon.tsx';
 import { SECURITY_LINK, peerLink } from './hooks.ts';
+import { leaveOnRemoval, useClosingGaps } from './motion.ts';
 import { describeNotice } from './texts.ts';
 
 const LIFETIME_MS = 8000;
@@ -16,6 +17,32 @@ interface Shown {
   chat: string;
   title: string;
   text: string;
+  /** How many security warnings it stands for. */
+  count?: number;
+}
+
+/**
+ * News about the same chat keeps its place, so that nothing moves under the mouse. Security warnings
+ * share one place too, so it says how many there are, and other notices never push it out.
+ */
+export function withNotice(all: Shown[], next: Shown): Shown[] {
+  const old = all.find(({ chat }) => chat === next.chat);
+  if (old) {
+    const count = (old.count ?? 1) + 1;
+    const news =
+      next.chat === SECURITY_LINK
+        ? {
+            ...next,
+            title: `${String(count)} security warnings`,
+            text: 'Open the Security page to see all of them.',
+            count,
+          }
+        : next;
+    return all.map((one) => (one === old ? news : one));
+  }
+  const isTooMany = all.length >= MAX_SHOWN;
+  const oldest = isTooMany ? all.find(({ chat }) => chat !== SECURITY_LINK) : undefined;
+  return [...all.filter((one) => one !== oldest), next];
 }
 
 /**
@@ -24,6 +51,8 @@ interface Shown {
  */
 export function Notices({ client, openChat }: { client: ChatClient; openChat: string | null }) {
   const [shown, setShown] = useState<Shown[]>([]);
+  const list = useRef<HTMLUListElement>(null);
+  useClosingGaps(list);
   const open = useRef(openChat);
   useEffect(() => {
     open.current = openChat;
@@ -43,7 +72,7 @@ export function Notices({ client, openChat }: { client: ChatClient; openChat: st
       if (!document.hasFocus() && settings.usesSystem && showInSystem(next)) return;
       const isSeen = open.current === chat && document.visibilityState === 'visible';
       if (isSeen) return;
-      setShown((all) => [...all.filter((other) => other.chat !== chat), next].slice(-MAX_SHOWN));
+      setShown((all) => withNotice(all, next));
       if (isSecurity) return; // Stays until the user has dealt with it.
       const timer = setTimeout(() => {
         timers.delete(timer);
@@ -66,11 +95,15 @@ export function Notices({ client, openChat }: { client: ChatClient; openChat: st
   };
 
   return (
-    <ul className="notices">
+    <ul ref={list} className="notices">
       {shown
         .filter(({ chat }) => chat !== openChat)
         .map(({ chat, title, text }) => (
-          <li key={chat} className={chat === SECURITY_LINK ? 'is-security' : ''}>
+          <li
+            key={chat}
+            ref={leaveOnRemoval}
+            className={chat === SECURITY_LINK ? 'is-security' : ''}
+          >
             <button
               type="button"
               className="notice-text"
@@ -85,7 +118,8 @@ export function Notices({ client, openChat }: { client: ChatClient; openChat: st
             <button
               type="button"
               className="icon-button"
-              onClick={() => {
+              onClick={({ currentTarget }) => {
+                focusNext(currentTarget);
                 dismiss(chat);
               }}
             >
@@ -96,6 +130,14 @@ export function Notices({ client, openChat }: { client: ChatClient; openChat: st
         ))}
     </ul>
   );
+}
+
+/** The button is about to disappear, and the keyboard should not start at the top again. */
+function focusNext(button: HTMLElement) {
+  const others = document.querySelectorAll<HTMLElement>('.notices > :not([inert]) > .icon-button');
+  const all = [...others];
+  const index = all.indexOf(button);
+  (all[index + 1] ?? all[index - 1] ?? document.getElementById('conversations'))?.focus();
 }
 
 function isWanted({ kind, chat }: Notice, settings: Settings): boolean {
@@ -111,8 +153,9 @@ export const hasSystemNotices = () => 'Notification' in window;
 function showInSystem({ chat, title, text }: Shown): boolean {
   if (!hasSystemNotices() || Notification.permission !== 'granted') return false;
   try {
-    // The tag replaces an older one about the same chat.
-    const notification = new Notification(title, { body: text, tag: `${APP_NAME}/${chat}` });
+    // The tag replaces an older one about the same chat. Security warnings all stay.
+    const tag = chat === SECURITY_LINK ? '' : `${APP_NAME}/${chat}`;
+    const notification = new Notification(title, { body: text, tag });
     notification.onclick = () => {
       window.focus();
       location.hash = linkTo(chat);

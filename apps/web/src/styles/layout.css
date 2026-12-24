@@ -45,6 +45,34 @@
   gap: var(--space-2) var(--space-3);
 }
 
+/* Both icons lie on top of each other, so that one fades into the other. */
+.copy-icons {
+  display: grid;
+}
+
+.copy-icons > .icon {
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--normal) ease,
+    transform var(--normal) ease;
+}
+
+.copy-icons:not(.is-copied) > :last-child,
+.is-copied > :first-child {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .copy-icons:not(.is-copied) > :last-child,
+  .is-copied > :first-child {
+    transform: scale(0.95);
+  }
+}
+
+:root:has(:focus-visible) .copy-icons > .icon {
+  transition-duration: 0s;
+}
+
 .empty .copy {
   flex-direction: column;
   min-block-size: 4.75rem;
@@ -65,7 +93,6 @@
   border-radius: var(--radius-md);
   background: var(--raised);
   box-shadow: var(--shadow);
-  animation: appear var(--normal) ease-out;
 }
 
 .back {
@@ -79,6 +106,29 @@
 @media (width >= 76rem) {
   .chat.shows-details {
     grid-template-columns: 20rem minmax(0, 1fr) 19rem;
+    overflow-x: clip; /* The details start a little outside. */
+  }
+
+  /* Only here they come in from the side. Elsewhere they take the place of the conversation. */
+  .details {
+    transition:
+      opacity var(--enter) var(--ease-out),
+      transform var(--enter) var(--ease-out);
+
+    @starting-style {
+      opacity: 0;
+      transform: translateX(var(--space-4));
+    }
+  }
+
+  :root:has(:focus-visible) .details {
+    transition-duration: 0s;
+  }
+}
+
+@media (width >= 76rem) and (prefers-reduced-motion: reduce) {
+  .details {
+    transition-property: opacity;
   }
 }
 
@@ -105,7 +155,7 @@
   .conversation-view,
   .details,
   .settings {
-    animation: appear var(--normal) ease-out;
+    animation: appear var(--normal) var(--ease-out);
   }
 }
 
@@ -127,7 +177,21 @@
   border-radius: var(--radius-md);
   background: var(--raised);
   box-shadow: var(--shadow);
-  animation: appear var(--normal) ease-out;
+  /* How they leave is in motion.ts. */
+  transition:
+    opacity var(--notice) ease,
+    transform var(--notice) ease;
+
+  @starting-style {
+    opacity: 0;
+    transform: translateX(calc(100% + var(--space-4)));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notices > li {
+    transition-property: opacity;
+  }
 }
 
 .notice-text {

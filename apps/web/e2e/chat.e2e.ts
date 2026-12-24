@@ -6,6 +6,9 @@ import { openDatabase } from '../../server/src/database.ts';
 import { SERVER_ENV } from '../playwright.config.ts';
 import { ARRIVED, message, openChat, send, signUp } from './helpers.ts';
 
+// Otherwise the pages of all tests stay open until the end, which slows the later ones down.
+test.afterEach(({ browser }) => Promise.all(browser.contexts().map((context) => context.close())));
+
 test('two users sign up, chat, reload and still see their history', async ({ browser }) => {
   const [alice, bob] = await Promise.all([signUp(browser, 'alice'), signUp(browser, 'bob')]);
 
@@ -165,6 +168,11 @@ test('a swapped key removes the verified mark and blocks sending', async ({ brow
   await lara.getByRole('button', { name: 'Mark as verified' }).click();
   await expect(lara.getByRole('button', { name: 'Verified' })).toBeVisible();
   await expect(lara.getByText('Encrypted for milo only')).toBeVisible();
+  await lara.getByRole('button', { name: 'Verified' }).click();
+  await lara.getByLabel('Or enter the number from milo').fill(number);
+  await lara.getByRole('button', { name: 'Compare' }).click();
+  await expect(lara.locator('#compare-result')).toHaveText('The numbers are the same.');
+  await lara.getByRole('button', { name: 'Close' }).click();
   await expect(milo.getByText('keys not compared yet')).toBeVisible();
 
   const swapKeys = fileURLToPath(new URL('../../server/demo/swap-keys.ts', import.meta.url));
@@ -186,6 +194,10 @@ test('a swapped key removes the verified mark and blocks sending', async ({ brow
   await expect(lara.getByRole('button', { name: 'Verified' })).toHaveCount(0);
   await expect(lara.getByLabel('Message to milo')).toHaveCount(0);
   await expect(lara.getByText('trust me')).toHaveCount(0);
+  // The result for the old number must not stand below the new one.
+  await lara.getByRole('button', { name: 'Show new safety number' }).click();
+  await expect(lara.locator('#compare-result')).toBeEmpty();
+  await expect(lara.getByLabel('Or enter the number from milo')).toHaveValue('');
   await lara.reload();
   await lara.getByRole('button', { name: 'Show new safety number' }).click();
   await expect(lara.getByRole('dialog').locator('.digits')).toBeVisible();

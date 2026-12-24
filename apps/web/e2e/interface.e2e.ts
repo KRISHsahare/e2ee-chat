@@ -50,6 +50,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(eva.getByText('Compared by you')).toBeVisible();
       await check(eva, 'details');
       await eva.goto('/#settings');
+      await expect(eva.getByRole('heading', { name: 'Settings', level: 2 })).toBeVisible();
       await check(eva, 'settings');
       await eva.getByRole('button', { name: 'Delete account' }).click();
       await check(eva, 'dialog');
@@ -73,6 +74,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }
 }
 
+// Otherwise the pages of all tests stay open until the end, which slows the later ones down.
+test.afterEach(({ browser }) => Promise.all(browser.contexts().map((context) => context.close())));
+
 test('settings: theme, copying the username and deleting the account', async ({ browser }) => {
   const page = await signUp(browser, 'olga', {
     colorScheme: 'light',
@@ -87,6 +91,24 @@ test('settings: theme, copying the username and deleting the account', async ({ 
   await page.reload();
   await expect(page.getByLabel('Dark')).toBeChecked();
   expect(await scheme()).toBe('dark');
+  /** Whether the bars of a phone's browser get the colour of the page. */
+  const barsMatch = () =>
+    page.evaluate(() => {
+      const bars = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
+      const probe = document.createElement('i');
+      probe.style.color = bars.find(({ media }) => matchMedia(media).matches)?.content ?? '';
+      document.body.append(probe);
+      const { color } = getComputedStyle(probe);
+      probe.remove();
+      return color === getComputedStyle(document.documentElement).backgroundColor;
+    });
+  expect(await barsMatch()).toBe(true);
+  await page.getByLabel('Light').check();
+  expect(await barsMatch()).toBe(true);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  expect(await barsMatch()).toBe(true);
+  await page.getByLabel('Automatic').check();
+  expect(await barsMatch()).toBe(true);
   await page.getByRole('button', { name: 'Copy username' }).click();
   await expect(page.getByText('Copied')).toBeVisible();
   if (isChrome) {
@@ -104,6 +126,123 @@ test('settings: theme, copying the username and deleting the account', async ({ 
   expect(databases).toEqual([]);
   await page.reload();
   await expect(page.getByLabel('Choose a username')).toBeVisible();
+});
+
+test('a busy button does not answer a press', async ({ page }) => {
+  await page.goto('/');
+  const button = page.getByRole('button', { name: 'Create account' });
+  const scale = async () => {
+    await button.hover();
+    await page.mouse.down();
+    await page.waitForTimeout(200);
+    const { transform } = await button.evaluate((one) => ({
+      transform: getComputedStyle(one).transform,
+    }));
+    await page.mouse.move(0, 0); // Letting go somewhere else presses nothing.
+    await page.mouse.up();
+    return transform;
+  };
+  expect(await scale()).toBe('matrix(0.97, 0, 0, 0.97, 0, 0)');
+  await button.evaluate((one) => {
+    one.setAttribute('aria-disabled', 'true');
+  });
+  await expect.poll(scale).toBe('none');
+});
+
+test('dialogs move with a mouse, but are there at once with the keyboard', async ({ browser }) => {
+  test.skip(!isChrome, 'Other browsers close dialogs at once, or cannot be tested reliably');
+  const page = await signUp(browser, 'dia_ida', { viewport: { width: 1100, height: 700 } });
+  await page.getByRole('link', { name: 'Settings' }).click();
+  /** What moved since the last call. */
+  const moved = await page.evaluateHandle(() => {
+    const seen: string[] = [];
+    document.addEventListener('transitionrun', ({ target, propertyName, pseudoElement }) => {
+      if (!(target instanceof HTMLDialogElement) || pseudoElement) return;
+      if (!['opacity', 'scale'].includes(propertyName)) return;
+      seen.push(`${target.open ? 'in' : 'out'} ${propertyName}`);
+    });
+    return seen;
+  });
+  const next = async () => {
+    // Nothing may still be running, and events of the last frame have to arrive.
+    await page.waitForTimeout(300);
+    return moved.evaluate((seen) => seen.splice(0).sort());
+  };
+  const open = page.getByRole('button', { name: 'Delete account' });
+  const keep = page.getByRole('button', { name: 'Keep account' });
+
+  await open.click();
+  expect(await next()).toEqual(['in opacity', 'in scale']);
+  await keep.click();
+  await expect(open).toBeFocused();
+  // The page works while the dialog leaves.
+  await page.getByLabel('Dark').click({ force: true });
+  await expect(page.getByLabel('Dark')).toBeChecked({ timeout: 100 });
+  expect(await next()).toEqual(['out opacity', 'out scale']);
+  await expect(page.locator('dialog:visible')).toHaveCount(0);
+
+  await open.press('Enter');
+  await expect(keep).toBeFocused();
+  expect(await next()).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+  expect(await next()).toEqual([]);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.getByRole('heading', { name: 'Settings', level: 2 }).click();
+  await open.click();
+  expect(await next()).toEqual(['in opacity']);
+  await keep.click();
+  expect(await next()).toEqual(['out opacity']);
+});
+
+test('wide screens: the details slide in, but not with the keyboard', async ({ browser }) => {
+  test.skip(!isChrome, 'Others decide differently whether the keyboard was used.');
+  const [page] = await Promise.all([
+    signUp(browser, 'det_ivo', { viewport: { width: 1440, height: 700 } }),
+    signUp(browser, 'det_jan'),
+  ]);
+  await openChat(page, 'det_jan');
+  /** What moved since the last call, and whether the page was wider than the window meanwhile. */
+  const moved = await page.evaluateHandle(() => {
+    const seen: string[] = [];
+    document.addEventListener('transitionrun', ({ target, propertyName }) => {
+      if (!(target as Element).matches('.details')) return;
+      seen.push(propertyName);
+      if (document.documentElement.scrollWidth > innerWidth) seen.push('too wide');
+    });
+    return seen;
+  });
+  const next = async () => {
+    await page.waitForTimeout(300); // Events of the last frame have to arrive.
+    return moved.evaluate((seen) => seen.splice(0).sort());
+  };
+  const link = page.getByRole('main').getByRole('link', { name: 'Details' });
+  const details = page.getByRole('complementary', { name: 'Details' });
+  const close = async () => {
+    await link.click();
+    await expect(details).toBeHidden();
+    expect(await next(), 'it leaves at once').toEqual([]);
+  };
+
+  await link.click();
+  expect(await next()).toEqual(['opacity', 'transform']);
+  await close();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await link.click();
+  expect(await next(), 'reduced motion').toEqual(['opacity']);
+  await close();
+  await page.emulateMedia({ reducedMotion: null });
+  // Here the details take the place of the chat.
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await link.click();
+  await expect(details).toBeVisible();
+  expect(await next(), 'in place of the chat').toEqual([]);
+  await page.getByRole('link', { name: 'Close details' }).click();
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await link.press('Enter');
+  await expect(details).toBeVisible();
+  expect(await next(), 'keyboard').toEqual([]);
 });
 
 test('a user called settings can be written to', async ({ browser }) => {
@@ -135,12 +274,15 @@ test('details: undo the verification and delete the chat', async ({ browser }) =
   await quinn.getByLabel('Message to rosa').fill('An unsent draft');
   await quinn.getByRole('button', { name: 'Delete chat' }).click();
   await quinn.getByRole('button', { name: 'Keep the chat' }).click();
+  await expect(quinn.locator('dialog:visible')).toHaveCount(0);
   await expect(message(quinn, 'Hi Rosa')).toBeVisible();
   await quinn.getByRole('button', { name: 'Delete chat' }).click();
   await quinn.getByRole('dialog').getByRole('button', { name: 'Delete chat' }).click();
   await expect(quinn.getByRole('heading', { name: 'Start your first chat' })).toBeVisible();
   await expect(quinn.getByRole('link', { name: /rosa/ })).toHaveCount(0);
   await quinn.reload();
+  // The app logs in again, and a search in that moment can still use the old login.
+  await expect(quinn.getByRole('status')).toHaveText('Connected');
   await openChat(quinn, 'rosa');
   await expect(quinn.getByRole('article')).toHaveCount(0);
   await expect(quinn.getByLabel('Message to rosa')).toHaveValue('');
@@ -188,6 +330,37 @@ test('new messages in other chats are signalled', async ({ browser }) => {
   await expect(uma.getByRole('link', { name: /will/ })).toBeFocused();
   await uma.getByRole('link', { name: /vera/ }).click();
   await expect(uma).toHaveTitle('AEGIS');
+});
+
+test('phones: a tap leaves no hover colour, and no field makes the page zoom in', async ({
+  browser,
+}) => {
+  const page = await signUp(browser, 'tapper', PHONE);
+  /** iPhones zoom into fields with text below 16 pixels. */
+  const smallFields = () =>
+    page
+      .locator('input:not([type=checkbox], [type=radio], [type=range]), textarea, select')
+      .evaluateAll((fields) =>
+        fields
+          .filter((field) => parseFloat(getComputedStyle(field).fontSize) < 16)
+          .map(({ id }) => id),
+      );
+  expect(await smallFields()).toEqual([]);
+
+  await page.goto('/#security-events');
+  await expect(page.getByLabel('Severity')).toBeVisible();
+  expect(await smallFields()).toEqual([]);
+
+  if (!isChrome) return; // The others do not pretend to be a phone without a mouse.
+  await page.goto('/#settings');
+  const button = page.getByRole('button', { name: 'Save profile' });
+  const colour = () => button.evaluate((element) => getComputedStyle(element).backgroundColor);
+  const before = await colour();
+  await button.tap();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.waitForTimeout(300); // Longer than the colour takes to change.
+  expect(await button.evaluate((element) => element.matches(':hover'))).toBe(true);
+  expect(await colour()).toBe(before);
 });
 
 test('phones: Enter starts a new line, and an open chat shows that it is offline', async ({
@@ -365,6 +538,57 @@ test('changes that cannot be stored are reported, and nothing is lost', async ({
   await hugo.getByRole('button', { name: 'Delete account' }).click();
   await hugo.getByRole('button', { name: 'Delete keys and messages' }).click();
   await expect(hugo.getByLabel('Choose a username')).toBeVisible();
+});
+
+test('narrow windows: going back leads to where it started', async ({ browser }) => {
+  const [mia, noa] = await Promise.all([
+    signUp(browser, 'nav_mia', { viewport: { width: 700, height: 560 } }),
+    signUp(browser, 'nav_noa'),
+  ]);
+  await openChat(noa, 'nav_mia');
+  for (let index = 10; index < 35; index++) await send(noa, `Line ${String(index)}`);
+  await mia.getByRole('link', { name: /nav_noa/ }).click();
+  await expect(message(mia, 'Line 34')).toBeVisible();
+
+  // The same place, also if a message arrived in the meantime.
+  await mia.locator('.scroller').evaluate((scroller) => {
+    scroller.scrollTop = -300;
+  });
+  const place = () =>
+    message(mia, 'Line 22').evaluate((one) => Math.round(one.getBoundingClientRect().top));
+  const before = await place();
+  for (const text of ['', 'Line 35']) {
+    await mia.getByRole('main').getByRole('link', { name: 'Details' }).click();
+    await expect(mia.getByRole('heading', { name: 'Details' })).toBeFocused();
+    if (text) {
+      await send(noa, text);
+      await expect(mia.locator('.message', { hasText: text })).toHaveCount(1);
+    }
+    await mia.getByRole('link', { name: 'Close details' }).click();
+    await expect(message(mia, 'Line 22')).toBeVisible();
+    expect(Math.abs((await place()) - before), text || 'nothing new').toBeLessThanOrEqual(2);
+  }
+
+  await mia.getByRole('link', { name: 'Back to the chats' }).click();
+  await expect(mia.getByRole('link', { name: /nav_noa/ })).toBeFocused();
+  for (const name of [/^Settings/, /^Security/, /^Contacts/, /^New group/]) {
+    const link = mia.locator('.sidebar').getByRole('link', { name });
+    await link.press('Enter');
+    await expect(mia.getByRole('heading', { level: 2 })).toBeFocused();
+    await mia.getByRole('link', { name: 'Back to the chats' }).press('Enter');
+    await expect(link).toBeFocused();
+  }
+
+  // From one page to the next, the focus goes there and not back.
+  await mia.setViewportSize({ width: 1100, height: 560 });
+  await mia.getByRole('link', { name: 'Settings', exact: true }).click();
+  await mia.getByRole('link', { name: 'Open security' }).click();
+  await expect(mia.getByRole('heading', { name: 'Security', level: 2 })).toBeFocused();
+  // Panels stand beside each other, so the right one is marked.
+  const panel = mia.locator('.panel', { has: mia.locator('#backup-title') });
+  await expect(panel).toHaveCSS('outline-style', 'none');
+  await mia.getByRole('button', { name: 'Go to backup' }).click();
+  await expect(panel).toHaveCSS('outline-style', 'solid');
 });
 
 test('chats that cannot be read are reported instead of loading forever', async ({ browser }) => {

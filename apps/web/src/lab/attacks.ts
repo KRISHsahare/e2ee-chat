@@ -379,6 +379,7 @@ async function prekeyExhaustion(isProtected: boolean): Promise<Step[]> {
         ? `The AEGIS server gives one user at most ${String(KEYS_PER_HOUR)} one-time keys of another in an hour.`
         : 'This server gives out a key for every request.',
       move: { from: 'middle', to: 'right', label: `${String(KEYS_IN_STOCK)} requests for keys` },
+      isSenderLast: true,
       left: [],
       middle: [item('Got', `${String(taken)} one-time keys`)],
       right: [{ ...stock(left), state: left > 0 ? 'good' : 'bad' }],
@@ -920,7 +921,7 @@ export const ATTACKS: Walkthrough[] = [
     steps: deviceCompromise,
     explanation: [
       'Used keys are deleted, so a thief cannot decrypt messages from before.',
-      'Both sides keep mixing in new random keys. After both have written again, copied keys are worthless.',
+      'Both sides keep mixing in new random keys. After Bob has answered twice, the copied keys are worthless.',
       'In the browser, private keys cannot be exported by a script. A passphrase also encrypts the messages and contacts that are stored.',
     ],
     limits:

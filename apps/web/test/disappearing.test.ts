@@ -73,12 +73,15 @@ describe('disappearing messages', () => {
     await eventually(async () => {
       expect(await messagesOf(bob, 'alice')).toEqual([]);
     });
-    for (const { name } of [alice, bob]) {
-      for (const store of ['messages', 'outbox', 'early', 'held', 'conversations']) {
-        expect(JSON.stringify(await readStore(name, store))).not.toContain('burn this');
+    // The app hides it at once, and deletes it a moment later.
+    await eventually(async () => {
+      for (const { name } of [alice, bob]) {
+        for (const store of ['messages', 'outbox', 'early', 'held', 'conversations']) {
+          expect(JSON.stringify(await readStore(name, store))).not.toContain('burn this');
+        }
+        expect(await readStore(name, 'disappearing')).toEqual([]);
       }
-      expect(await readStore(name, 'disappearing')).toEqual([]);
-    }
+    });
   });
 
   it('go by themselves while the app is open', async () => {

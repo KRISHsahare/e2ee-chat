@@ -129,7 +129,7 @@ Every message has its own key, which is deleted after use. If someone copies the
 - **Earlier messages stay protected** (forward secrecy). Someone who also recorded all the encrypted
   traffic cannot decrypt what was already received.
 - **Later messages become protected again** (post-compromise security), once both sides have exchanged new
-  ratchet keys. This needs a message in each direction, and receipts count. It only works if the attacker
+  ratchet keys. This can take two answers from the person whose keys were copied, and receipts count. It only works if the attacker
   has lost access to the device and does not interfere with the messages in between.
 
 This has limits:

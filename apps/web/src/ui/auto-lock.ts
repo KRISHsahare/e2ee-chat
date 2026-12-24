@@ -13,9 +13,20 @@ export function useAutoLock(minutes: number, onLock: () => void): void {
     const check = () => {
       if (isOver()) onLock();
     };
-    const use = () => {
-      if (isOver()) onLock();
-      else lastUse = Date.now();
+    let place: string | undefined;
+    const use = (event: Event) => {
+      if (isOver()) {
+        onLock();
+        return;
+      }
+      if (event instanceof PointerEvent && event.type === 'pointermove') {
+        // Safari also sends this for a mouse that lies still, whenever the page moves below it. An
+        // arriving message must not keep the app open, so only a new place counts.
+        const before = place;
+        place = [event.clientX, event.clientY].join();
+        if (before === undefined || before === place) return;
+      }
+      lastUse = Date.now();
     };
     const timer = setInterval(check, CHECK_MS);
     document.addEventListener('visibilitychange', check);

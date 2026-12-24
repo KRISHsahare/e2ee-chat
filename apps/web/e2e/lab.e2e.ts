@@ -200,3 +200,172 @@ for (const [name, size] of [
     }
   });
 }
+
+test('on a phone, all three views are as wide as the screen allows', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Its messages go to, from and past the server.
+  for (const hash of ['attacks/replay', 'attacks/device-compromise', 'protocol/key-agreement']) {
+    await page.goto(`/lab.html#${hash}`);
+    const steps = page.getByRole('list', { name: 'Steps' }).getByRole('button');
+    await expect(steps.first()).toBeVisible();
+    for (const step of await steps.all()) {
+      await step.click();
+      const missing = await page.locator('.stage').evaluate((stage) =>
+        Array.from(stage.children, (child) => stage.clientWidth - child.clientWidth).filter(
+          (difference) => difference > 2, // The borders
+        ),
+      );
+      expect(missing, `${hash}, ${(await step.textContent()) ?? ''}`).toEqual([]);
+    }
+  }
+});
+
+test('a deleted key is not crossed out, as if it were still there', async ({ page }) => {
+  await page.goto('/lab.html#attacks/replay');
+  await page.getByRole('button', { name: 'Next step' }).click();
+  const deleted = page.getByRole('region', { name: 'Bob’s view' }).getByText('Deleted');
+  await expect(deleted).toHaveCount(1);
+  await expect(deleted).toHaveCSS('text-decoration-line', 'none');
+});
+
+/** Stops everything that moves in the player at a time after its start, and says how it looks. */
+const at = (page: Page, time: number) =>
+  page.evaluate((ms) => {
+    for (const one of document.getAnimations()) {
+      one.pause();
+      one.currentTime = ms;
+    }
+    const middleOf = (selector: string) => {
+      const { left, width } = document.querySelector(selector)?.getBoundingClientRect() ?? {
+        left: NaN,
+        width: 0,
+      };
+      return left + width / 2;
+    };
+    const opacityOf = (selector: string) =>
+      [...document.querySelectorAll(selector)].map((one) => Number(getComputedStyle(one).opacity));
+    return {
+      packet: middleOf('.packet'),
+      cards: ['left', 'middle', 'right'].map((place) => middleOf(`.person.is-${place}`)),
+      left: opacityOf('.is-left [data-changed]'),
+      middle: opacityOf('.is-middle [data-changed]'),
+      right: opacityOf('.is-right [data-changed]'),
+      outcome: opacityOf('.outcome'),
+    };
+  }, time);
+/** Without the buttons, which answer a press with a transition. */
+const moving = (page: Page) =>
+  page.evaluate(
+    () => document.getAnimations().filter((one) => !(one instanceof CSSTransition)).length,
+  );
+
+test('a step shows the cause, then the way, then the effect', async ({ page }) => {
+  await page.goto('/lab.html#attacks/device-compromise');
+  const next = page.getByRole('button', { name: 'Next step' });
+  await expect(next).toBeVisible();
+  expect(await moving(page), 'when the page opens').toBe(0);
+
+  // From Alice, past the thief, to Bob.
+  await next.click();
+  const start = await at(page, 180);
+  expect(start.packet).toBeCloseTo(start.cards[0] ?? 0, 0);
+  expect([start.left, start.middle, start.right, start.outcome]).toEqual([[1], [0], [0], [0]]);
+  const stop = await at(page, 180 + 700 + 240);
+  expect(stop.packet).toBeCloseTo(stop.cards[1] ?? 0, 0);
+  expect([stop.middle, stop.right, stop.outcome]).toEqual([[1], [0], [0]]);
+  const end = await at(page, 180 + 700 + 250 + 700 + 180);
+  expect(end.packet).toBeCloseTo(end.cards[2] ?? 0, 0);
+  expect([end.right, end.outcome]).toEqual([[1], [0]]);
+
+  // The next press does not wait, and nothing stays hidden.
+  await next.click();
+  await next.click();
+  await expect(page.getByText('Step 4 of 4')).toBeVisible();
+  await expect.poll(() => moving(page)).toBe(0);
+  const done = await at(page, 0);
+  expect(done.packet).toBeCloseTo(done.cards[2] ?? 0, 0);
+  expect([done.left, done.middle, done.right, done.outcome]).toEqual([[1], [1], [1], [1]]);
+
+  await page.getByRole('button', { name: 'Previous step' }).click();
+  expect(await moving(page), 'back').toBe(0);
+  await page.getByRole('button', { name: 'Next step' }).press('Enter');
+  await expect(page.getByText('Step 4 of 4')).toBeVisible();
+  expect(await moving(page), 'with the keyboard').toBe(0);
+});
+
+test('what answers a message comes after it, also on the card of the sender', async ({ page }) => {
+  await page.goto('/lab.html#protocol/encryption');
+  await page.getByRole('button', { name: /^Step 4/ }).click();
+  await page.getByRole('button', { name: 'Next step' }).click();
+  // The tag is checked first. The server deletes its copy only when Bob has confirmed.
+  const checked = await at(page, 700 + 180);
+  expect(checked.right[0]).toBe(1);
+  expect(checked.right[2]).toBe(0);
+  expect(checked.middle).toEqual([0]);
+});
+
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`play goes through all steps, and can be paused, with ${reducedMotion}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion });
+    await page.goto('/lab.html#attacks/replay');
+    await page.getByRole('button', { name: 'Play' }).click();
+    const pause = page.getByRole('button', { name: 'Pause' });
+    await pause.click();
+    const times = () =>
+      page.evaluate(() =>
+        document
+          .getAnimations()
+          .filter((one) => !(one instanceof CSSTransition))
+          .map(({ currentTime }) => currentTime),
+      );
+    // The browser stops them in the next frame.
+    await page.evaluate(() => Promise.all(document.getAnimations().map(({ ready }) => ready)));
+    const stopped = await times();
+    if (reducedMotion === 'reduce') expect(stopped, 'only the time to read').toHaveLength(1);
+    else expect(stopped.length).toBeGreaterThan(1);
+    await page.waitForTimeout(200);
+    expect(await times()).toEqual(stopped);
+
+    await page.getByRole('button', { name: 'Play' }).click();
+    for (const step of [1, 2, 3]) {
+      await expect(page.getByText(`Step ${String(step)} of 3`)).toBeVisible();
+      await expect(pause).toBeVisible();
+      await page.evaluate(() => {
+        for (const one of document.getAnimations()) one.finish();
+      });
+    }
+    await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+    await expect(page.getByText('Step 3 of 3')).toBeVisible();
+    expect(await moving(page)).toBe(0);
+  });
+}
+
+test('the buttons of the player stay where they are', async ({ page }) => {
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/lab.html#attacks/suppression');
+    const buttons = page.locator('.player-controls > .button');
+    const places = () =>
+      buttons.evaluateAll((all) =>
+        all.map((one) => {
+          // The place in the layout: a pressed button is a little smaller for a moment.
+          const { offsetLeft, offsetTop } = one as HTMLElement;
+          return [offsetLeft, offsetTop];
+        }),
+      );
+    await expect(buttons).toHaveCount(3);
+    // A wide font, because not every computer has the usual one.
+    await buttons.evaluateAll((all) => {
+      for (const one of all) (one as HTMLElement).style.fontFamily = 'Verdana, sans-serif';
+    });
+    const first = await places();
+    for (const step of [2, 3, 4]) {
+      await buttons.last().click();
+      expect(await places(), `step ${String(step)}`).toEqual(first);
+    }
+    await buttons.first().click();
+    expect(await places(), 'while it plays').toEqual(first);
+  }
+});

@@ -28,11 +28,11 @@ const HIDDEN = 'GPS 52.5200 N 13.4050 E';
 test.setTimeout(90_000);
 
 /** A photo with a place hidden in it, as phones make them. */
-async function photo(page: Page): Promise<Buffer> {
-  const jpeg = await page.evaluate(() => {
+async function photo(page: Page, height = 600): Promise<Buffer> {
+  const jpeg = await page.evaluate((canvasHeight) => {
     const canvas = document.createElement('canvas');
     canvas.width = 900;
-    canvas.height = 600;
+    canvas.height = canvasHeight;
     const context = canvas.getContext('2d');
     if (!context) throw new Error('No canvas');
     const sky = context.createLinearGradient(0, 0, 0, 600);
@@ -49,7 +49,7 @@ async function photo(page: Page): Promise<Buffer> {
     context.lineTo(900, 600);
     context.fill();
     return canvas.toDataURL('image/jpeg').split(',')[1] ?? '';
-  });
+  }, height);
   const plain = Buffer.from(jpeg, 'base64');
   const hidden = Buffer.from(`Exif\0\0${HIDDEN}`);
   const length = Buffer.alloc(2);
@@ -81,6 +81,9 @@ const isVisible = (picture: Locator) =>
   expect
     .poll(() => picture.evaluate((element) => (element as HTMLImageElement).naturalWidth))
     .toBeGreaterThan(0);
+
+// Otherwise the pages of all tests stay open until the end, which slows the later ones down.
+test.afterEach(({ browser }) => Promise.all(browser.contexts().map((context) => context.close())));
 
 test('photos lose their hidden place, and arrive, open and can be saved', async ({ browser }) => {
   const [ada, ben] = await Promise.all([signUp(browser, 'pho_ada'), signUp(browser, 'pho_ben')]);
@@ -115,6 +118,73 @@ test('photos lose their hidden place, and arrive, open and can be saved', async 
   await ada.getByRole('dialog').getByRole('button', { name: 'Delete for everyone' }).click();
   await expect(ben.getByText('This message was deleted.')).toBeVisible();
   await expect(ben.locator('.picture')).toHaveCount(0);
+});
+
+test('a photo grows out of its preview', async ({ browser }) => {
+  const [oda, per] = await Promise.all([
+    signUp(browser, 'pho_oda'),
+    signUp(browser, 'pho_per', { viewport: { width: 1400, height: 700 } }),
+  ]);
+  await befriend(oda, per, ['pho_oda', 'pho_per']);
+  // So long that the preview only shows its middle, and the preview reaches out of the viewer.
+  const buffer = await photo(oda, 3600);
+  await attach(oda, { name: 'tower.jpg', mimeType: 'image/jpeg', buffer });
+  await oda.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
+  const open = per.getByRole('button', { name: 'Open photo' });
+  await isVisible(per.locator('.picture-frame img'));
+
+  // Holds the movement at its start.
+  const start = await open.evaluate(async (button: HTMLElement) => {
+    button.click();
+    let photo: Element | null = null;
+    let movement: Animation | undefined;
+    while (!movement) {
+      await new Promise(requestAnimationFrame);
+      photo = document.querySelector('.viewer img');
+      movement = photo?.getAnimations()[0];
+    }
+    movement.pause();
+    movement.currentTime = 0;
+    const frame = document.querySelector('.picture-frame')?.getBoundingClientRect();
+    const { left = 0, top = 0, width = 0, height = 0 } = frame ?? {};
+    const reaches = (by: number) =>
+      [
+        [left + width / 2, top - by],
+        [left + width / 2, top + height + by],
+        [left - by, top + height / 2],
+        [left + width + by, top + height / 2],
+      ].map(([x = 0, y = 0]) => document.elementFromPoint(x, y) === photo);
+    // The first ones are below the bar with the buttons, which lies above the photo.
+    const start = { fills: reaches(-20), exceeds: reaches(5) };
+    // Soon after, it passes that bar.
+    movement.currentTime = 30;
+    const bar = document.querySelector('.viewer-bar')?.getBoundingClientRect();
+    const { left: barLeft = 0, top: barTop = 0, height: barHeight = 0 } = bar ?? {};
+    const under = document.elementFromPoint(barLeft + 20, barTop + barHeight / 2);
+    return { ...start, coversBar: under === photo };
+  });
+  expect(start, 'it starts exactly where the preview is').toEqual({
+    fills: [true, true, true, true],
+    exceeds: [false, false, false, false],
+    coversBar: false,
+  });
+  const viewer = per.getByRole('dialog', { name: 'tower.jpg' });
+  await viewer.getByRole('button', { name: 'Close' }).click();
+  await expect(viewer, 'it closes in the middle of the movement').toHaveCount(0);
+
+  if (isChrome) {
+    await open.press('Enter');
+    await isVisible(viewer.getByRole('img'));
+    const count = await viewer.evaluate((one) => one.getAnimations({ subtree: true }).length);
+    expect(count, 'at once with the keyboard').toBe(0);
+    await viewer.getByRole('button', { name: 'Close' }).click();
+  }
+
+  await per.emulateMedia({ reducedMotion: 'reduce' });
+  await open.click();
+  await isVisible(viewer.getByRole('img'));
+  const moving = await viewer.getByRole('img').evaluate((image) => image.getAnimations().length);
+  expect(moving, 'nothing moves').toBe(0);
 });
 
 test('documents arrive unchanged, and pages are never opened', async ({ browser }) => {
@@ -193,15 +263,51 @@ test('voice messages: record, pause, throw away, send and play', async ({ browse
   await shot(han, 'voice-phone');
   await player.getByRole('button', { name: 'Speed 1×' }).click();
   await expect(player.getByRole('button', { name: 'Speed 1.5×' })).toBeVisible();
+  // Every fade: what changes, and when it began after the last press.
+  await player.evaluate((element) => {
+    const fades: { what: string; after: number }[] = [];
+    Object.assign(window, { fades });
+    let pressed = 0;
+    element.addEventListener('pointerdown', () => (pressed = performance.now()), true);
+    element.addEventListener('transitionstart', ({ target }) => {
+      const icon = [...element.querySelectorAll('.play > :has(.icon)')].indexOf(target as Element);
+      fades.push({
+        what: ['play', 'clock', 'pause'][icon] ?? (target as Element).tagName,
+        after: performance.now() - pressed,
+      });
+    });
+  });
+  const fades = () =>
+    han.evaluate(() => (window as unknown as { fades: { what: string; after: number }[] }).fades);
+  const count = async (what: string) => (await fades()).filter((one) => one.what === what).length;
+  await han.route('**/api/files/**', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await route.continue();
+  });
   await player.getByRole('button', { name: 'Play' }).click();
+  await expect(player.getByRole('button', { name: 'Loading' })).toBeVisible();
   await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
+  const clock = (await fades()).find(({ what }) => what === 'clock');
+  expect(clock?.after, 'the clock waits').toBeGreaterThanOrEqual(300);
+  await expect.poll(() => count('pause')).toBe(1);
+  await expect.poll(() => count('rect'), 'the bars fade').toBeGreaterThan(0);
   const audio = player.locator('audio');
   const at = () => audio.evaluate((one: HTMLAudioElement) => one.currentTime);
   await expect.poll(at).toBeGreaterThan(0.5);
   expect(await audio.evaluate((one: HTMLAudioElement) => one.playbackRate)).toBe(1.5);
+  const bar = player.locator('rect').first();
+  const mayFade = () => bar.evaluate((one) => getComputedStyle(one).transitionDuration !== '0s');
+  expect(await mayFade()).toBe(true);
+  await player.getByRole('slider').hover({ position: { x: 20, y: 20 } });
+  await han.mouse.down();
+  expect(await mayFade(), 'the bars follow the slider at once').toBe(false);
+  await han.mouse.up();
   await player.getByRole('button', { name: 'Pause' }).click();
+  await expect(player.getByRole('button', { name: 'Play' })).toBeVisible();
+  const bars = await count('rect');
   await player.getByRole('slider').fill('3000');
   await expect.poll(at).toBeCloseTo(3, 0);
+  expect(await count('rect')).toBe(bars);
   await expect(player.locator('.player-time')).toHaveText('0:03');
   await player.getByRole('button', { name: 'Play' }).click();
   // At the end it is ready to be played again.

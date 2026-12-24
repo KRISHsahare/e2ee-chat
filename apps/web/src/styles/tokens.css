@@ -62,8 +62,16 @@
 
   --shadow: 0 0.5rem 2rem light-dark(rgb(20 40 32 / 18%), rgb(0 0 0 / 55%));
 
-  --fast: 120ms;
-  --normal: 180ms;
+  /* Motion. docs/MOTION_SYSTEM.md says when to use which. */
+  --fast: 120ms; /* An answer to a press */
+  --leave: 150ms; /* Something goes, or a small bar comes */
+  --normal: 180ms; /* Something changes in its place */
+  --enter: 200ms; /* A dialog or a column comes */
+  --notice: 400ms; /* A notice comes by itself */
+  /* For what appears or leaves. Also in motion.ts. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  /* For what moves from one place on the screen to another. */
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
   /* The size of anything that can be pressed */
   --target: 2.75rem;
@@ -75,11 +83,4 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --fast: 0ms;
-    --normal: 0ms;
-  }
 }

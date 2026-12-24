@@ -9,6 +9,7 @@ import { Icon, type IconName } from './Icon.tsx';
 import { TimerSection } from './Timer.tsx';
 import { formatMoment } from './format.ts';
 import { peerLink, useFocusIfLost } from './hooks.ts';
+import { useVerifiedFade } from './motion.ts';
 import { countOf } from './texts.ts';
 
 interface DetailsProps {
@@ -36,6 +37,8 @@ export function Details({
   const heading = useRef<HTMLHeadingElement>(null);
   useFocusIfLost(heading, isShown);
   const check = describeCheck(peer, contact);
+  const state = useRef<HTMLParagraphElement>(null);
+  useVerifiedFade(state, peer, contact?.isVerified);
 
   return (
     <aside className="details" aria-labelledby="details-title">
@@ -60,7 +63,7 @@ export function Details({
 
       <section>
         <h3>Keys</h3>
-        <p className={`check is-${check.state}`} aria-live="polite">
+        <p ref={state} className={`check is-${check.state}`} aria-live="polite">
           <Icon name={check.icon} />
           <strong>{check.title}</strong>
         </p>

@@ -30,7 +30,10 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
   return (
     <div className="copy">
       <button type="button" className="button is-quiet" onClick={() => void copy()}>
-        <Icon name={result === 'copied' ? 'check' : 'copy'} />
+        <span className={`copy-icons ${result === 'copied' ? 'is-copied' : ''}`}>
+          <Icon name="copy" />
+          <Icon name="check" />
+        </span>
         {label}
       </button>
       <span aria-live="polite">{result && RESULTS[result]}</span>

@@ -223,6 +223,7 @@ async function encryption(): Promise<Step[]> {
       title: 'Bob’s app checks the tag and opens it',
       text: 'It finds the same key with the header. If one bit were different, it would get an error and no text.',
       move: { from: 'middle', to: 'right', label: sizeOf(message) },
+      isSenderLast: true,
       left: [item('Text', `“${text}”`)],
       middle: [item('After Bob confirms', 'Deleted', 'gone')],
       right: [
@@ -255,7 +256,7 @@ async function ratchet(): Promise<Step[]> {
   const steps: Step[] = [
     {
       title: 'The start',
-      text: 'Both have the first secret. The codes are short fingerprints of the keys, not the keys themselves.',
+      text: 'Both have the first secret. The codes are short fingerprints of the keys, not the keys themselves. Alice may write first, so her app has already mixed in Bob’s key. That is why the two root keys differ here.',
       left: describe(last[0]),
       middle: [],
       right: describe(last[1]),
@@ -448,7 +449,7 @@ const deviceLinking = (): Promise<Step[]> =>
     {
       title: 'Alice scans the code with her first device',
       text: 'Directly from screen to camera, so the server could not swap the keys.',
-      move: { from: 'right', to: 'left', label: 'Code on the screen' },
+      move: { from: 'right', to: 'left', label: 'Code on the screen', isDirect: true },
       left: [item('Knows', 'The keys of the new device', 'new')],
       middle: [item('Sees', 'Nothing')],
       right: [item('Has', 'Keys of its own')],

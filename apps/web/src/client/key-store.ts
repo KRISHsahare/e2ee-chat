@@ -318,15 +318,18 @@ export class KeyStore {
     return this.#read('contacts').objectStore('contacts').get(username);
   }
 
-  async markVerified(username: string, isVerified: boolean): Promise<void> {
+  /** Returns false if nothing was saved, because the keys have changed in the meantime. */
+  async markVerified(username: string, isVerified: boolean): Promise<boolean> {
     const tx = await this.#write();
     const contact = await tx.objectStore('contacts').get(username);
-    if (contact && !contact.newIdentity) {
+    const canChange = contact !== undefined && !contact.newIdentity;
+    if (canChange) {
       const { verifiedAt: _, ...rest } = contact;
       const change = isVerified ? { isVerified, verifiedAt: Date.now() } : { isVerified };
       await tx.objectStore('contacts').put({ ...rest, ...change });
     }
     await tx.done;
+    return canChange;
   }
 
   /**

@@ -17,7 +17,10 @@ export async function signUp(
     const isHttpStatus = message.text().startsWith('Failed to load resource');
     // Safari does not know one of the hints in index.html, and says so.
     const isViewportHint = message.text().startsWith('Viewport argument key');
-    if (message.type() === 'error' && !isHttpStatus && !isViewportHint)
+    // How WebKit on Linux reports close code 1013. The server sends it while another test's program
+    // has locked the database, and the app then connects again.
+    const isBusy = message.text().endsWith('Received invalid WebSocket response from the server');
+    if (message.type() === 'error' && !isHttpStatus && !isViewportHint && !isBusy)
       throw new Error(`${username}: ${message.text()}`);
   });
   await page.goto('/');
@@ -55,7 +58,10 @@ export const PHONE: BrowserContextOptions = {
   hasTouch: true,
 };
 
-/** Runs the automatic accessibility rules, and checks that nothing scrolls sideways. */
+/**
+ * Runs the automatic accessibility rules, and checks that nothing scrolls sideways. The screen has
+ * to be there already, or it may fade in during the check.
+ */
 export async function check(page: Page, screen: string): Promise<void> {
   // Colours are wrong while something fades in. It may also be cancelled.
   await page.evaluate(() =>
@@ -76,6 +82,8 @@ export async function befriend(a: Page, b: Page, names: [string, string]): Promi
   await openChat(b, names[0]);
   await b.getByRole('button', { name: 'Accept', exact: true }).click();
   await expect(a.getByText(`${names[1]} accepted your request`).last()).toBeVisible();
+  // It appears a moment later and moves the buttons beside it, so a click could miss them.
+  await expect(a.locator('.safety-button')).toBeVisible();
 }
 
 /** Opens the list of actions for a message and chooses one. */
