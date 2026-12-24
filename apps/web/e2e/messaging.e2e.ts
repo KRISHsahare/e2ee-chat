@@ -236,10 +236,12 @@ test('notifications follow the settings and hide the text', async ({ browser }) 
 
   await noah.goto('/#settings');
   await noah.getByLabel(/^Show the text of messages/).click();
+  await expect(noah.getByLabel(/^Show the text of messages/)).toBeChecked(); // It is saved.
   await send(mia, 'Public words');
   await expect(notice).toHaveText('miaPublic words');
   await noah.getByRole('button', { name: 'Dismiss' }).click();
   await noah.getByLabel('Direct messages').click();
+  await expect(noah.getByLabel('Direct messages')).not.toBeChecked(); // It is saved.
   await noah.reload();
   await expect(noah.getByLabel('Direct messages')).not.toBeChecked();
   await send(mia, 'Silent words');
