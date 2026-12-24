@@ -28,6 +28,7 @@ The project is now called AEGIS. The next release will be 2.0.
 
 ### Fixed
 
+- In Safari, the app did not lock itself after the chosen time if the page kept changing below a mouse that lay still
 - The sign-up page said to wait an hour when only the login limit of one minute was reached
 - Someone without an account could test 30 names a minute through the login. Now it is 60 names that do not exist in an hour, for each address
 - A crash of the running server wrote the error message to the log, and that could hold data. Now it is only the kind and place

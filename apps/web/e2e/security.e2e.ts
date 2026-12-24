@@ -103,6 +103,11 @@ test('the app locks itself, and another tab asks for the passphrase too', async 
   await page.clock.fastForward('14:00');
   await page.keyboard.press('Shift');
   await page.clock.fastForward('14:00');
+  await page.mouse.move(40, 40);
+  await page.mouse.move(50, 50);
+  await page.clock.fastForward('14:00');
+  // Safari also reports a mouse that lies still, whenever the page moves below it.
+  await page.mouse.move(50, 50);
   await expect(page.getByRole('button', { name: 'Lock now' })).toBeVisible();
   await page.clock.fastForward('02:00');
   await expect(page.getByRole('heading', { name: 'Locked' })).toBeVisible();
