@@ -4,7 +4,7 @@ This report looks at how people move around in AEGIS: the sidebar, the main sect
 and dialogs. It only contains suggestions. It changes no code itself.
 
 - **Checked:** commit `7393b97`, on the branch `feat/swipe-to-reply`. Paths start at `apps/web/src/`.
-- **Built since then:** corrections A to C and suggestion 1 (dialogs), with browser tests. Their descriptions show
+- **Built since then:** corrections A to C and both suggestions, with browser tests. Their descriptions show
   the state before.
 - **Method:** Emil Kowalski's rules. An idea has to pass four questions: how often people see it, why it
   moves, whether it stays fast, and whether motion helps there.

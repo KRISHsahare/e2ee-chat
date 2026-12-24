@@ -79,6 +79,29 @@
 @media (width >= 76rem) {
   .chat.shows-details {
     grid-template-columns: 20rem minmax(0, 1fr) 19rem;
+    overflow-x: clip; /* The details start a little outside. */
+  }
+
+  /* Only here they come in from the side. Elsewhere they take the place of the conversation. */
+  .details {
+    transition:
+      opacity 200ms var(--ease-out),
+      transform 200ms var(--ease-out);
+
+    @starting-style {
+      opacity: 0;
+      transform: translateX(var(--space-4));
+    }
+  }
+
+  :root:has(:focus-visible) .details {
+    transition-duration: 0s;
+  }
+}
+
+@media (width >= 76rem) and (prefers-reduced-motion: reduce) {
+  .details {
+    transition-property: opacity;
   }
 }
 

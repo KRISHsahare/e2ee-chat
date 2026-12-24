@@ -6,7 +6,7 @@ where it would make it worse. It changes no code.
 - **Checked:** commit `e82e9db`, on the branch `feat/swipe-to-reply`. Line numbers refer to it.
 - **Method:** Emil Kowalski's rules for motion. Each idea had to pass four questions, in this order:
   how often people see it, why it moves, whether it stays fast, and whether motion helps there.
-- **Built since then:** number 1 and the correction for arriving messages, in `ui/motion.ts`, and number 3 (dialogs), in `styles/controls.css`. Their descriptions below show the state before.
+- **Built since then:** number 1 and the correction for arriving messages, in `ui/motion.ts`, number 3 (dialogs) in `styles/controls.css`, and number 4 (details) in `styles/layout.css`, but only from 76rem. Their descriptions below show the state before.
 - **Paths** start at `apps/web/src/`, unless they say something else.
 
 ## Result

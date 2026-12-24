@@ -174,6 +174,55 @@ test('dialogs move with a mouse, but are there at once with the keyboard', async
   expect(await next()).toEqual(['out opacity']);
 });
 
+test('wide screens: the details slide in, but not with the keyboard', async ({ browser }) => {
+  test.skip(!isChrome, 'Others decide differently whether the keyboard was used.');
+  const [page] = await Promise.all([
+    signUp(browser, 'det_ivo', { viewport: { width: 1440, height: 700 } }),
+    signUp(browser, 'det_jan'),
+  ]);
+  await openChat(page, 'det_jan');
+  /** What moved since the last call, and whether the page was wider than the window meanwhile. */
+  const moved = await page.evaluateHandle(() => {
+    const seen: string[] = [];
+    document.addEventListener('transitionrun', ({ target, propertyName }) => {
+      if (!(target as Element).matches('.details')) return;
+      seen.push(propertyName);
+      if (document.documentElement.scrollWidth > innerWidth) seen.push('too wide');
+    });
+    return seen;
+  });
+  const next = async () => {
+    await page.waitForTimeout(300); // Events of the last frame have to arrive.
+    return moved.evaluate((seen) => seen.splice(0).sort());
+  };
+  const link = page.getByRole('main').getByRole('link', { name: 'Details' });
+  const details = page.getByRole('complementary', { name: 'Details' });
+  const close = async () => {
+    await link.click();
+    await expect(details).toBeHidden();
+    expect(await next(), 'it leaves at once').toEqual([]);
+  };
+
+  await link.click();
+  expect(await next()).toEqual(['opacity', 'transform']);
+  await close();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await link.click();
+  expect(await next(), 'reduced motion').toEqual(['opacity']);
+  await close();
+  await page.emulateMedia({ reducedMotion: null });
+  // Here the details take the place of the chat.
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await link.click();
+  await expect(details).toBeVisible();
+  expect(await next(), 'in place of the chat').toEqual([]);
+  await page.getByRole('link', { name: 'Close details' }).click();
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await link.press('Enter');
+  await expect(details).toBeVisible();
+  expect(await next(), 'keyboard').toEqual([]);
+});
+
 test('a user called settings can be written to', async ({ browser }) => {
   const [paula] = await Promise.all([signUp(browser, 'paula'), signUp(browser, 'settings')]);
   await openChat(paula, 'settings');
