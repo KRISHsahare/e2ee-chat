@@ -127,7 +127,21 @@
   border-radius: var(--radius-md);
   background: var(--raised);
   box-shadow: var(--shadow);
-  animation: appear var(--normal) ease-out;
+  /* How they leave is in notice-motion.ts. */
+  transition:
+    opacity 400ms ease,
+    transform 400ms ease;
+
+  @starting-style {
+    opacity: 0;
+    transform: translateX(calc(100% + var(--space-4)));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notices > li {
+    transition-property: opacity;
+  }
 }
 
 .notice-text {

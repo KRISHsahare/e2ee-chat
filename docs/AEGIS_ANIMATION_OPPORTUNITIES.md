@@ -6,6 +6,7 @@ where it would make it worse. It changes no code.
 - **Checked:** commit `e82e9db`, on the branch `feat/swipe-to-reply`. Line numbers refer to it.
 - **Method:** Emil Kowalski's rules for motion. Each idea had to pass four questions, in this order:
   how often people see it, why it moves, whether it stays fast, and whether motion helps there.
+- **Built since then:** number 1, in `ui/notice-motion.ts`. Its description below shows the state before.
 - **Paths** start at `apps/web/src/`, unless they say something else.
 
 ## Result
@@ -263,7 +264,7 @@ database. In the same copy I tried the suggested values:
 | Tried                                          | Result                                                                                                                         |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | 1. Notice in from the right                    | Works, and the page does not get wider                                                                                         |
-| 1. Notice out while another one closes the gap | Works on the finished page, both at the same time. The React part does not exist yet.                                          |
+| 1. Notice out while another one closes the gap | Works on the finished page, both at the same time. Now built, with a browser test.                                             |
 | 2. Press feedback on an icon button            | Works                                                                                                                          |
 | 3. Dialog in and out                           | Works. Closing and reopening in the middle continues without a jump. Clicks reach the page while it closes.                    |
 | 4. Details at 1440 and 900 px                  | Works at both widths. The page got 16 px wider at both. `overflow-x: clip` fixed that at 1440 px, and was not tried at 900 px. |
@@ -280,8 +281,8 @@ something is my estimate, because the app collects no usage data.
 ## Verdict
 
 AEGIS needs very little motion. People use it every day, and it has to look trustworthy, so calm and
-fast are right. Start with number 1, then correction 1 and number 2. If you stop there, most of the
+fast are right. Number 1 is built. Next are correction 1 and number 2. If you stop there, most of the
 improvement is done. Numbers 3 to 5 round it off, and number 6 is a gift.
 
 To turn a row into a plan that can be built: `improve-animations plan <suggestion>`, for example
-`improve-animations plan notices leave the way they came`.
+`improve-animations plan every button answers a press in the same way`.

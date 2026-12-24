@@ -24,6 +24,7 @@ The project is now called AEGIS. The next release will be 2.0.
 
 - New design for phones, tablets and desktops, in light and dark
 - Phones: a tap leaves no hover colour behind, fields do not zoom the page, pulling down does not reload it, and the browser's bars follow the theme
+- Notifications inside the app slide out the way they came, and the others close the gap. A new message in the same chat keeps its place
 - Scripts and styles are sent compressed and kept by the browser. The app needs 124 KB of JavaScript instead of 471 KB on the first visit
 - The server reuses its database queries, and passes on about 10 % more messages
 

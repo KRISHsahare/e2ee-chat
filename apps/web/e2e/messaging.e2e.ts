@@ -323,6 +323,53 @@ for (const [size, options] of [
   });
 }
 
+test('notifications leave the way they came, and the others close the gap', async ({ browser }) => {
+  const [una, viv, wyn] = await Promise.all(
+    ['una', 'viv', 'wyn'].map((name) => signUp(browser, name)),
+  );
+  if (!una || !viv || !wyn) throw new Error('Nobody signed up');
+  await una.goto('/#settings');
+  for (const page of [viv, wyn]) {
+    await openChat(page, 'una');
+    await send(page, 'Hello');
+    await expect(una.locator('.notices > li')).toHaveCount(page === viv ? 1 : 2);
+  }
+  // A second message changes nothing about the order.
+  await send(viv, 'Hello again');
+  await expect(viv.getByRole('article')).toHaveCount(2);
+  await expect(una.getByRole('button', { name: /^viv|^wyn/ })).toHaveText([/^viv/, /^wyn/]);
+  await una.evaluate(() => Promise.all(document.getAnimations().map((one) => one.finished)));
+
+  // Looks at the first frame after the press, and then at the end.
+  const dismissFirst = (page: Page) =>
+    page.evaluate(async () => {
+      const top = (item?: Element) => Math.round(item?.getBoundingClientRect().top ?? 0);
+      const [first, second] = document.querySelectorAll('.notices > li');
+      const before = [top(first), top(second)];
+      first?.querySelector<HTMLElement>('.icon-button')?.click();
+      await new Promise(requestAnimationFrame);
+      const copies = document.querySelectorAll('.notices > [inert]').length;
+      const during = top(second);
+      await Promise.all(document.getAnimations().map((one) => one.finished));
+      await new Promise(requestAnimationFrame);
+      const left = document.querySelectorAll('.notices > li').length;
+      const focused = second?.contains(document.activeElement);
+      return { before, during, after: top(second), copies, left, focused };
+    });
+  const { before, during, after, ...rest } = await dismissFirst(una);
+  expect(rest).toEqual({ copies: 1, left: 1, focused: true });
+  expect(during, 'it slides instead of jumping').toBeGreaterThan(after + 20);
+  expect(after).toBe(before[0]);
+
+  await una.emulateMedia({ reducedMotion: 'reduce' });
+  await send(viv, 'Once more');
+  await expect(una.locator('.notices > li')).toHaveCount(2);
+  await una.evaluate(() => Promise.all(document.getAnimations().map((one) => one.finished)));
+  const calm = await dismissFirst(una);
+  expect(calm.during, 'nothing slides').toBe(calm.after);
+  expect(calm).toMatchObject({ copies: 1, left: 1 });
+});
+
 test('notifications follow the settings and hide the text', async ({ browser }) => {
   const [mia, noah] = await Promise.all([signUp(browser, 'mia'), signUp(browser, 'noah')]);
   await befriend(mia, noah, ['mia', 'noah']);

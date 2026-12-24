@@ -4,6 +4,7 @@ import { type Notice, type Settings, groupIdOf } from '../client/key-store.ts';
 import { APP_NAME } from './Brand.tsx';
 import { Icon } from './Icon.tsx';
 import { SECURITY_LINK, peerLink } from './hooks.ts';
+import { leaveOnRemoval, useClosingGaps } from './notice-motion.ts';
 import { describeNotice } from './texts.ts';
 
 const LIFETIME_MS = 8000;
@@ -24,6 +25,8 @@ interface Shown {
  */
 export function Notices({ client, openChat }: { client: ChatClient; openChat: string | null }) {
   const [shown, setShown] = useState<Shown[]>([]);
+  const list = useRef<HTMLUListElement>(null);
+  useClosingGaps(list);
   const open = useRef(openChat);
   useEffect(() => {
     open.current = openChat;
@@ -43,7 +46,12 @@ export function Notices({ client, openChat }: { client: ChatClient; openChat: st
       if (!document.hasFocus() && settings.usesSystem && showInSystem(next)) return;
       const isSeen = open.current === chat && document.visibilityState === 'visible';
       if (isSeen) return;
-      setShown((all) => [...all.filter((other) => other.chat !== chat), next].slice(-MAX_SHOWN));
+      // News about the same chat keeps its place, so that nothing moves under the mouse.
+      setShown((all) =>
+        all.some((other) => other.chat === chat)
+          ? all.map((other) => (other.chat === chat ? next : other))
+          : [...all, next].slice(-MAX_SHOWN),
+      );
       if (isSecurity) return; // Stays until the user has dealt with it.
       const timer = setTimeout(() => {
         timers.delete(timer);
@@ -66,11 +74,15 @@ export function Notices({ client, openChat }: { client: ChatClient; openChat: st
   };
 
   return (
-    <ul className="notices">
+    <ul ref={list} className="notices">
       {shown
         .filter(({ chat }) => chat !== openChat)
         .map(({ chat, title, text }) => (
-          <li key={chat} className={chat === SECURITY_LINK ? 'is-security' : ''}>
+          <li
+            key={chat}
+            ref={leaveOnRemoval}
+            className={chat === SECURITY_LINK ? 'is-security' : ''}
+          >
             <button
               type="button"
               className="notice-text"
@@ -85,7 +97,8 @@ export function Notices({ client, openChat }: { client: ChatClient; openChat: st
             <button
               type="button"
               className="icon-button"
-              onClick={() => {
+              onClick={({ currentTarget }) => {
+                focusNext(currentTarget);
                 dismiss(chat);
               }}
             >
@@ -96,6 +109,14 @@ export function Notices({ client, openChat }: { client: ChatClient; openChat: st
         ))}
     </ul>
   );
+}
+
+/** The button is about to disappear, and the keyboard should not start at the top again. */
+function focusNext(button: HTMLElement) {
+  const others = document.querySelectorAll<HTMLElement>('.notices > :not([inert]) > .icon-button');
+  const all = [...others];
+  const index = all.indexOf(button);
+  (all[index + 1] ?? all[index - 1] ?? document.getElementById('conversations'))?.focus();
 }
 
 function isWanted({ kind, chat }: Notice, settings: Settings): boolean {
