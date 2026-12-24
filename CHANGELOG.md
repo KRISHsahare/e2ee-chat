@@ -10,6 +10,7 @@ The project is now called AEGIS. The next release will be 2.0.
 
 - **Messaging:** contact requests, blocking, profiles, groups of up to 20, replies, reactions, editing, deleting, forwarding, pinning, search, archive, mute, notifications, read states and
   typing signals
+- **Swipe a message to the right to reply** on touch screens. The menu of the message does the same
 - **Files:** encrypted photos, videos, sound and documents up to 25 MB, and voice messages
 - **Messages that disappear** after a chosen time
 - **Security:** a passphrase for the browser's data, encrypted backups of chats, signed prekeys that are replaced every week, a list of logins, deleting the account, a regular check of our

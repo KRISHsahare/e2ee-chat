@@ -2,6 +2,9 @@
 .entry {
   content-visibility: auto;
   contain-intrinsic-size: auto 2.75rem;
+  /* What leaves this box is cut off, so it reaches the edge that messages are swiped to. */
+  margin-inline: calc(-1 * var(--gutter));
+  padding-inline: var(--gutter);
 }
 
 .transcript > .entry:last-child {
@@ -19,6 +22,23 @@
   display: grid;
   justify-items: start;
   padding-block-start: 0.1875rem;
+  /* Sideways movements belong to swipe.ts. */
+  touch-action: pan-y pinch-zoom;
+  transition: transform var(--normal) ease-out;
+}
+
+/* Comes in from the left with the message. */
+.swipe-icon {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 100%;
+  display: grid;
+  align-items: center;
+  padding-inline-end: var(--space-2);
+  color: var(--ink-soft);
+  opacity: var(--swiped, 0);
+  transform: scale(var(--swiped, 0));
+  pointer-events: none;
 }
 
 .message.starts-group {
@@ -46,6 +66,7 @@
 }
 
 .message-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-1);

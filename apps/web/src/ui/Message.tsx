@@ -9,6 +9,7 @@ import {
 import { Attachment, type OpenFile } from './Attachment.tsx';
 import { Icon, type IconName } from './Icon.tsx';
 import { formatMoment, formatTime } from './format.ts';
+import { useSwipe } from './swipe.ts';
 import { countOf, describeTime, excerpt } from './texts.ts';
 
 const STATUS: Partial<Record<MessageStatus, { text: string; icon: IconName }>> = {
@@ -62,6 +63,9 @@ export const Message = memo(
     const isBlocked = status === 'unreadable' && problem === 'identity_changed';
     const shown = isBlocked ? BLOCKED : message.isUndelivered ? UNDELIVERED : STATUS[status];
     const isPlain = !message.isDeleted && status !== 'unreadable' && status !== 'unsupported';
+    const canReply = onReply && isPlain && status !== 'failed' && message.id !== null;
+    const reply = () => onReply?.(seq);
+    const swipe = useSwipe(canReply ? reply : undefined);
     const failures = Object.values(deliveries ?? {}).filter((step) => step === 'failed').length;
     const classes = [
       'message',
@@ -71,11 +75,16 @@ export const Message = memo(
     ];
 
     return (
-      <article id={`message-${String(seq)}`} className={classes.join(' ')} tabIndex={-1}>
+      <article id={`message-${String(seq)}`} className={classes.join(' ')} tabIndex={-1} {...swipe}>
         <h4 className={from && isTheirs && startsGroup ? 'message-author' : 'visually-hidden'}>
           {author}
         </h4>
         <div className="message-row">
+          {canReply && (
+            <span className="swipe-icon">
+              <Icon name="reply" />
+            </span>
+          )}
           <div className="message-body" dir="auto">
             {message.isForwarded && (
               <p className="message-note">
@@ -143,14 +152,8 @@ export const Message = memo(
           </div>
           {onMore && (
             <div className="message-tools">
-              {onReply && isPlain && status !== 'failed' && message.id !== null && (
-                <button
-                  type="button"
-                  className="icon-button reply-button"
-                  onClick={() => {
-                    onReply(seq);
-                  }}
-                >
+              {canReply && (
+                <button type="button" className="icon-button reply-button" onClick={reply}>
                   <Icon name="reply" />
                   <span className="visually-hidden">Reply</span>
                 </button>

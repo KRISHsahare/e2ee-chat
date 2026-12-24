@@ -1,6 +1,16 @@
 /** Contacts, message actions, groups and notifications, between real browser profiles. */
 import { type Page, expect, test } from '@playwright/test';
-import { PHONE, act, befriend, check, message, openChat, send, signUp } from './helpers.ts';
+import {
+  PHONE,
+  act,
+  befriend,
+  check,
+  isChrome,
+  message,
+  openChat,
+  send,
+  signUp,
+} from './helpers.ts';
 
 /** Kept outside the repository. Only for looking at. */
 const shot = (page: Page, name: string) =>
@@ -119,6 +129,95 @@ test('messages: reply, react, edit, pin, forward, delete, typing and read', asyn
   await eli.getByRole('button', { name: 'Delete for everyone' }).click();
   await expect(fay.getByText('This message was deleted.')).toBeVisible();
   await expect(fay.getByText('Shall we meet today?')).toHaveCount(0);
+});
+
+test('phones: swiping a message to the right replies to it', async ({ browser }) => {
+  test.skip(!isChrome, 'Only Chrome can be sent real touches');
+  const [ada, ben] = await Promise.all([
+    signUp(browser, 'swipe_ada', PHONE),
+    signUp(browser, 'swipe_ben'),
+  ]);
+  await openChat(ben, 'swipe_ada');
+  await send(ben, 'Swipe me');
+  await ada.getByRole('link', { name: /swipe_ben/ }).click();
+  const article = message(ada, 'Swipe me');
+  await expect(article).toBeVisible();
+  const reply = ada.getByText('Reply to swipe_ben', { exact: true });
+  const place = async () => (await article.boundingBox())?.x ?? NaN;
+  const start = await place();
+
+  const session = await ada.context().newCDPSession(ada);
+  const touch = (
+    type: 'touchStart' | 'touchMove' | 'touchEnd',
+    x = 0,
+    y = 0,
+    timestamp = Date.now() / 1000,
+  ) =>
+    session.send('Input.dispatchTouchEvent', {
+      type,
+      timestamp,
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+    });
+  /** Moves in steps of 10 pixels and does not let go. */
+  const drag = async (dx: number, dy = 0, fromX = 60) => {
+    const box = await article.locator('.message-text').boundingBox();
+    const y = (box?.y ?? 0) + (box?.height ?? 0) / 2;
+    await touch('touchStart', fromX, y);
+    const steps = Math.max(Math.abs(dx), Math.abs(dy)) / 10;
+    for (let step = 1; step <= steps; step += 1) {
+      await touch('touchMove', fromX + (dx * step) / steps, y + (dy * step) / steps);
+    }
+  };
+
+  // It follows the finger, minus the first pixels. Short and slow is not enough.
+  await drag(50);
+  await expect.poll(place).toBeCloseTo(start + 40, 0);
+  await ada.waitForTimeout(150); // Holding still is not a flick.
+  await touch('touchEnd');
+  await expect.poll(place).toBe(start);
+  await expect(reply).toHaveCount(0);
+
+  // The other way, up and from the edge do nothing.
+  for (const [dx, dy, fromX] of [
+    [-50, 0, 120],
+    [0, -100, 60],
+    [150, 0, 20],
+  ] as const) {
+    await drag(dx, dy, fromX);
+    expect(await place()).toBe(start);
+    await touch('touchEnd');
+    await expect(reply).toHaveCount(0);
+  }
+
+  // A fast flick is enough, even over a short distance.
+  const { y = 0 } = (await article.locator('.message-text').boundingBox()) ?? {};
+  const now = Date.now() / 1000;
+  await touch('touchStart', 60, y + 5, now);
+  for (let step = 1; step <= 4; step += 1) {
+    await touch('touchMove', 60 + 12 * step, y + 5, now + step / 100);
+  }
+  await touch('touchEnd', 0, 0, now + 0.045);
+  await expect(reply).toBeVisible();
+  await ada.keyboard.press('Escape'); // Chrome ignores a tap right after a flick.
+  await expect(reply).toHaveCount(0);
+
+  await drag(100);
+  await check(ada, 'a swiped message');
+  await shot(ada, 'swipe');
+  await touch('touchEnd');
+  await expect(reply).toBeVisible();
+  await expect(ada.getByLabel('Message to swipe_ben')).toBeFocused();
+  await expect.poll(place).toBe(start);
+  await ada.getByLabel('Message to swipe_ben').fill('Swiped');
+  await ada.getByRole('button', { name: 'Send', exact: true }).tap();
+  await expect(message(ben, 'Swiped').locator('.quote')).toContainText('Swipe me');
+
+  // Not possible for a deleted message, whose box stays where it is.
+  await act(ben, 'Swipe me', 'Delete for everyone');
+  await ben.getByRole('dialog').getByRole('button', { name: 'Delete for everyone' }).click();
+  const deleted = message(ada, 'This message was deleted').first();
+  await expect(deleted).toBeVisible();
+  await expect(deleted.locator('.swipe-icon')).toHaveCount(0);
 });
 
 test('conversations: search, archive and mute', async ({ browser }) => {
