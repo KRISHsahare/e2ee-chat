@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -149,6 +150,35 @@ it('keeps what was there before under another name', async () => {
   rmSync(`${storage.databasePath}-journal${suffix}`);
   expect(names(storage.databasePath + suffix)).toEqual(['alice', 'later']);
   expect(existsSync(`${storage.databasePath}-journal`)).toBe(false);
+});
+
+it.each(['files', 'chat.db'])('changes nothing if %s cannot be moved away', async (name) => {
+  const alice = await Client.start(address, 'alice');
+  await upload(alice, randomBytes(100));
+  createBackup(storage, backup);
+  const { id } = await upload(alice, randomBytes(100));
+  stop();
+  // A folder with something in it is in the way.
+  mkdirSync(join(folder, `${name}.before-restore-1970-01-01T00-00-00-000Z`, 'x'), {
+    recursive: true,
+  });
+  const before = readdirSync(folder).sort();
+  expect(() => restoreBackup(backup, storage, new Date(0))).toThrow('Nothing was changed');
+  expect(readdirSync(folder).sort()).toEqual(before);
+
+  // Without its database, the server would delete all files at the start.
+  await start();
+  expect(readdirSync(storage.filesPath)).toContain(id);
+  expect((await move(alice).logIn()).status).toBe(200);
+});
+
+it('accepts a backup without files whose empty folder got lost', async () => {
+  await Client.start(address, 'alice');
+  createBackup(storage, backup);
+  stop();
+  rmSync(join(backup, 'files'), { recursive: true });
+  expect(restoreBackup(backup, storage)).toEqual({ users: 1, messages: 0, files: 0 });
+  await start();
 });
 
 it('refuses a damaged backup, and changes nothing then', async () => {

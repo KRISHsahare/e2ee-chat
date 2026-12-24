@@ -99,25 +99,52 @@ export function checkBackup(folder: string): BackupSummary {
 
 /**
  * Puts a backup in place. The server must not be running. What was there before is not deleted, but
- * gets another name.
+ * gets another name. If something fails, everything goes back to where it was.
  */
 export function restoreBackup(folder: string, to: Storage, now = new Date()): BackupSummary {
   const summary = checkBackup(folder);
   const suffix = `.before-restore-${now.toISOString().replaceAll(/[:.]/g, '-')}`;
-  // SQLite finds an unfinished change by the name of its journal, so that has to move as well.
-  for (const path of [to.databasePath, `${to.databasePath}-journal`, to.filesPath]) {
-    if (existsSync(path)) renameSync(path, path + suffix);
+  const { databasePath, filesPath } = to;
+  const parts = { database: `${databasePath}.part`, files: `${filesPath}.part` };
+  const moved: [from: string, to: string][] = [];
+  const move = (from: string, target: string) => {
+    renameSync(from, target);
+    moved.push([from, target]);
+  };
+  try {
+    // Copying can fail, for example on a full disk, so it comes before anything is moved.
+    rmSync(parts.files, { recursive: true, force: true });
+    mkdirSync(dirname(databasePath), { recursive: true });
+    mkdirSync(parts.files, { recursive: true, mode: 0o700 });
+    copyFileSync(join(folder, DATABASE), parts.database);
+    // Some ways of copying a backup leave out an empty folder.
+    const files = join(folder, FILES);
+    for (const id of existsSync(files) ? readdirSync(files) : []) {
+      copyFileSync(join(files, id), join(parts.files, id));
+    }
+    // The files go first and the database comes last. The server deletes files that its database
+    // does not know, so the old files must never be there without the old database.
+    // SQLite finds an unfinished change by the name of its journal, so that has to move as well.
+    for (const path of [filesPath, databasePath, `${databasePath}-journal`]) {
+      if (existsSync(path)) move(path, path + suffix);
+    }
+    move(parts.files, filesPath);
+    move(parts.database, databasePath);
+    return summary;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    try {
+      for (const [from, target] of moved.reverse()) renameSync(target, from);
+    } catch {
+      throw new Error(
+        `Do not start the server. Some of its data still has names that end in ${suffix}. Remove that ending first. ${reason}`,
+        { cause: error },
+      );
+    }
+    rmSync(parts.files, { recursive: true, force: true });
+    rmSync(parts.database, { force: true });
+    throw new Error(`Nothing was changed. ${reason}`, { cause: error });
   }
-  mkdirSync(dirname(to.databasePath), { recursive: true });
-  mkdirSync(to.filesPath, { recursive: true, mode: 0o700 });
-  for (const id of readdirSync(join(folder, FILES))) {
-    copyFileSync(join(folder, FILES, id), join(to.filesPath, id));
-  }
-  // Last, so that after a crash there is no database rather than one without its files.
-  const part = `${to.databasePath}.part`;
-  copyFileSync(join(folder, DATABASE), part);
-  renameSync(part, to.databasePath);
-  return summary;
 }
 
 function requireVersion(db: DatabaseSync): void {

@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addressKey } from '../src/address-key.ts';
 import { type Config, DEFAULT_CONFIG, LIMITS } from '../src/config.ts';
@@ -343,6 +344,31 @@ describe('stopping', () => {
     child.kill('SIGTERM');
     expect(await once(child, 'exit')).toEqual([0, null]);
   });
+});
+
+it('a locked database gives no metrics, but does not end the server', async () => {
+  const path = join(temporaryFolder(), 'chat.db');
+  const child: ChildProcess = spawn(
+    process.execPath,
+    [fileURLToPath(new URL('../src/index.ts', import.meta.url))],
+    { env: { ...process.env, SERVER_PORT: '39128', METRICS_PORT: '39129', DATABASE_PATH: path } },
+  );
+  if (!child.stdout) throw new Error('No output');
+  await once(child.stdout, 'data');
+  const lock = new DatabaseSync(path);
+  try {
+    const status = async () => (await fetch('http://127.0.0.1:39129/metrics')).status;
+    lock.exec('BEGIN EXCLUSIVE');
+    expect(await status()).toBe(503);
+    lock.exec('ROLLBACK');
+    expect(await status()).toBe(200);
+  } finally {
+    lock.close();
+    if (child.exitCode === null) {
+      child.kill();
+      await once(child, 'exit');
+    }
+  }
 });
 
 it('metrics and logs contain numbers, but no names, keys or tokens', async () => {
