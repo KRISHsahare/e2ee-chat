@@ -79,6 +79,8 @@ export async function befriend(a: Page, b: Page, names: [string, string]): Promi
   await openChat(b, names[0]);
   await b.getByRole('button', { name: 'Accept', exact: true }).click();
   await expect(a.getByText(`${names[1]} accepted your request`).last()).toBeVisible();
+  // It appears a moment later and moves the buttons beside it, so a click could miss them.
+  await expect(a.locator('.safety-button')).toBeVisible();
 }
 
 /** Opens the list of actions for a message and chooses one. */
