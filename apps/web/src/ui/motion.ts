@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect, useRef } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 
 const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
 /** For notices. Faster than their entrance, which is in layout.css. */
@@ -91,4 +91,41 @@ export function useArrival(
       { duration: 180, easing: EASE_OUT },
     );
   }, [isLoaded, seq, mayFade, scroller]);
+}
+
+/** Lets the photo of a viewer grow out of its preview in the same message, if there is one. */
+export function useGrowth(viewer: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const photo = viewer.current?.querySelector('img');
+    const preview = viewer.current?.parentElement?.querySelector('.picture-frame img');
+    if (!photo || !preview || isReduced()) return;
+    let isCurrent = true;
+    const grow = () => {
+      if (!isCurrent) return;
+      photo.style.opacity = '';
+      if (photo.naturalWidth === 0) return; // It cannot be shown.
+      const from = preview.getBoundingClientRect();
+      const to = photo.getBoundingClientRect();
+      const x = from.left + from.width / 2 - (to.left + to.width / 2);
+      const y = from.top + from.height / 2 - (to.top + to.height / 2);
+      const scale = Math.max(from.width / to.width, from.height / to.height);
+      // The preview of a very long or wide photo shows only its middle.
+      const cutX = (to.width - from.width / scale) / 2;
+      const cutY = (to.height - from.height / scale) / 2;
+      photo.animate(
+        {
+          transform: [`translate(${String(x)}px, ${String(y)}px) scale(${String(scale)})`, 'none'],
+          clipPath: [`inset(${String(cutY)}px ${String(cutX)}px)`, 'inset(0)'],
+        },
+        { duration: 300, easing: EASE_OUT },
+      );
+    };
+    // Its size is not known before. Otherwise it could be seen at the end first.
+    photo.style.opacity = '0';
+    photo.decode().then(grow, grow);
+    return () => {
+      isCurrent = false;
+      photo.style.opacity = '';
+    };
+  }, [viewer]);
 }

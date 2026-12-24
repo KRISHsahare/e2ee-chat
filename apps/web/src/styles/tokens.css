@@ -64,6 +64,8 @@
 
   --fast: 120ms;
   --normal: 180ms;
+  /* For what appears. Also in motion.ts. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
   /* The size of anything that can be pressed */
   --target: 2.75rem;

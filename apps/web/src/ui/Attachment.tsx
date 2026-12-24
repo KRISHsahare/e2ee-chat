@@ -9,6 +9,7 @@ import { Icon } from './Icon.tsx';
 import { useShown } from './MessageActions.tsx';
 import { Player } from './Player.tsx';
 import { formatDuration } from './format.ts';
+import { useGrowth } from './motion.ts';
 import { KIND_NAMES, describeSize } from './texts.ts';
 
 export type OpenFile = (seq: number) => Promise<Bytes>;
@@ -149,6 +150,7 @@ function Viewer({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useShown(dialog);
+  useGrowth(dialog);
   const name = file.name || KIND_NAMES[file.kind];
   return (
     <dialog ref={dialog} className="viewer" aria-label={name} onClose={onClose}>

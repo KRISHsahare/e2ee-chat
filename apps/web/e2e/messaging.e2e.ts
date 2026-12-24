@@ -133,6 +133,39 @@ test('messages: reply, react, edit, pin, forward, delete, typing and read', asyn
   await expect(fay.getByText('Shall we meet today?')).toHaveCount(0);
 });
 
+test('the reply bar rises out of the message box', async ({ browser }) => {
+  const [lea, moe] = await Promise.all([signUp(browser, 'lea'), signUp(browser, 'moe')]);
+  await befriend(lea, moe, ['lea', 'moe']);
+  await send(moe, 'Tea?');
+  await send(moe, 'Or coffee?');
+  await expect(message(lea, 'Or coffee?')).toBeVisible();
+
+  // Looks at the frame after the press.
+  const reply = (text: string) =>
+    message(lea, text).evaluate(async (article) => {
+      article.querySelector<HTMLElement>('.reply-button')?.click();
+      await new Promise(requestAnimationFrame);
+      const bar = document.querySelector('.composer-context');
+      if (!bar) return undefined;
+      const moving = bar
+        .getAnimations()
+        .map((one) => (one as CSSTransition).transitionProperty)
+        .sort();
+      return { moving, isFocused: document.activeElement?.id === 'message' };
+    });
+  const bar = lea.locator('.composer-context');
+  expect(await reply('Tea?')).toEqual({ moving: ['opacity', 'transform'], isFocused: true });
+  await expect(bar).toContainText('Tea?');
+  await bar.evaluate((element) => Promise.all(element.getAnimations().map((one) => one.finished)));
+  expect(await reply('Or coffee?'), 'only the text changes').toMatchObject({ moving: [] });
+  await expect(bar).toContainText('Or coffee?');
+  await lea.keyboard.press('Escape');
+  await expect(bar).toHaveCount(0);
+
+  await lea.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await reply('Tea?'), 'it only fades').toMatchObject({ moving: ['opacity'] });
+});
+
 test('phones: swiping a message to the right replies to it', async ({ browser }) => {
   test.skip(!isChrome, 'Only Chrome can be sent real touches');
   const [ada, ben] = await Promise.all([

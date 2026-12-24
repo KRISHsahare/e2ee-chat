@@ -4,7 +4,7 @@ This report looks at eleven moments of the chat and says what should move, what 
 why. It only contains suggestions. No code was changed.
 
 - **Checked:** commit `fe9958e`, on the branch `feat/swipe-to-reply`. Paths start at `apps/web/src/`.
-- **Built since then:** numbers 1, 2 and 3, with a browser test. Their descriptions show the state before.
+- **Built since then:** numbers 1 to 5, with browser tests. Their descriptions show the state before.
   Number 1 uses WAAPI in `ui/motion.ts` instead of CSS, because only the code knows which message is new.
 - **Method:** Emil Kowalski's rules. An idea has to pass four questions: how often people see it, why it
   moves, whether it stays fast, and whether motion helps there.
@@ -165,8 +165,8 @@ grows to its final place.
 **Why it deserves to exist.** In a chat with ten photos, it shows which one was opened, and where the eye
 has to return. It happens occasionally and always on purpose.
 
-**Limits.** Very long or wide photos are cropped in the preview (`ui/Attachment.tsx:121-122`), so the start
-does not fit exactly there. Videos should keep the fade, because they start to play at once. Photos of
+**Limits.** The preview crops very long or wide photos (`ui/Attachment.tsx:122-123`), so the photo starts with the same
+part cut off. Videos should keep the fade, because they start to play at once. Photos of
 people who are not contacts have no preview, and should also keep it. The preview itself should not fade in
 when the chat loads: it is part of the message.
 
@@ -315,7 +315,7 @@ No suggestion blocks a button or delays a result.
 | Value                                                          | State                                                     |
 | -------------------------------------------------------------- | --------------------------------------------------------- |
 | `--fast` 120 ms, `--normal` 180 ms (`styles/tokens.css:65-66`) | Exist                                                     |
-| `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)`                   | Emil's standard curve. Should be added as a token.        |
+| `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)`                   | Emil's standard curve. Now a token.                       |
 | 150 ms (reply bar), 300 ms (photo)                             | From Emil's ranges for small panels and for large dialogs |
 | 300 ms delay                                                   | Already used for "Loading"                                |
 
@@ -348,5 +348,5 @@ day.
 
 ## Where to start
 
-Numbers 1, 2 and 3 are built. They make the chat calmer without adding anything. Next are 4 and 5. Decide on
+Numbers 1 to 5 are built. Next would be number 6, the reactions, and its first part matters more. Decide on
 the button for new messages separately, because it is a new function.

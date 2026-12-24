@@ -338,6 +338,21 @@
   border-radius: var(--radius-md);
   background: var(--bubble);
   font-size: var(--text-sm);
+  /* Rises out of the message box. The messages make room for it at once. */
+  transition:
+    opacity 150ms var(--ease-out),
+    transform 150ms var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-context {
+    transition-property: opacity;
+  }
 }
 
 .composer-context p {

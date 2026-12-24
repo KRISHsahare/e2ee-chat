@@ -245,9 +245,14 @@
   max-inline-size: calc(100vw - 2rem);
   max-block-size: calc(100dvh - 2rem);
   padding: var(--space-2);
+  /* The photo starts at its preview, which can be outside. */
+  overflow: visible;
 }
 
 .viewer-bar {
+  /* Above the photo while it grows, so that its buttons always work. */
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   padding-inline-start: var(--space-2);

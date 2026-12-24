@@ -28,11 +28,11 @@ const HIDDEN = 'GPS 52.5200 N 13.4050 E';
 test.setTimeout(90_000);
 
 /** A photo with a place hidden in it, as phones make them. */
-async function photo(page: Page): Promise<Buffer> {
-  const jpeg = await page.evaluate(() => {
+async function photo(page: Page, height = 600): Promise<Buffer> {
+  const jpeg = await page.evaluate((canvasHeight) => {
     const canvas = document.createElement('canvas');
     canvas.width = 900;
-    canvas.height = 600;
+    canvas.height = canvasHeight;
     const context = canvas.getContext('2d');
     if (!context) throw new Error('No canvas');
     const sky = context.createLinearGradient(0, 0, 0, 600);
@@ -49,7 +49,7 @@ async function photo(page: Page): Promise<Buffer> {
     context.lineTo(900, 600);
     context.fill();
     return canvas.toDataURL('image/jpeg').split(',')[1] ?? '';
-  });
+  }, height);
   const plain = Buffer.from(jpeg, 'base64');
   const hidden = Buffer.from(`Exif\0\0${HIDDEN}`);
   const length = Buffer.alloc(2);
@@ -115,6 +115,65 @@ test('photos lose their hidden place, and arrive, open and can be saved', async 
   await ada.getByRole('dialog').getByRole('button', { name: 'Delete for everyone' }).click();
   await expect(ben.getByText('This message was deleted.')).toBeVisible();
   await expect(ben.locator('.picture')).toHaveCount(0);
+});
+
+test('a photo grows out of its preview', async ({ browser }) => {
+  const [oda, per] = await Promise.all([
+    signUp(browser, 'pho_oda'),
+    signUp(browser, 'pho_per', { viewport: { width: 1400, height: 700 } }),
+  ]);
+  await befriend(oda, per, ['pho_oda', 'pho_per']);
+  // So long that the preview only shows its middle, and the preview reaches out of the viewer.
+  const buffer = await photo(oda, 3600);
+  await attach(oda, { name: 'tower.jpg', mimeType: 'image/jpeg', buffer });
+  await oda.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
+  const open = per.getByRole('button', { name: 'Open photo' });
+  await isVisible(per.locator('.picture-frame img'));
+
+  // Holds the movement at its start.
+  const start = await open.evaluate(async (button: HTMLElement) => {
+    button.click();
+    let photo: Element | null = null;
+    let movement: Animation | undefined;
+    while (!movement) {
+      await new Promise(requestAnimationFrame);
+      photo = document.querySelector('.viewer img');
+      movement = photo?.getAnimations()[0];
+    }
+    movement.pause();
+    movement.currentTime = 0;
+    const frame = document.querySelector('.picture-frame')?.getBoundingClientRect();
+    const { left = 0, top = 0, width = 0, height = 0 } = frame ?? {};
+    const reaches = (by: number) =>
+      [
+        [left + width / 2, top - by],
+        [left + width / 2, top + height + by],
+        [left - by, top + height / 2],
+        [left + width + by, top + height / 2],
+      ].map(([x = 0, y = 0]) => document.elementFromPoint(x, y) === photo);
+    // The first ones are below the bar with the buttons, which lies above the photo.
+    const start = { fills: reaches(-20), exceeds: reaches(5) };
+    // Soon after, it passes that bar.
+    movement.currentTime = 30;
+    const bar = document.querySelector('.viewer-bar')?.getBoundingClientRect();
+    const { left: barLeft = 0, top: barTop = 0, height: barHeight = 0 } = bar ?? {};
+    const under = document.elementFromPoint(barLeft + 20, barTop + barHeight / 2);
+    return { ...start, coversBar: under === photo };
+  });
+  expect(start, 'it starts exactly where the preview is').toEqual({
+    fills: [true, true, true, true],
+    exceeds: [false, false, false, false],
+    coversBar: false,
+  });
+  const viewer = per.getByRole('dialog', { name: 'tower.jpg' });
+  await viewer.getByRole('button', { name: 'Close' }).click();
+  await expect(viewer, 'it closes in the middle of the movement').toHaveCount(0);
+
+  await per.emulateMedia({ reducedMotion: 'reduce' });
+  await open.click();
+  await isVisible(viewer.getByRole('img'));
+  const moving = await viewer.getByRole('img').evaluate((image) => image.getAnimations().length);
+  expect(moving, 'nothing moves').toBe(0);
 });
 
 test('documents arrive unchanged, and pages are never opened', async ({ browser }) => {
