@@ -23,6 +23,8 @@ The project is now called AEGIS. The next release will be 2.0.
 ### Changed
 
 - New design for phones, tablets and desktops, in light and dark
+- New colours: indigo for your messages and actions, green only for what was checked, amber for warnings. They follow the system's setting for more contrast
+- The buttons of long dialogs stay visible, also "Mark as verified", and icons show their name to the mouse and the keyboard
 - Phones: a tap leaves no hover colour behind, fields do not zoom the page, pulling down does not reload it, and the browser's bars follow the theme
 - Notifications inside the app slide out the way they came, and the others close the gap. A new message in the same chat keeps its place
 - The chat is calmer: only the first of several messages from someone fades in, your own are there at once, and the delivery status no longer changes the width of a message

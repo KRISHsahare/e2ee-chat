@@ -4,6 +4,7 @@ import type { SecurityEvent } from '../client/key-store.ts';
 import { Avatar } from './Avatar.tsx';
 import { Backup } from './Backup.tsx';
 import { Icon, type IconName } from './Icon.tsx';
+import { Loading } from './Loading.tsx';
 import { PassphraseSettings } from './PassphraseSettings.tsx';
 import { PrivacySettings } from './Preferences.tsx';
 import { EventList, SEVERITIES, SecurityEvents, useFreshEvents } from './SecurityEvents.tsx';
@@ -87,7 +88,7 @@ export function Security({ client, view, onLock }: SecurityProps) {
         ))}
       </nav>
       {!facts ? (
-        <p className="loading">Loading</p>
+        <Loading label="Loading" />
       ) : view === 'report' ? (
         <SecurityReport facts={facts} />
       ) : view === 'events' ? (

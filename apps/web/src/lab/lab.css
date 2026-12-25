@@ -16,23 +16,28 @@ body {
 
 .lab-header h1 {
   margin-block-start: var(--space-6);
-  font-size: clamp(2.25rem, 1.4rem + 3.5vw, 4rem);
+  font-size: var(--text-display);
+  font-weight: var(--weight-bold);
   line-height: 1.05;
-  letter-spacing: -0.02em;
+  letter-spacing: var(--track-display);
 }
 
 .lab-header p {
-  margin-block-start: 1rem;
+  margin-block-start: var(--space-4);
   font-size: var(--text-lg);
 }
 
 .demo {
   display: grid;
-  border-block-start: 1px solid var(--line);
-  padding-block-start: var(--space-6);
   grid-template-columns: minmax(0, 19rem) minmax(0, 1fr);
   gap: 1.5rem clamp(2rem, 5vw, 4.5rem);
   margin-block-start: clamp(2.5rem, 6vw, 4.5rem);
+}
+
+/* Not above the first one, which stands under the line of the tabs. */
+.demo + .demo {
+  padding-block-start: var(--space-6);
+  border-block-start: var(--border);
 }
 
 .demo-text {
@@ -41,18 +46,18 @@ body {
 
 .demo-text h2 {
   font-size: var(--text-2xl);
-  letter-spacing: -0.01em;
+  letter-spacing: var(--track-title);
 }
 
 .demo-text p {
-  margin-block-start: 0.75rem;
+  margin-block-start: var(--space-3);
 }
 
 .demo-work {
   display: grid;
   align-content: start;
   justify-items: start;
-  gap: 1rem;
+  gap: var(--space-4);
 }
 
 .demo-work > :not(button, .visually-hidden) {
@@ -64,7 +69,7 @@ body {
 }
 
 .demo-work h3:not(:first-child) {
-  margin-block-start: 0.75rem;
+  margin-block-start: var(--space-3);
 }
 
 .bytes {
@@ -76,7 +81,7 @@ body {
 .lab-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.375rem 0.5rem;
+  gap: var(--space-2) var(--space-2);
 }
 
 .lab-form label {
@@ -86,7 +91,7 @@ body {
 .lab-buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 
 /* What the server sees */
@@ -94,14 +99,14 @@ body {
 .views {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr);
-  gap: 1.5rem 2rem;
-  margin-block-start: 0.5rem;
+  gap: var(--space-5) var(--space-6);
+  margin-block-start: var(--space-2);
 }
 
 .plaintext {
   inline-size: fit-content;
-  margin-block-start: 0.75rem;
-  padding: 0.25rem 0.75rem;
+  margin-block-start: var(--space-3);
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-sm);
   background: var(--marker);
   color: var(--marker-ink);
@@ -109,20 +114,20 @@ body {
 }
 
 .record {
-  margin: 0.5rem 0 0;
+  margin: var(--space-2) 0 0;
 }
 
 .record > div {
   display: grid;
   grid-template-columns: 8rem minmax(0, 1fr);
-  gap: 0 1rem;
-  padding-block: 0.5rem;
-  border-block-end: 1px solid var(--line);
+  gap: 0 var(--space-4);
+  padding-block: var(--space-2);
+  border-block-end: var(--border);
 }
 
 .record dt {
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .record dd {
@@ -135,8 +140,8 @@ body {
 }
 
 .record > .is-encrypted {
-  margin-block-start: 0.5rem;
-  padding: 0.75rem;
+  margin-block-start: var(--space-2);
+  padding: var(--space-3);
   border: 0;
   border-radius: var(--radius-md);
   background: var(--page);
@@ -147,7 +152,7 @@ body {
 .byte-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(2.5rem, 1fr));
-  gap: 0.25rem;
+  gap: var(--space-1);
 }
 
 .byte-grid button {
@@ -170,12 +175,12 @@ body {
 .byte-grid button[aria-pressed='true'] {
   background: var(--danger);
   color: var(--danger-ink);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
 }
 
 .outcome {
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--control-line);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-control);
   border-radius: var(--radius-md);
 }
 
@@ -199,16 +204,17 @@ body {
 .choices {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 1.5rem;
+  gap: 0 var(--space-5);
   border: 0;
 }
 
 .choices label {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  min-block-size: 2.75rem;
-  font-weight: 400;
+  gap: var(--space-2);
+  min-block-size: var(--target);
+  font-size: var(--text-md);
+  font-weight: var(--weight-normal);
 }
 
 .choices input {
@@ -221,12 +227,12 @@ body {
 .numbers {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.75rem;
+  gap: var(--space-3);
   margin: 0;
 }
 
 .route > div {
-  padding: 0.75rem;
+  padding: var(--space-3);
   border-radius: var(--radius-md);
   background: var(--page);
 }
@@ -238,7 +244,7 @@ body {
 
 .route .is-exposed dd {
   color: var(--danger);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .numbers {
@@ -247,9 +253,9 @@ body {
 
 .numbers .digits {
   justify-content: start;
-  margin-block-start: 0.25rem;
-  font-size: 1.0625rem;
-  column-gap: 0.75rem;
+  margin-block-start: var(--space-1);
+  font-size: var(--text-md);
+  column-gap: var(--space-3);
 }
 
 /* Key ratchet */
@@ -265,18 +271,18 @@ table {
 
 th,
 td {
-  padding: 0.5rem 1rem 0.5rem 0;
-  border-block-end: 1px solid var(--line);
+  padding: var(--space-2) var(--space-4) var(--space-2) 0;
+  border-block-end: var(--border);
   text-align: start;
   white-space: nowrap;
 }
 
 tbody th {
-  font-weight: 400;
+  font-weight: var(--weight-normal);
 }
 
 mark {
-  padding: 0.125rem 0.375rem;
+  padding: 0.125rem var(--space-2);
   border-radius: var(--radius-sm);
   background: var(--marker);
   color: var(--marker-ink);
@@ -297,7 +303,7 @@ mark {
 
 .collection h2 {
   font-size: var(--text-2xl);
-  letter-spacing: -0.01em;
+  letter-spacing: var(--track-title);
 }
 
 .collection-list {
@@ -309,7 +315,7 @@ mark {
 }
 
 .collection-list > p {
-  margin-block: 0.5rem 1rem;
+  margin-block: var(--space-2) var(--space-4);
   color: var(--ink-soft);
 }
 
@@ -331,13 +337,13 @@ mark {
 
 .collection-list a[aria-current] {
   background: var(--page);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
 }
 
 .player {
   display: grid;
   align-content: start;
-  gap: 1rem;
+  gap: var(--space-4);
 }
 
 .player > p,
@@ -355,22 +361,22 @@ mark {
 }
 
 .player > section > h3:not(:first-child) {
-  margin-block-start: 1rem;
+  margin-block-start: var(--space-4);
 }
 
 .points {
   display: grid;
-  gap: 0.25rem;
-  margin-block-start: 0.5rem;
-  padding-inline-start: 1.25rem;
+  gap: var(--space-1);
+  margin-block-start: var(--space-2);
+  padding-inline-start: var(--space-5);
   list-style: disc;
 }
 
 .planned {
-  padding: 0.75rem 1rem;
+  padding: var(--space-3) var(--space-4);
   border: 1px dashed var(--control-line);
   border-radius: var(--radius-md);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 /* Long enough for most captions, so the views below stay where they are. */
@@ -382,7 +388,7 @@ mark {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-rows: 2.75rem auto;
-  gap: 0.75rem;
+  gap: var(--space-3);
   min-block-size: 18rem;
   overflow: clip;
 }
@@ -411,14 +417,14 @@ mark {
 
 .packet {
   grid-column: -2 / -1;
-  line-height: 1.2; /* Two lines still fit above narrow cards. */
+  line-height: var(--line-tight); /* Two lines still fit above narrow cards. */
   justify-self: center;
-  padding: 0.25rem 0.75rem;
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-sm);
   background: var(--marker);
   color: var(--marker-ink);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 :is(.from-right, .to-left) > .packet {
@@ -439,8 +445,8 @@ mark {
 
 .person {
   grid-row: 2;
-  padding: 0.875rem;
-  border: 1px solid var(--line);
+  padding: var(--space-3);
+  border: var(--border);
   border-radius: var(--radius-md);
   background: var(--raised);
 }
@@ -451,16 +457,16 @@ mark {
 
 .person dl {
   display: grid;
-  gap: 0.5rem;
-  margin-block: 0.75rem 0;
+  gap: var(--space-2);
+  margin-block: var(--space-3) 0;
 }
 
 .person > .hint:last-child {
-  margin-block-start: 0.75rem;
+  margin-block-start: var(--space-3);
 }
 
 .person dl > div {
-  padding-inline-start: 0.625rem;
+  padding-inline-start: var(--space-3);
   border-inline-start: 3px solid var(--line);
 }
 
@@ -468,7 +474,7 @@ mark {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0 0.5rem;
+  gap: 0 var(--space-2);
   color: var(--ink-soft);
   font-size: var(--text-sm);
 }
@@ -488,7 +494,7 @@ mark {
 }
 
 .person .state {
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .person .is-new {
@@ -515,7 +521,7 @@ mark {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 
 /* Their words change, and the ones beside them should stay where they are, also in a wide font. */
@@ -643,8 +649,8 @@ mark {
 
   th,
   td {
-    padding-inline-end: 0.375rem;
-    font-size: 0.8125rem;
+    padding-inline-end: var(--space-2);
+    font-size: var(--text-xs);
     white-space: normal;
   }
 

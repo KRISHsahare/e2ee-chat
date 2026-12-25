@@ -14,6 +14,7 @@ import { Composer } from './Composer.tsx';
 import { STATUS_TEXT } from './ConnectionStatus.tsx';
 import { Icon } from './Icon.tsx';
 import { KeyChangeWarning } from './KeyChangeWarning.tsx';
+import { Loading } from './Loading.tsx';
 import { Message } from './Message.tsx';
 import { MessageActions } from './MessageActions.tsx';
 import { formatDay, isSameDay } from './format.ts';
@@ -239,7 +240,7 @@ export function Conversation({
         tabIndex={0}
       >
         <div className="transcript">
-          {!messages && <p className="loading">Loading messages</p>}
+          {!messages && <Loading label="Loading messages" />}
           {messages?.length === limit && (
             <button
               type="button"

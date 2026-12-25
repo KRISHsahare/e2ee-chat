@@ -117,7 +117,7 @@ export function Settings({ client, onDeleteAccount }: SettingsProps) {
         </p>
       </section>
 
-      <section>
+      <section className="last-section">
         <h3>Delete the account</h3>
         <p>
           Your account and messages are only in this browser. Clearing the browser’s data deletes

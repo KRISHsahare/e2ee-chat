@@ -18,7 +18,9 @@ export function SafetyNumber({ client, peer, contact, dialog }: SafetyNumberProp
 
   return (
     <dialog ref={dialog} className="safety-number" aria-labelledby="safety-title">
-      <h2 id="safety-title">Safety number with {peer}</h2>
+      <h2 id="safety-title" tabIndex={-1}>
+        Safety number with {peer}
+      </h2>
       <p>
         {peer} can open the same screen. If both numbers are identical, nobody has swapped your
         keys.

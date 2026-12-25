@@ -4,7 +4,7 @@
   background: var(--surface);
 }
 
-.settings > * {
+.settings > :where(:not(dialog)) {
   max-inline-size: 36rem;
   margin-inline: auto;
 }
@@ -20,7 +20,9 @@
   margin-inline-start: calc(-1 * var(--space-3));
 }
 
+/* The title of a page */
 .settings-header h2 {
+  letter-spacing: var(--track-title);
   font-size: var(--text-2xl);
 }
 
@@ -31,15 +33,15 @@
   padding-block: var(--space-5);
 }
 
-.settings section:last-of-type {
+.settings .last-section {
   margin-block-start: var(--space-4);
-  border-block-start: 1px solid var(--line);
+  border-block-start: var(--border);
 }
 
 .settings h3,
 .themes legend {
   font-family: var(--font-display);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   font-size: var(--text-lg);
 }
 
@@ -56,7 +58,7 @@
 
 .settings-name {
   font-size: var(--text-xl);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
 }
 
@@ -77,9 +79,10 @@
   gap: var(--space-2);
   min-block-size: var(--target);
   padding-inline: var(--space-4);
-  border: 1px solid var(--control-line);
+  border: var(--border-control);
   border-radius: var(--radius-sm);
-  font-weight: 400;
+  font-size: var(--text-md);
+  font-weight: var(--weight-normal);
   cursor: pointer;
 }
 
@@ -92,7 +95,7 @@
 .themes label:has(:checked) {
   border-color: var(--action);
   box-shadow: inset 0 0 0 1px var(--action);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .themes input {
@@ -102,7 +105,7 @@
 .limits {
   display: grid;
   gap: var(--space-2);
-  padding-inline-start: 1.25rem;
+  padding-inline-start: var(--space-5);
   list-style: disc;
 }
 
@@ -120,7 +123,8 @@
   gap: var(--space-3);
   min-block-size: var(--target);
   padding-block: 0.625rem;
-  font-weight: 400;
+  font-size: var(--text-md);
+  font-weight: var(--weight-normal);
   cursor: pointer;
 }
 
@@ -132,7 +136,7 @@
 .themes legend.is-small {
   font-family: var(--font);
   font-size: var(--text-md);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .settings h4 {
@@ -154,26 +158,16 @@
 
 .security-events > li + li,
 .logins > li + li {
-  border-block-start: 1px solid var(--line);
+  border-block-start: var(--border);
 }
 
 .security-events .icon {
-  margin-block-start: 0.125rem;
+  margin-block-start: 2px;
   color: var(--ink-soft);
 }
 
 .security-events p {
   overflow-wrap: anywhere;
-}
-
-.new-mark {
-  margin-inline-start: var(--space-2);
-  padding: 0.0625rem 0.375rem;
-  border-radius: var(--radius-sm);
-  background: var(--marker);
-  color: var(--marker-ink);
-  font-size: var(--text-xs);
-  font-weight: 600;
 }
 
 .logins > li {
@@ -195,7 +189,7 @@
 }
 
 .facts dt {
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .facts dd {
@@ -209,7 +203,7 @@
   inline-size: 100%;
   padding: var(--space-4);
   border-radius: var(--radius-md);
-  background: var(--marker-soft);
+  background: var(--warning-soft);
 }
 
 .recovery-code {
@@ -218,7 +212,7 @@
   gap: var(--space-1) var(--space-4);
   font-family: var(--font-mono);
   font-size: var(--text-lg);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 @media (width < 30rem) {

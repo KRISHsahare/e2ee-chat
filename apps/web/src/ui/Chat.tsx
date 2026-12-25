@@ -37,7 +37,11 @@ export function Chat({
   const name = group?.name ?? peer;
   const safetyDialog = useRef<HTMLDialogElement>(null);
   const deleteDialog = useRef<HTMLDialogElement>(null);
-  const showSafetyNumber = () => safetyDialog.current?.showModal();
+  const showSafetyNumber = () => {
+    safetyDialog.current?.showModal();
+    // Not the text field, which stands so low that a phone would scroll past the explanation.
+    safetyDialog.current?.querySelector('h2')?.focus();
+  };
 
   return (
     <>

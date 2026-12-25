@@ -68,7 +68,6 @@ export function TimerButton({ client, chat, canChange }: TimerProps) {
       <button
         type="button"
         className={timer === null ? 'icon-button timer-button' : 'icon-button timer-button is-set'}
-        title={text}
         disabled={!canChange}
         onClick={() => {
           setIsOpen(true);

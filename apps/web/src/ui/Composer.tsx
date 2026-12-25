@@ -169,12 +169,7 @@ export function Composer({
         </label>
         {!editing && (
           <>
-            <button
-              type="button"
-              className="icon-button"
-              title="Attach files"
-              onClick={() => picker.current?.click()}
-            >
+            <button type="button" className="icon-button" onClick={() => picker.current?.click()}>
               <Icon name="attach" />
               <span className="visually-hidden">Attach files</span>
             </button>
@@ -218,7 +213,6 @@ export function Composer({
             key="record"
             type="button"
             className="button send"
-            title="Record a voice message"
             onClick={() => {
               setIsRecording(true);
             }}

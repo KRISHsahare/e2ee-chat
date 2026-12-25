@@ -15,6 +15,7 @@ import { Notices } from './Notices.tsx';
 import { Security } from './Security.tsx';
 import { Settings } from './Settings.tsx';
 import { Sidebar } from './Sidebar.tsx';
+import { Tooltip } from './Tooltip.tsx';
 import { chatName, describeEvent, describeSecurityEvent } from './texts.ts';
 import {
   HOME_LINK,
@@ -158,6 +159,7 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
 
   return (
     <AttemptContext value={attempt}>
+      <Tooltip />
       <div className={classes.join(' ')}>
         <header className="visually-hidden">
           <h1>{APP_NAME}</h1>

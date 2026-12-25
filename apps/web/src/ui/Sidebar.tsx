@@ -7,6 +7,7 @@ import { isStillMuted } from './ChatOptions.tsx';
 import { ConnectionStatus } from './ConnectionStatus.tsx';
 import { FindUser } from './FindUser.tsx';
 import { Icon } from './Icon.tsx';
+import { Loading } from './Loading.tsx';
 import { formatRecent } from './format.ts';
 import {
   CONTACTS_LINK,
@@ -67,7 +68,6 @@ export function Sidebar({ client, conversations, openPeer, route, onLock }: Side
           id="open-security"
           href={SECURITY_LINK}
           className="icon-button"
-          title="Security"
           aria-current={route === 'security' ? 'page' : undefined}
         >
           <Icon name={alerts > 0 ? 'shieldAlert' : 'shield'} />
@@ -80,7 +80,7 @@ export function Sidebar({ client, conversations, openPeer, route, onLock }: Side
           )}
         </a>
         {onLock && (
-          <button type="button" className="icon-button" title="Lock" onClick={onLock}>
+          <button type="button" className="icon-button" onClick={onLock}>
             <Icon name="lock" />
             <span className="visually-hidden">Lock</span>
           </button>
@@ -105,7 +105,6 @@ export function Sidebar({ client, conversations, openPeer, route, onLock }: Side
           id="open-contacts"
           href={CONTACTS_LINK}
           className="icon-button"
-          title="Contacts"
           aria-current={route === 'contacts' ? 'page' : undefined}
         >
           <Icon name="people" />
@@ -121,7 +120,6 @@ export function Sidebar({ client, conversations, openPeer, route, onLock }: Side
           id="open-new-group"
           href={NEW_GROUP_LINK}
           className="icon-button"
-          title="New group"
           aria-current={route === 'new-group' ? 'page' : undefined}
         >
           <Icon name="group" />
@@ -136,13 +134,7 @@ export function Sidebar({ client, conversations, openPeer, route, onLock }: Side
             a new one.
           </p>
         )}
-        {!conversations && (
-          <div className="skeleton" aria-hidden>
-            <span />
-            <span />
-            <span />
-          </div>
-        )}
+        {!conversations && <Loading label="Loading chats" />}
         {conversations?.length === 0 && (
           <p className="hint">
             No chats yet. Friends can find you as <strong>{client.username}</strong>.
