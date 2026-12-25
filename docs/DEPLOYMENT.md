@@ -226,3 +226,5 @@ On 23 and 24 December 2026, on one Windows computer with Docker Desktop:
   server that is down fired. Someone who invents addresses did not escape the login limit. The Docker steps of CI passed when run by hand, except the scan of the image.
 - **Tried without Docker:** a clean install and build with the same steps as in the `Dockerfile`, and a start with only the production packages.
 - **Not tried:** a real domain with a certificate from Let's Encrypt (Caddy made its own for the test), a real Linux server, cron, and the scan of the image.
+
+**Status on 25 December 2026:** the scan of the image now runs in CI and passes. The other three are still open.

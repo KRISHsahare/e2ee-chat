@@ -6,6 +6,16 @@ protocol or the code, and AEGIS should not be used for real secrets.
 **In short:** the app is complete for one device per user, all tests pass on one Windows computer with Chrome, and it can be installed from a clean copy. The Docker setup
 with HTTPS, backups and monitoring works on that computer too. Nobody has run it on a public server yet.
 
+## Status on 25 December 2026
+
+Everything below stays as it was written on 24 December. Since then:
+
+- **The jobs on GitHub ran and pass,** with Firefox, WebKit, Docker, Prometheus and the scan of the image. The first run found faults, which were repaired. So the notes "not tried" in section 3, the
+  risk "a new CI step fails" in section 8, and the first half of recommendation 1 in section 9 are settled. Protection of `main` is still off.
+- **The numbers of tests grew** to 522 unit and integration tests and 80 browser tests. All passed on 25 December, and the browser test that failed once has not failed in that run.
+- **The load test was repeated:** 351 messages a second, within the range in section 4.
+- **New finding:** a security warning of the system names the contact, even if names are switched off. It is SAFE-01 in the [gap analysis](AEGIS_GAP_ANALYSIS.md), which lists every open point.
+
 ## 1. Completed features
 
 | Area           | What works                                                                                                                                                         |

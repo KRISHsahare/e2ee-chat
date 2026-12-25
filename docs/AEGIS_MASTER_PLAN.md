@@ -33,6 +33,15 @@ Four findings shape everything else:
 the project's own cryptography or move to a reviewed library (section 6). That is the point where a homemade protocol
 becomes much harder to get right.
 
+### Status on 25 December 2026
+
+This plan stays as it was written, except for the state of its phases and issues. For what is still open, the [roadmap](AEGIS_IMPLEMENTATION_ROADMAP.md) replaces the order in
+section 10. Three places are out of date:
+
+- **Phase 2** says that the HTTPS example and the jobs on GitHub have not run. The jobs run and pass. HTTPS was tried by hand on one computer.
+- **Issue 35** (malicious server, prekey exhaustion, suppression) is done. It was built in the owner's phase 6.
+- **Section 8** says that the server asks outdated pages to reload. This was never built, and has to come before message format 4 (SAFE-02).
+
 ### Decisions needed
 
 | #   | Question                                       | Recommendation                                                                                   |
