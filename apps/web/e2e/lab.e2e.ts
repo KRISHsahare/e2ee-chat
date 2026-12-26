@@ -619,6 +619,8 @@ for (const [tab, count] of [
   ['key-log', 10],
 ] as const) {
   test(`every simulation runs through all its steps, alone: ${tab}`, async ({ page }) => {
+    // WebKit on Windows needs up to 3 seconds for each, because every encryption waits for a tick.
+    test.setTimeout(90_000);
     await page.goto(`/lab.html#${tab}`);
     const links = page.locator('.collection-list').getByRole('link');
     await expect(links).toHaveCount(count);
@@ -627,6 +629,8 @@ for (const [tab, count] of [
       // A page of its own, so nothing is left from the one before.
       await page.goto('about:blank');
       await page.goto(`/lab.html${hash ?? ''}`);
+      // Counting does not wait, and the steps are only there after the simulation has run.
+      await expect(stepButtons(page).first()).toBeVisible({ timeout: 15_000 });
       const total = await stepButtons(page).count();
       expect(total, hash ?? '').toBeGreaterThan(2);
       for (let step = 1; step <= total; step++) {

@@ -44,6 +44,7 @@ test('phones: a new user sees the first steps, and later only one line of them',
   await openChat(mia, 'jou_ned');
   await mia.getByLabel(/^Message to/).fill('Hello');
   await mia.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(message(mia, 'Hello')).toBeVisible(); // So it is saved.
   await mia.reload();
   await mia.getByRole('link', { name: 'Back to the chats' }).click();
   await expect(mia.getByRole('link', { name: /jou_ned/ })).toBeVisible();

@@ -61,9 +61,13 @@ test.afterEach(async ({ browser }) => {
   await Promise.all(browser.contexts().map((context) => context.close()));
 });
 
-type Window = typeof globalThis & { opened: MediaStreamTrack[]; missing?: string | undefined };
+type Window = typeof globalThis & {
+  opened: MediaStreamTrack[];
+  missing?: string | undefined;
+  connections: RTCPeerConnection[];
+};
 
-/** Signs up, and remembers every microphone and camera that the page opens. */
+/** Signs up, and remembers every microphone, camera and connection that the page opens. */
 async function join(
   browser: Browser,
   name: string,
@@ -81,6 +85,13 @@ async function join(
 function remember(): void {
   const page = globalThis as Window;
   page.opened = [];
+  page.connections = [];
+  page.RTCPeerConnection = class extends RTCPeerConnection {
+    constructor(options?: RTCConfiguration) {
+      super(options);
+      page.connections.push(this);
+    }
+  };
   const devices = navigator.mediaDevices;
   const open = devices.getUserMedia.bind(devices);
   devices.getUserMedia = async (wanted) => {
@@ -104,7 +115,32 @@ const press = (page: Page, name: string) =>
   call(page).getByRole('button', { name, exact: true }).click();
 
 /** How loud the other side is, over about a second. The beep comes twice in that time. */
-const loudness = (page: Page) =>
+const loudness = (page: Page) => (isFirefox ? receivedLoudness(page) : playedLoudness(page));
+
+/**
+ * Without a sound card, as on GitHub, Firefox never starts an AudioContext. So this asks the connection.
+ * It keeps its last level when the other side is lost, so only a time with new packets counts.
+ */
+const receivedLoudness = (page: Page) =>
+  page.evaluate(async () => {
+    const connection = (globalThis as Window).connections.at(-1);
+    const look = async () => {
+      for (const one of (await connection?.getStats())?.values() ?? []) {
+        const stats = one as RTCInboundRtpStreamStats;
+        if (stats.type === 'inbound-rtp' && stats.kind === 'audio') return stats;
+      }
+      return undefined;
+    };
+    const before = (await look())?.packetsReceived ?? 0;
+    let loudest = 0;
+    for (let i = 0; i < 20; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      loudest = Math.max(loudest, (await look())?.audioLevel ?? 0);
+    }
+    return ((await look())?.packetsReceived ?? 0) > before ? loudest : 0;
+  });
+
+const playedLoudness = (page: Page) =>
   page.evaluate(async () => {
     const stream = document.querySelector('audio')?.srcObject;
     if (!(stream instanceof MediaStream)) return -1;

@@ -29,6 +29,8 @@ export async function signUp(
   await page.getByLabel('Choose a username').fill(username);
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByRole('status')).toHaveText('Connected', { timeout: 15_000 });
+  // It opens by itself for a new account. Before that, a press on its button would close it.
+  await expect(page.getByLabel('Find someone by username')).toBeVisible();
   return page;
 }
 
