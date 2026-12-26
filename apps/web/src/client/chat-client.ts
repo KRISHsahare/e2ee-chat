@@ -2135,12 +2135,12 @@ export class ChatClient {
   /** Decrypts, saves and then acknowledges one message. Never throws. */
   async #receive({ id, from, payload }: IncomingMessage): Promise<void> {
     try {
-      const effects = await this.#openAndSave(from, payload);
+      const { effects, sender } = await this.#openAndSave(from, payload);
       this.#connection?.acknowledge(id);
       this.#changed(from, ...(effects?.chats ?? []));
       if (effects?.notice) this.#tell(effects.notice);
       if (effects?.hasHistory) this.#syncFiles();
-      if (effects?.call) await this.#hearCall(from, effects.call);
+      if (effects?.call && sender) await this.#hearCall(from, effects.call, sender);
       if (from === this.username) this.#deleteExpired();
       this.#sendOutbox(); // Tells the sender that the message arrived.
     } catch (error) {
@@ -2176,9 +2176,13 @@ export class ChatClient {
   }
 
   /** Before the next message is read, so that they are heard in their order. */
-  async #hearCall(peer: string, content: CallContent): Promise<void> {
+  async #hearCall(peer: string, content: CallContent, sender: PublicIdentity): Promise<void> {
     const identity = await this.callIdentity(peer);
     if (!identity) return;
+    // The call is bound to these keys, so they have to be those that protected the message.
+    const { identityKey, signingKey } = identity.them;
+    if (identityKey !== toBase64(sender.identityKey)) return;
+    if (signingKey !== toBase64(sender.signingKey)) return;
     if (this.#callListeners.size === 0) {
       this.#unheardCalls = [...this.#unheardCalls, { peer, content, identity }].slice(
         -MAX_UNHEARD_CALLS,
@@ -2194,14 +2198,18 @@ export class ChatClient {
     await this.#record('decryption-failed', isKnown ? { user: from } : {});
   }
 
-  async #openAndSave(from: string, encodedPayload: string): Promise<Effects | undefined> {
+  /** The sender is the account whose keys protected the message. Nothing for a repeated message. */
+  async #openAndSave(
+    from: string,
+    encodedPayload: string,
+  ): Promise<{ effects?: Effects; sender?: PublicIdentity }> {
     if (encodedPayload.length > MAX_PAYLOAD_LENGTH) {
       throw new InvalidMessageError('The message is larger than any can be');
     }
     const payload = fromBase64(encodedPayload);
     const { session: reference, messageId, devices } = readUnverifiedHeader(payload);
     // The server repeats a message when our acknowledgement was lost.
-    if (await this.#store.isHandled(from, toHex(messageId))) return undefined;
+    if (await this.#store.isHandled(from, toHex(messageId))) return {};
 
     const isOwn = from === this.username;
     const source = devices && (await this.#sourceOf(from, devices.sender));
@@ -2302,7 +2310,7 @@ export class ChatClient {
     // Whatever goes wrong from here on, the message itself is saved. The next one tries again.
     if (source) await this.#compareList(from, decodeList(text)).catch(this.#report);
     if (log) await this.#repeatLostChanges(log.group).catch(this.#report);
-    return effects;
+    return { effects, sender };
   }
 
   /** Which device a message claims to come from. Only one in the signed list is good enough. */

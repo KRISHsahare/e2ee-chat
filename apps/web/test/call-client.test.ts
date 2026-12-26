@@ -122,6 +122,38 @@ describe('a call message', () => {
     await expect(alice.client.sendCall('bob', invite())).rejects.toThrow();
   });
 
+  it('is only heard with the keys that protected it', async () => {
+    const { alice, bob, heard } = await pair();
+    const stranger = await online('carol');
+    await befriend(bob, stranger);
+    await settled(bob, stranger);
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- Called with its object below.
+    const save = KeyStore.prototype.saveReceived;
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- Called with its object below.
+    const read = KeyStore.prototype.contact;
+    let isChanged = false;
+    vi.spyOn(KeyStore.prototype, 'contact').mockImplementation(async function (
+      this: KeyStore,
+      name,
+    ) {
+      return read.call(this, isChanged && name === 'alice' ? 'carol' : name);
+    });
+    vi.spyOn(KeyStore.prototype, 'saveReceived').mockImplementation(async function (
+      this: KeyStore,
+      ...values
+    ) {
+      const effects = await save.apply(this, values);
+      if (effects.call) isChanged = true; // Right after the message was read.
+      return effects;
+    });
+    await alice.client.sendCall('bob', invite());
+    await eventually(() => {
+      expect(isChanged).toBe(true);
+    });
+    await settled(alice, bob);
+    expect(heard).toEqual([]);
+  });
+
   it('says when it was sent by the clock of the server, so a wrong clock does not matter', async () => {
     const { alice } = await pair();
     const right = Date.now();

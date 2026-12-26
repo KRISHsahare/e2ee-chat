@@ -604,6 +604,29 @@ describe('a connection that breaks', () => {
     expect(bed.sent).toHaveLength(count);
   });
 
+  it('on the called side takes only the newest of two ways that arrive together', async () => {
+    await bed.receive(invite());
+    bed.calls.accept(false);
+    await pass();
+    bed.link().events.verified();
+    await pass();
+    const used: string[] = [];
+    vi.spyOn(bed.link(), 'answer').mockImplementation((offer) => {
+      used.push(offer);
+      return Promise.resolve(`answer to ${offer}`);
+    });
+    // The login for the older one takes longer.
+    const login = await bed.line.relayLogin();
+    bed.line.relayLogin.mockImplementationOnce(
+      () => new Promise((resolve) => setTimeout(resolve, 100, login)),
+    );
+    const update = { call: id('b'), do: 'update', kind: 'offer' };
+    await bed.receive({ ...update, number: 1, description: 'older' });
+    await bed.receive({ ...update, number: 2, description: 'newer' });
+    await pass(200);
+    expect(used).toEqual(['newer']);
+  });
+
   it('is shown as weak while it is slow', async () => {
     await talk();
     bed.link().weak = true;

@@ -53,6 +53,7 @@ export class Link {
   /** Of the certificate in the first description. It never changes within a call. */
   #fingerprint: string | undefined;
   #lost = { packets: 0, received: 0 };
+  #lastAnswer: Promise<unknown> = Promise.resolve();
 
   static async open(
     relay: RelayLogin,
@@ -133,14 +134,21 @@ export class Link {
     return this.#describe();
   }
 
+  /** One after the other. Between two offers, the browser would answer the second with an offer. */
   async answer(offer: string): Promise<string> {
+    const answered = this.#lastAnswer.then(() => this.#answer(offer));
+    this.#lastAnswer = answered.catch(() => undefined);
+    await answered;
+    return this.#describe();
+  }
+
+  async #answer(offer: string): Promise<void> {
     await this.#setTheirs('offer', offer);
     for (const transceiver of this.#connection.getTransceivers()) {
       prefer(transceiver, transceiver.receiver.track.kind === 'video' ? 'video' : 'audio');
       transceiver.direction = 'sendrecv';
     }
     await this.#connection.setLocalDescription();
-    return this.#describe();
   }
 
   async accept(answer: string): Promise<void> {

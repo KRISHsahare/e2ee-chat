@@ -3,6 +3,7 @@
  * microphone beeps and the camera shows a test picture. WebKit is left out: its builds for tests cannot
  * call, so the app offers no calls there.
  */
+import { createSocket } from 'node:dgram';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { type Browser, type Page, expect, test } from '@playwright/test';
@@ -615,6 +616,81 @@ test('only the right person at the other end is accepted', async ({ browser }) =
     expect(seen.flat()).toContain('refused');
   }
   for (const log of result.certificate.seen) expect(log).not.toContain('verified');
+});
+
+test('two new ways at once each get an answer', async ({ browser }) => {
+  const login = await relayLogin(browser, 'both_ann');
+  const page = await laboratory(browser);
+  const setups = await page.evaluate(async (relayLogin) => {
+    const path = '/source/calls/link.ts';
+    const { Link } = (await import(path)) as typeof import('../src/calls/link.ts');
+    const person = (name: string) => ({ username: name, identityKey: name, signingKey: name });
+    const open = (us: string, them: string) =>
+      Link.open(
+        relayLogin,
+        { call: '11', identity: { us: person(us), them: person(them), isCompared: true } },
+        {
+          connection: () => undefined,
+          verified: () => undefined,
+          refused: () => undefined,
+          status: () => undefined,
+          bye: () => undefined,
+          track: () => undefined,
+        },
+      );
+    const [one, two] = [await open('ann', 'bob'), await open('bob', 'ann')];
+    await one.accept(await two.answer(await one.offer()));
+    const offers = [await one.offer(), await one.offer()];
+    const answers = await Promise.all(offers.map((offer) => two.answer(offer)));
+    one.close();
+    two.close();
+    return answers.map((answer) => /a=setup:(\w+)/.exec(answer)?.[1]);
+  }, login);
+  // An offer would say "actpass".
+  for (const setup of setups) expect(setup).toMatch(/^(active|passive)$/);
+});
+
+test('an address that a contact made up is only reached through the relay', async ({ browser }) => {
+  needsOurRelay();
+  const victim = createSocket('udp4');
+  const reached: string[] = [];
+  victim.on('message', (packet) => reached.push(packet.toString('hex')));
+  await new Promise<void>((resolve) => victim.bind(0, '127.0.0.1', resolve));
+  const login = await relayLogin(browser, 'made_ann');
+  const page = await laboratory(browser);
+  relay.packets.length = 0;
+  await page.evaluate(
+    async ([relayLogin, port]) => {
+      const path = '/source/calls/link.ts';
+      const { Link } = (await import(path)) as typeof import('../src/calls/link.ts');
+      const person = (name: string) => ({ username: name, identityKey: name, signingKey: name });
+      const open = (us: string, them: string) =>
+        Link.open(
+          relayLogin,
+          { call: '11', identity: { us: person(us), them: person(them), isCompared: true } },
+          {
+            connection: () => undefined,
+            verified: () => undefined,
+            refused: () => undefined,
+            status: () => undefined,
+            bye: () => undefined,
+            track: () => undefined,
+          },
+        );
+      const [one, two] = [await open('ann', 'bob'), await open('bob', 'ann')];
+      const answer = await two.answer(await one.offer());
+      await one.accept(answer.replaceAll(/ \d+ typ relay/g, ` ${String(port)} typ relay`));
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      one.close();
+      two.close();
+    },
+    [login, victim.address().port] as const,
+  );
+  victim.close();
+  // Else this shows nothing. In real life the relay refuses it, see docs/DEPLOYMENT.md.
+  expect(reached.length).toBeGreaterThan(0);
+  const passedOn = new Set(relay.packets.map((packet) => packet.toString('hex')));
+  expect(reached.filter((packet) => !passedOn.has(packet))).toEqual([]);
 });
 
 test('all sound packets have one size, whatever is said', async ({ browser }) => {
