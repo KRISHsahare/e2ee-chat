@@ -68,6 +68,8 @@ export class TestRelay {
   readonly packets: Buffer[] = [];
   /** The names that were used to log in. */
   readonly usernames = new Set<string>();
+  /** The addresses that it was asked to send to. */
+  readonly peers = new Set<string>();
   /** Nothing goes through any more, as if the network were gone. */
   isDown = false;
   readonly #secret: string;
@@ -197,10 +199,19 @@ export class TestRelay {
       }
       succeed(attribute(LIFETIME, lifetime));
     } else if (type === CHANNEL) {
+      this.#note(attributes);
       const [number, peer] = [attributes.get(CHANNEL_NUMBER), attributes.get(PEER)];
       if (number && peer) client.channels.set(number.readUInt16BE(), text(readAddress(peer)));
       succeed();
-    } else if (type === PERMISSION) succeed();
+    } else if (type === PERMISSION) {
+      this.#note(attributes);
+      succeed();
+    }
+  }
+
+  #note(attributes: Map<number, Buffer>): void {
+    const peer = attributes.get(PEER);
+    if (peer) this.peers.add(peer.readUInt8(1) === 1 ? readAddress(peer).address : 'IPv6');
   }
 
   /** The key of a valid login. The password is an HMAC of the name, as in coturn. */

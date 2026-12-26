@@ -246,3 +246,27 @@ export const fingerprintOf = (description: string): string =>
   /^a=fingerprint:(.*)\r$/m.exec(description)?.[1] ?? '';
 
 export const hasRelay = (description: string): boolean => description.includes('\r\na=candidate:');
+
+const waysIn = (description: string) =>
+  [...description.matchAll(/^a=(candidate:\S+ \d+ \S+ \d+ (\S+) (\d+) .*)\r$/gm)].map(
+    ([, way = '', address = '', port]) => ({ way, address, port: Number(port) }),
+  );
+
+/**
+ * The ways in their description that lead to our own relay. Both sides always use the same one, so a
+ * contact made up any other address. The addresses are compared as text, so one that is written in
+ * another form is left out too. Relays give no ports below 1024.
+ *
+ * shortcut: with several relays, both sides need a place at one in common. If that is ever not so,
+ * the server has to name their addresses.
+ */
+export function sharedWays(theirs: string, ours: string): string[] {
+  const known = new Set(waysIn(ours).map(({ address }) => address));
+  const shared = waysIn(theirs).filter(
+    ({ address, port }) => known.has(address) && port >= 1024 && port <= 65_535,
+  );
+  return [...new Set(shared.map(({ way }) => way))];
+}
+
+export const withoutWays = (description: string): string =>
+  description.replaceAll(/^a=(candidate:.*|end-of-candidates)\r\n/gm, '');

@@ -9,6 +9,8 @@ import {
   cleanDescription,
   fingerprintOf,
   hasRelay,
+  sharedWays,
+  withoutWays,
 } from '../client/call-content.ts';
 
 /** How long the ways through the relay may take, and how long we wait for more after the first. */
@@ -139,7 +141,9 @@ export class Link {
     const answered = this.#lastAnswer.then(() => this.#answer(offer));
     this.#lastAnswer = answered.catch(() => undefined);
     await answered;
-    return this.#describe();
+    const ours = await this.#describe();
+    await this.#addWays(offer);
+    return ours;
   }
 
   async #answer(offer: string): Promise<void> {
@@ -153,6 +157,7 @@ export class Link {
 
   async accept(answer: string): Promise<void> {
     await this.#setTheirs('answer', answer);
+    await this.#addWays(answer);
   }
 
   async #setTheirs(type: 'offer' | 'answer', sdp: string): Promise<void> {
@@ -161,7 +166,16 @@ export class Link {
     if (fingerprint === '' || fingerprint !== this.#fingerprint) {
       throw new CertificateError('The other side has another certificate than before');
     }
-    await this.#connection.setRemoteDescription({ type, sdp });
+    await this.#connection.setRemoteDescription({ type, sdp: withoutWays(sdp) });
+  }
+
+  /** Only those to our own relay, which we know once it gave us a place. */
+  async #addWays(theirs: string): Promise<void> {
+    const ours = cleanDescription(this.#connection.localDescription?.sdp ?? '') ?? '';
+    for (const candidate of sharedWays(theirs, ours)) {
+      // The first part, whose connection all others use.
+      await this.#connection.addIceCandidate({ candidate, sdpMLineIndex: 0 });
+    }
   }
 
   /** Our description once it has a way through the relay. */

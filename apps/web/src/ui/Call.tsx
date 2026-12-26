@@ -109,6 +109,13 @@ export function CallView({ client, calls, call, isSilent }: CallViewProps) {
 
           <div className="call-foot">
             {!isOver && <Protection call={call} />}
+            {!isOver && call.connectedAt === null && call.microphone && (
+              <p>
+                {call.camera
+                  ? 'Your microphone and camera are on. Nobody hears or sees you yet.'
+                  : 'Your microphone is on. Nobody hears you yet.'}
+              </p>
+            )}
             {(phase === 'recovering' || call.isWeak) && phase !== 'ended' && (
               <p className="call-warning">
                 <Icon name="alert" />
@@ -199,6 +206,7 @@ export function CallView({ client, calls, call, isSilent }: CallViewProps) {
             ) : (
               <span>{state}</span>
             )}
+            {call.camera && <span>Your camera is on</span>}
           </p>
           {!isIncoming && <MuteButton calls={calls} call={call} />}
           <CallButton

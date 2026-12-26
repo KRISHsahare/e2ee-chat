@@ -59,7 +59,9 @@ configs:
       no-rfc5780
       no-software-attribute
       user-quota=30
-      total-quota=200
+      total-quota=100
+      max-bps=250000
       denied-peer-ip=0.0.0.0-255.255.255.255
+      denied-peer-ip=::1-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
       allowed-peer-ip=${RELAY_IP}
       log-file=stdout
