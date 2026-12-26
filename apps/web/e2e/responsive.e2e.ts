@@ -56,6 +56,8 @@ async function review(page: Page, screen: string): Promise<void> {
     for (const one of document.querySelectorAll<HTMLElement>('.notices .icon-button')) one.click();
   });
   await expect(page.locator('.notices li')).toHaveCount(0);
+  // One that was just closed still fades out, and cannot be pressed any more.
+  if (!screen.startsWith('dialog')) await expect(page.locator('dialog:visible')).toHaveCount(0);
   for (const [width, height] of WIDTHS) {
     await page.setViewportSize({ width, height });
     expect.soft(await findFaults(page), `${screen} at ${String(width)}`).toEqual([]);

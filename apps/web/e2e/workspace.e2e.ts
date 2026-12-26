@@ -1,5 +1,15 @@
 import { type Page, expect, test } from '@playwright/test';
-import { PHONE, act, befriend, isChrome, message, openChat, send, signUp } from './helpers.ts';
+import {
+  ARRIVED,
+  PHONE,
+  act,
+  befriend,
+  isChrome,
+  message,
+  openChat,
+  send,
+  signUp,
+} from './helpers.ts';
 
 /** What came with the new workspace: the palette, the narrow column, new messages and pictures. */
 
@@ -79,6 +89,7 @@ test('a line marks the first new message, and a button leads back down', async (
   await expect(line).toHaveCount(0);
 
   await send(lea, Array.from({ length: 60 }, () => 'Line').join('\n'));
+  await expect(message(lea, 'Line')).toBeVisible(); // Before that, there is nothing to scroll.
   const down = lea.getByRole('button', { name: 'To the newest message' });
   await expect(down).toHaveCount(0);
   await lea.locator('.scroller').evaluate((scroller) => {
@@ -224,6 +235,8 @@ test('phones: a chat is there at once', async ({ browser }) => {
   await openChat(page, 'pho_bob');
   await page.getByLabel(/^Message to/).fill('Hello');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
+  // A message that is still on its way fades a little, which is right.
+  await expect(message(page, 'Hello')).toContainText(ARRIVED);
   await page.getByRole('link', { name: 'Back to the chats' }).click();
   const seen = await recordMotion(page);
   await page.getByRole('link', { name: /pho_bob/ }).click();
