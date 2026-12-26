@@ -95,7 +95,7 @@ With Docker, set `DOMAIN`, `MESSAGE_DAYS`, `MAX_DATABASE_MB`, `MAX_FILES_MB` and
 
 **To try calls on real phones,** follow [TEST_SERVER_GUIDE.md](TEST_SERVER_GUIDE.md). It has ready files for one server that exists for some days.
 
-**Leave them off.** Nobody independent has reviewed them. Settings like these were tried with coturn 4.19.2 in Docker on one computer, over UDP, TCP and TLS. **A public server was not tried, and neither was `user-quota` since it counts for an account.**
+**Leave them off.** Nobody independent has reviewed them. Settings like these were tried with coturn 4.19.2 in Docker on one computer, over UDP, TCP and TLS. The limits, the rules for addresses and a video call were tried again on 26 December 2026. **A public server and a firewall were not tried.**
 
 1. Set up [coturn](https://github.com/coturn/coturn) on a machine or network that cannot reach the database or other internal services, and keep it updated. A firewall is the safe limit, because the relay's own list of forbidden addresses had faults in 2026.
 2. Its settings:
@@ -117,18 +117,44 @@ With Docker, set `DOMAIN`, `MESSAGE_DAYS`, `MAX_DATABASE_MB`, `MAX_FILES_MB` and
    no-rfc5780
    no-software-attribute
    user-quota=30
-   total-quota=200
+   total-quota=100
+   max-bps=250000
    denied-peer-ip=0.0.0.0-255.255.255.255
+   denied-peer-ip=::1-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
    allowed-peer-ip=<public IPv4 address of the relay>
    ```
 
-   **The relay may send to its own address and nowhere else,** because both sides of a call always use this relay. So nobody can use it to reach something else, not even with an address that they invent. With several relays, each needs the addresses of the others as well.
+   **The relay may send to its own address and nowhere else,** because both sides of a call always use this relay. So nobody can use it to reach something else, not even with an address that they invent. With several relays, each needs the addresses of the others as well. These rules are not about the people who call: they reach the relay from any address.
+
+   **The line for IPv6 is needed.** The one for IPv4 does not cover it, and a relay that also has an IPv6 address would send to any public one.
 
    `user-quota` counts for one account, for up to 6 hours. A call takes up to three places at the relay, one for each address in `RELAY_URLS`, and after a change of network the old ones stay for some minutes.
 
-3. Open port 3478 for UDP and TCP, the port for TLS, and the relay's range of UDP ports.
+   `max-bps` is in bytes a second, for each place and direction. 250000 are 2 Mbit/s, and a video call needs up to about 1.3. `total-quota` should not be larger than the number of ports, here 101. For more calls, raise both.
+
+3. Set up the firewall of the relay. It has to hold also when coturn has a fault:
+
+   | Direction | Allow                                                                                          | Everything else                                            |
+   | --------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+   | In        | Port 3478 for UDP and TCP, and 5349 for TCP, from anywhere. Your own access for administration | Refuse, also for IPv6                                      |
+   | Out       | Answers to connections from outside. DNS, time and updates, only to the servers that you use   | Refuse, above all private networks and `169.254.169.254`   |
+   | Inside    | UDP from the relay to its own address, from port 49160 to 49260                                | Refuse, so that it reaches no other service on the machine |
+
+   The relay's range of UDP ports does not have to be open from outside, because both sides meet inside the relay.
+
 4. Here, set `CALLS=on`, `RELAY_URLS=turn:relay.example:3478,turns:relay.example:5349?transport=tcp` and `RELAY_SECRET`.
 5. Before that, ask old pages to reload ([below](#asking-old-pages-to-reload)). Older apps show "not supported" for every call message.
+
+**Watch the relay.** With `prometheus` and `prometheus-address=127.0.0.1` (or an address that only your monitoring reaches), coturn shows its numbers on port 9641. Never open it to the internet, and leave `prometheus-username-labels` off. These say the most:
+
+| Number                                          | Look when                                                                              |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `turn_total_allocations`                        | It stays above 80 of 100 places: too many calls, or someone uses them up               |
+| `turn_total_traffic_sentb` and `..._peer_sentb` | They grow while hardly anyone calls                                                    |
+| `turn_auth_credential_failures`                 | It jumps: someone tries logins, or the two secrets differ                              |
+| `relay_login` in the log of the chat server     | Many more than calls. It names nobody, so it shows that something is wrong but not who |
+
+If the relay is misused, change `RELAY_SECRET` on both sides and restart both. That ends all calls, and all logins stop working.
 
 The server does not start with calls and several devices both on, because a call reaches one device only. With `CALLS=off`, the buttons are gone after a reload, and nothing else has to be undone.
 
