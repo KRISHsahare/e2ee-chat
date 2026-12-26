@@ -6,7 +6,9 @@
 
 .chat {
   display: grid;
-  grid-template-columns: minmax(17rem, 20rem) minmax(0, 1fr);
+  --side: 20rem;
+
+  grid-template-columns: var(--side) minmax(0, 1fr);
   block-size: 100dvh;
 }
 
@@ -31,6 +33,76 @@
 
 .empty strong {
   color: var(--ink);
+}
+
+.first-steps {
+  inline-size: min(28rem, 100%);
+  margin-block-start: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border);
+  border-radius: var(--radius-md);
+  background: var(--raised);
+  color: var(--ink);
+  text-align: start;
+}
+
+.first-steps.is-folding {
+  inline-size: auto;
+  margin-block: var(--space-3);
+  padding-block: 0;
+}
+
+.first-steps.is-folding li {
+  padding-block: var(--space-2);
+}
+
+.first-steps.is-folding .hint {
+  padding: 0;
+}
+
+/* There, the empty page shows them. */
+@media (width >= 48rem) {
+  .first-steps.is-folding {
+    display: none;
+  }
+}
+
+.first-steps h3 {
+  font-size: var(--text-md);
+}
+
+.first-steps li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: 4rem;
+}
+
+.first-steps li + li {
+  border-block-start: var(--border);
+}
+
+.first-steps li > p {
+  flex: 1;
+}
+
+.first-steps .hint {
+  display: block;
+}
+
+.step-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  border: var(--border-control);
+  border-radius: 50%;
+}
+
+.is-done > .step-mark {
+  border-color: var(--good);
+  color: var(--good);
 }
 
 .copy {
@@ -90,6 +162,68 @@
   box-shadow: var(--shadow);
 }
 
+/* What has worked. Below the header, which says how a chat is protected. It leaves by itself. */
+.result {
+  position: fixed;
+  z-index: 2;
+  inset-block-start: 5.25rem;
+  inset-inline: var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  inline-size: fit-content;
+  min-block-size: var(--target);
+  margin-inline: auto;
+  padding-inline: var(--space-4);
+  border: var(--border);
+  border-radius: var(--radius-md);
+  background: var(--raised);
+  box-shadow: var(--shadow-small);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  transition: opacity var(--normal) ease;
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+.result > .icon {
+  flex: none;
+  color: var(--good);
+}
+
+kbd {
+  padding: 0.1em 0.4em;
+  border: var(--border-control);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+/* Phones have no keys for it. */
+@media (pointer: coarse) {
+  .keys {
+    display: none;
+  }
+}
+
+.shortcuts > div {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-block-size: var(--target);
+  padding-block: var(--space-1);
+}
+
+.shortcuts dt {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  inline-size: 7.5rem;
+}
+
 .back {
   display: none;
 }
@@ -98,9 +232,60 @@
   display: none;
 }
 
+/* Only the pictures of the chats. Phones have one column anyway. */
+@media (width >= 48rem) {
+  .chat.is-narrow {
+    --side: 4.5rem;
+  }
+
+  .is-narrow > .sidebar {
+    .brand {
+      font-size: 0;
+    }
+
+    .sidebar-top,
+    .sidebar-top > nav,
+    .account {
+      flex-direction: column;
+    }
+
+    .conversation {
+      grid-template-columns: auto;
+      justify-content: center;
+      position: relative;
+    }
+
+    .conversation > .unread {
+      position: absolute;
+      inset-block-start: 0;
+      inset-inline-end: 0;
+    }
+
+    .sidebar-tools,
+    .new-chat,
+    .archived,
+    .conversations > .hint,
+    .account > .avatar,
+    .conversation > time {
+      display: none;
+    }
+
+    /* Screen readers still need them, and Tooltip.tsx shows the name. */
+    .conversation-name,
+    .conversation-preview,
+    .account-text {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+}
+
 @media (width >= 76rem) {
   .chat.shows-details {
-    grid-template-columns: 20rem minmax(0, 1fr) 19rem;
+    grid-template-columns: var(--side) minmax(0, 1fr) 19rem;
     overflow-x: clip; /* The details start a little outside. */
   }
 
@@ -134,6 +319,10 @@
 }
 
 @media (width < 48rem) {
+  .narrow-button {
+    display: none;
+  }
+
   .chat {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -147,7 +336,7 @@
     display: inline-grid;
   }
 
-  .conversation-view,
+  /* Not the conversation, which is opened all the time. */
   .details,
   .settings {
     animation: appear var(--normal) var(--ease-out);

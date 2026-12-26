@@ -74,25 +74,28 @@ Fields are never smaller than 16 px, or iPhones zoom the page.
 
 ## 5. Parts
 
-| Part                   | How                                                              | Rules                                                                                                                     |
-| ---------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Button                 | `.button`, `.is-quiet` (outline), `.is-danger`, `.text-button`   | The filled one is the main action. `aria-disabled` while something runs, `disabled` if it cannot be used                  |
-| Icon button            | `.icon-button`                                                   | Always with a name in `.visually-hidden`. The tooltip shows this name                                                     |
-| Input, text area, list | The plain elements `<input>`, `<textarea>`, `<select>`           | A `<label>` for each. The line gets stronger under the pointer. Errors: `aria-invalid`, a thicker red line and a text     |
-| Search field           | `<input type="search">`                                          | The same field                                                                                                            |
-| Dropdown               | `<select>`                                                       | The list of the system, so that phones show their own. Menus of actions are dialogs                                       |
-| Tooltip                | [`Tooltip.tsx`](../apps/web/src/ui/Tooltip.tsx), once in the app | After half a second, for the mouse and the keyboard, not for touch. Escape, a click or scrolling hides it. Nothing to add |
-| Popover                | The same, with the browser's `popover`                           | Only for short texts. Anything with a control inside is a dialog                                                          |
-| Tabs                   | `.tabs` with links and `aria-current`                            | They are links, because each view has an address                                                                          |
-| Badge                  | `.unread` (a number), `.new-mark` (a word)                       | With hidden words for screen readers, such as "3 unread"                                                                  |
-| Dialog                 | `<dialog>` with `.dialog-actions` at the end                     | At most 448 px wide and never at the edge. The buttons stay visible while the text scrolls                                |
-| Confirmation           | [`ConfirmDialog.tsx`](../apps/web/src/ui/ConfirmDialog.tsx)      | The harmless answer comes first and has the focus. The other button says what it does                                     |
-| Notice (toast)         | [`Notices.tsx`](../apps/web/src/ui/Notices.tsx)                  | See the motion system                                                                                                     |
-| Card                   | `.panel` in Security, `.sign-up-form`, `.chat-bar`               | One rule for all three                                                                                                    |
-| Warning                | `.warning`                                                       | Amber. An error of a field is `.error`                                                                                    |
-| Divider                | `--border`                                                       | Between sections, never directly under a title                                                                            |
-| Loading, skeleton      | [`Loading.tsx`](../apps/web/src/ui/Loading.tsx)                  | Grey bars after 300 ms, and words for screen readers. The whole app says it in words                                      |
-| Empty place            | `.empty`, `.no-messages`, or one sentence in a list              | What is missing and what to do next                                                                                       |
+| Part                   | How                                                              | Rules                                                                                                                                                                |
+| ---------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Button                 | `.button`, `.is-quiet` (outline), `.is-danger`, `.text-button`   | The filled one is the main action. `aria-disabled` while something runs, `disabled` if it cannot be used                                                             |
+| Icon button            | `.icon-button`                                                   | Always with a name in `.visually-hidden`. The tooltip shows this name                                                                                                |
+| Input, text area, list | The plain elements `<input>`, `<textarea>`, `<select>`           | A `<label>` for each. The line gets stronger under the pointer. Errors: `aria-invalid`, a thicker red line and a text                                                |
+| Search field           | `<input type="search">`                                          | The same field                                                                                                                                                       |
+| Dropdown               | `<select>`                                                       | The list of the system, so that phones show their own. Menus of actions are dialogs                                                                                  |
+| Tooltip                | [`Tooltip.tsx`](../apps/web/src/ui/Tooltip.tsx), once in the app | After half a second, for the mouse and the keyboard, not for touch. The mouse then gets the next name at once. Escape, a click or scrolling hides it. Nothing to add |
+| Popover                | The same, with the browser's `popover`                           | Only for short texts. Anything with a control inside is a dialog                                                                                                     |
+| Tabs                   | `.tabs` with links and `aria-current`                            | They are links, because each view has an address                                                                                                                     |
+| Badge                  | `.unread` (a number), `.new-mark` (news), `.badge` (a role)      | With hidden words for screen readers, such as "3 unread"                                                                                                             |
+| Dialog                 | `<dialog>` with `.dialog-actions` at the end                     | At most 448 px wide and never at the edge. The buttons stay visible while the text scrolls                                                                           |
+| Confirmation           | [`ConfirmDialog.tsx`](../apps/web/src/ui/ConfirmDialog.tsx)      | The harmless answer comes first and has the focus. The other button says what it does                                                                                |
+| Notice (toast)         | [`Notices.tsx`](../apps/web/src/ui/Notices.tsx)                  | See the motion system                                                                                                                                                |
+| Card                   | `.panel` in Security, `.sign-up-form`, `.chat-bar`               | One rule for all three                                                                                                                                               |
+| Warning                | `.warning`                                                       | Amber. An error of a field is `.error`                                                                                                                               |
+| Divider                | `--border`                                                       | Between sections, never directly under a title                                                                                                                       |
+| Loading, skeleton      | [`Loading.tsx`](../apps/web/src/ui/Loading.tsx)                  | Grey bars after 300 ms, and words for screen readers. The whole app says it in words                                                                                 |
+| Empty place            | `.empty`, `.no-messages`, or one sentence in a list              | What is missing and what to do next                                                                                                                                  |
+| Page beside the chats  | [`PageHeader.tsx`](../apps/web/src/ui/PageHeader.tsx)            | Title, the way back on phones, and tabs. A new tab starts at the top and gets the focus                                                                              |
+| Command palette        | [`CommandPalette.tsx`](../apps/web/src/ui/CommandPalette.tsx)    | Ctrl K or ⌘ K. It only opens what the app has anyway, and it is never animated                                                                                       |
+| List to choose from    | [`PickList.tsx`](../apps/web/src/ui/PickList.tsx)                | Says how many are chosen. From nine entries on it can be searched                                                                                                    |
 
 ## 6. Adding something
 
@@ -118,8 +121,21 @@ cd apps/web
 npx playwright test design --update-snapshots
 ```
 
-## 8. Not done yet
+## 8. Decisions about the screens (part 2C)
 
-This part made the foundation. The screens keep their layout. Still open from the [audit](AEGIS_DESIGN_AUDIT.md): "Find" is a filled button on every screen (`DS-05`), pages have
-different columns (`DS-09`), some icons have two meanings (`DS-10`), people can get the same avatar colour (`DS-13`), and times have a leading zero (`DS-14`). The pictures and the
-recording in the README still show the old colours.
+The [screenshot review](AEGIS_UI_REVIEW.md) shows them.
+
+- **One start for every page.** The title of a page beside the chats is always at the same place. From 1216 px on, the titles of sections stand on the left and what they are about on the
+  right.
+- **One filled button in the frame.** "Find" and "Find someone" are outlined, because the main action belongs to the open page.
+- **Search and lookup stay apart.** The search field only looks at what this browser stores. "Find someone by username" asks the server. One field for both would tell the server what
+  people search for.
+- **Avatars:** round for people, with rounded corners for groups. There are six tones, and the name decides which one. The initials are never the only sign.
+- **An icon has one meaning.** Logins, devices, keys, sessions and advice got icons of their own. The eye is for "Read", "Open photo" and the command "Privacy", all about seeing.
+- **Red** in the menu of a message marks what deletes something.
+- **Danger in the lab** is the red edge of the attacker's card, and the word "Attacker" below the name says the same.
+- **A question before something is lost** (`ConfirmDialog`). The harmless answer comes first and has the focus. Nothing else asks.
+- **A short message when something has worked**, only if the result cannot be seen anywhere else: `attempt(task, 'Copied')`. It leaves after 4 seconds, and is below the header, so that it never covers how a chat is protected.
+- **First steps** are read from the real state. On phones they are under the chats, folded into one line as soon as there is one. They have no "skip" and no percentage, and disappear when everything is done.
+
+Not done: the quiet button without a line of the plan. No place needed it.

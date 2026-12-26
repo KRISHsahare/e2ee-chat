@@ -193,7 +193,7 @@ The vault protects the history, not the identity: private keys cannot be exporte
 | Q2  | Eight attacks, each with and without protection              | Fully implemented and tested   |                                                                 |
 | Q3  | Eight explanations of the protocol                           | Fully implemented and tested   | "Device linking" shows a plan with made-up samples, and says so |
 | Q4  | Apart from real accounts: no requests, nothing stored        | Fully implemented and tested   |                                                                 |
-| Q5  | Several messages in one step, and a step for forward secrecy | Documented but not implemented | Bob's answers in "Device compromise" cannot be seen             |
+| Q5  | Several messages in one step, and a step for forward secrecy | Fully implemented and tested   | In "Device compromise", since 25 December 2026                  |
 | Q6  | A key log that shows how a lying server is found             | Documented but not implemented | Issue 37 of the plan                                            |
 
 ## R. Animations

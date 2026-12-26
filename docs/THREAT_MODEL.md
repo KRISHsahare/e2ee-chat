@@ -57,8 +57,13 @@ Phase 3 added the following. The design is in [PROTOCOL.md](PROTOCOL.md), and th
 
 ### Metadata
 
-The server can see who talks to whom, when, how often, and the exact length of each message, because
-the app adds no padding. It also sees IP addresses, who is online, and how a conversation takes turns. Someone watching the network can see IP addresses, timing and traffic size.
+The server can see who talks to whom, when, how often, and roughly how long each message is. It also sees IP addresses, who is online, and how a conversation takes turns. Someone watching the network can see IP addresses, timing and traffic size.
+
+**Length.** Every message is padded before encryption, so the server sees only which of seven sizes it has. Short texts, receipts and reactions all have the smallest one. It still sees that a text is longer than about 480 letters (320 in a group), and photos
+and long lists of group changes stay recognisable. Receipts can be told by their timing, because they come back at once. Whoever uses an older version sends messages without padding, which also shows that they do. **Padding alone is no protection against
+traffic analysis.** The [design](MESSAGE_PADDING_DESIGN.md) has the numbers, and the [report](MESSAGE_PADDING_REPORT.md) the cost. Nobody outside has reviewed it.
+
+**Size.** The app refuses messages above 32 KiB itself, so a hostile server cannot fill the storage of a device with them. It can still send a lot of useless data, which the browser receives before the app can look at it.
 
 **Blocking** has to be known to the server, because it refuses the messages. It stores who blocked whom. **Typing signals** pass through it without
 being stored. They tell it that someone is writing before anything is sent, and can be turned off in the settings.
@@ -258,12 +263,18 @@ the contents of messages.
 
 - **Recipients:** a recipient can copy, screenshot or share anything they receive.
 
+## Calls
+
+They are switched off and have a [threat model of their own](CALLING_THREAT_MODEL.md).
+
 ## Rules that follow from this
 
 - The server never receives plaintext or private keys, and never logs message bodies.
 - `packages/crypto` contains no UI or network code, so it can be reviewed and tested on its own.
 - Use well-reviewed cryptographic primitives. Never invent new ones.
 - Production traffic must use TLS, as a second layer that also hides some metadata from the network.
+
+**AEGIS has no key transparency.** The [key log in the Lab](KEY_TRANSPARENCY_LAB.md) is a simulation and protects nobody.
 
 The Security Lab at `/lab.html` demonstrates several of these claims, also attacks that succeed. ESLint and a browser test keep it
 away from real accounts, conversations and the server's API.

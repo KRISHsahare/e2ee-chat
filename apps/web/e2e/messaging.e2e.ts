@@ -70,6 +70,7 @@ test('a declined request disappears, and nothing more arrives', async ({ browser
   await send(cleo, 'Buy this');
   await dan.getByRole('link', { name: /Buy this/ }).click();
   await dan.getByRole('button', { name: 'Decline' }).click();
+  await dan.getByRole('button', { name: 'Decline and delete' }).click();
   await expect(dan.getByRole('heading', { name: 'Start your first chat' })).toBeVisible();
   await expect(message(cleo, 'Buy this')).toContainText('Delivered'); // But not read.
   await send(cleo, 'And this');
@@ -268,8 +269,9 @@ test('conversations: search, archive and mute', async ({ browser }) => {
   const [hal, ivy] = await Promise.all([signUp(browser, 'hal'), signUp(browser, 'ivy')]);
   await befriend(hal, ivy, ['hal', 'ivy']);
   await send(hal, 'The needle');
-  for (let n = 0; n < 130; n++) await send(hal, `Hay ${String(n)}`);
-  await expect(message(ivy, 'Hay 129')).toBeVisible({ timeout: 50_000 }); // Each is saved safely, one by one.
+  // The full stop keeps "Hay 12" at 9:05 from being taken for "Hay 129".
+  for (let n = 0; n < 130; n++) await send(hal, `Hay ${String(n)}.`);
+  await expect(message(ivy, 'Hay 129.')).toBeVisible({ timeout: 50_000 }); // Each is saved safely, one by one.
   await ivy.goto('/#/');
   await ivy.getByLabel('Search chats and messages').fill('NEEDLE');
   await expect(ivy.getByText('0 chats and 1 message found')).toBeVisible();
@@ -349,6 +351,7 @@ for (const [size, options] of [
     await shot(jan, 'group-details');
     await jan.getByRole('button', { name: `Manage ${names[2]}` }).click();
     await jan.getByRole('button', { name: 'Remove from the group' }).click();
+    await jan.getByRole('button', { name: 'Remove member' }).click();
     await expect(leo.getByText('You are no longer in this group')).toBeVisible();
     await send(jan, 'Without Leo');
     await expect(message(kim, 'Without Leo')).toBeVisible();
@@ -477,6 +480,10 @@ test('a new reaction fades in on the edge of the message', async ({ browser }) =
       for (const { effect } of document.getAnimations()) {
         if (!(effect instanceof KeyframeEffect) || !effect.target?.matches('.reactions > li'))
           continue;
+        // Its time and curve come from the design tokens, which the build writes differently.
+        const { duration, easing } = effect.getTiming();
+        if (duration !== 180 || easing !== 'cubic-bezier(0.23, 1, 0.32, 1)')
+          faded.add(`wrong timing: ${String(duration)} ${String(easing)}`);
         faded.add(
           `${effect.target.textContent} ${String(effect.getKeyframes()[0]?.['transform'])}`,
         );
@@ -546,19 +553,22 @@ test('notifications leave the way they came, and the others close the gap', asyn
   await una.evaluate(() => Promise.all(document.getAnimations().map((one) => one.finished)));
 
   // Looks at the first frame after the press, and then at the end.
-  const dismissFirst = (page: Page) =>
-    page.evaluate(async () => {
+  const dismissFirst = (page: Page, clicks = 1) =>
+    page.evaluate(async (clicks) => {
       const top = (item?: Element) => Math.round(item?.getBoundingClientRect().top ?? 0);
       const [first, second] = document.querySelectorAll('.notices > li');
       const before = [top(first), top(second)];
-      first?.querySelector<HTMLElement>('.icon-button')?.click();
+      // With 0, it is the keyboard.
+      first
+        ?.querySelector('.icon-button')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: clicks }));
       await new Promise(requestAnimationFrame);
       const copies = document.querySelectorAll('.notices > [inert]').length;
       const during = top(second);
       await Promise.all(document.getAnimations().map((one) => one.finished));
       const focused = second?.contains(document.activeElement);
       return { before, during, after: top(second), copies, focused };
-    });
+    }, clicks);
   const { before, during, after, ...rest } = await dismissFirst(una);
   expect(rest).toEqual({ copies: 1, focused: true });
   // The copy is removed after the animation has ended.
@@ -566,8 +576,18 @@ test('notifications leave the way they came, and the others close the gap', asyn
   expect(during, 'it slides instead of jumping').toBeGreaterThan(after + 20);
   expect(after).toBe(before[0]);
 
+  await send(viv, 'With the keyboard');
+  await expect(una.locator('.notices > li')).toHaveCount(2);
+  await una.evaluate(() => Promise.all(document.getAnimations().map((one) => one.finished)));
+  const quick = await dismissFirst(una, 0);
+  expect({ ...quick, during: quick.after }, 'gone at once').toMatchObject({
+    during: quick.during,
+    copies: 0,
+    focused: true,
+  });
+
   await una.emulateMedia({ reducedMotion: 'reduce' });
-  await send(viv, 'Once more');
+  await send(wyn, 'Once more');
   await expect(una.locator('.notices > li')).toHaveCount(2);
   await una.evaluate(() => Promise.all(document.getAnimations().map((one) => one.finished)));
   const calm = await dismissFirst(una);
@@ -593,7 +613,7 @@ test('notifications follow the settings and hide the text', async ({ browser }) 
   // Its copy has left too, so the next one is alone.
   await expect(noah.locator('.notices > li')).toHaveCount(0);
 
-  await noah.goto('/#settings');
+  await noah.goto('/#settings-preferences');
   await noah.getByLabel(/^Show the text of messages/).click();
   await expect(noah.getByLabel(/^Show the text of messages/)).toBeChecked(); // It is saved.
   await send(mia, 'Public words');

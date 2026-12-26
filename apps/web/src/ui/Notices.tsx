@@ -8,6 +8,8 @@ import { leaveOnRemoval, useClosingGaps } from './motion.ts';
 import { describeNotice } from './texts.ts';
 
 const LIFETIME_MS = 8000;
+/** How soon it tries again if someone is on a notice, who must not lose it under their hands. */
+const STILL_USED_MS = 1000;
 const MAX_SHOWN = 3;
 
 /** What a notice opens. No chat can have the key of the security screen, because of the "#". */
@@ -74,11 +76,16 @@ export function Notices({ client, openChat }: { client: ChatClient; openChat: st
       if (isSeen) return;
       setShown((all) => withNotice(all, next));
       if (isSecurity) return; // Stays until the user has dealt with it.
-      const timer = setTimeout(() => {
-        timers.delete(timer);
-        remove(next);
-      }, LIFETIME_MS);
-      timers.add(timer);
+      const leaveAfter = (delay: number) => {
+        const timer = setTimeout(() => {
+          timers.delete(timer);
+          if (list.current?.querySelector('li:is(:hover, :focus-within)'))
+            leaveAfter(STILL_USED_MS);
+          else remove(next);
+        }, delay);
+        timers.add(timer);
+      };
+      leaveAfter(LIFETIME_MS);
     };
     const stop = client.onNotice((notice) => {
       // It only informs. The message itself is saved and counted as unread.
@@ -90,7 +97,9 @@ export function Notices({ client, openChat }: { client: ChatClient; openChat: st
     };
   }, [client]);
 
-  const dismiss = (chat: string) => {
+  const dismiss = (chat: string, clicks: number) => {
+    // Pressed with the keyboard or a screen reader, it is gone at once.
+    list.current?.toggleAttribute('data-still', clicks === 0);
     setShown((all) => all.filter((other) => other.chat !== chat));
   };
 
@@ -107,8 +116,8 @@ export function Notices({ client, openChat }: { client: ChatClient; openChat: st
             <button
               type="button"
               className="notice-text"
-              onClick={() => {
-                dismiss(chat);
+              onClick={({ detail }) => {
+                dismiss(chat, detail);
                 location.hash = linkTo(chat);
               }}
             >
@@ -118,9 +127,9 @@ export function Notices({ client, openChat }: { client: ChatClient; openChat: st
             <button
               type="button"
               className="icon-button"
-              onClick={({ currentTarget }) => {
+              onClick={({ currentTarget, detail }) => {
                 focusNext(currentTarget);
-                dismiss(chat);
+                dismiss(chat, detail);
               }}
             >
               <Icon name="close" />
@@ -150,7 +159,7 @@ function isWanted({ kind, chat }: Notice, settings: Settings): boolean {
 export const hasSystemNotices = () => 'Notification' in window;
 
 /** Returns false if the browser does not allow it. */
-function showInSystem({ chat, title, text }: Shown): boolean {
+export function showInSystem({ chat, title, text }: Shown): boolean {
   if (!hasSystemNotices() || Notification.permission !== 'granted') return false;
   try {
     // The tag replaces an older one about the same chat. Security warnings all stay.

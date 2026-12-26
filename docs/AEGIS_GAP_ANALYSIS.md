@@ -10,20 +10,20 @@ and **Seen** means GitHub shows it.
 
 None of them reveals the text of a message.
 
-| ID      | Finding                                                                                                                                                                                                                                                  | Known | Severity | Priority |
-| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | -------- | -------- |
-| SAFE-01 | With "Show who wrote" off, a security warning outside the browser still names the contact. The comment in `apps/web/src/ui/texts.ts` says that such warnings only appear inside the app, but `apps/web/src/ui/Notices.tsx` also sends them to the system | Tried | Low      | P0       |
-| SAFE-02 | An old page cannot be told that it is outdated. The [plan](AEGIS_MASTER_PLAN.md#8-migration-risks) promises that each page sends its version and the server asks for a reload. The code does not have it. Any new message format needs it first          | Read  | Medium   | P0       |
-| SAFE-03 | The check of a server backup compares only the size of each file. A file with changed content passes. People would later see a damaged file, because the app checks its hash                                                                             | Tried | Low      | P0       |
-| SAFE-04 | CI restores a backup in Docker, but then only asks whether the server is healthy. It would also pass if the restored data were empty                                                                                                                     | Read  | Low      | P0       |
-| SAFE-05 | `main` can be changed without a pull request and without passing tests                                                                                                                                                                                   | Seen  | Medium   | P0       |
-| SAFE-06 | A backup that is killed in the middle leaves a `.part` folder behind, and nothing cleans it up                                                                                                                                                           | Read  | Low      | P2       |
-| OPS-01  | `/health` answers "ok" while the database is only locked, because its question does not read a table                                                                                                                                                     | Tried | Low      | P2       |
-| OPS-02  | A large backup can make the server refuse new messages for seconds                                                                                                                                                                                       | Read  | Low      | P2       |
-| OPS-05  | Visitors with IPv6 may share one limit behind Docker, so one person could use up the login limit of others. It needs a Linux server to try                                                                                                               | Read  | Low      | P2       |
-| OPS-03  | The address of a compressed script with something after `?` is changed wrongly. The app itself never asks that way                                                                                                                                       | Read  | Low      | P3       |
-| UX-01   | "Blocked" is shown before the server knows about it                                                                                                                                                                                                      | Read  | Low      | P2       |
-| UX-03   | If the keyboard is on a notice when its time is over, the next key press starts at the top of the page                                                                                                                                                   | Read  | Low      | P2       |
+| ID      | Finding                                                                                                                                                                                                                                                                        | Known | Severity | Priority |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- | -------- | -------- |
+| SAFE-01 | With "Show who wrote" off, a security warning outside the browser still names the contact. The comment in `apps/web/src/ui/texts.ts` says that such warnings only appear inside the app, but `apps/web/src/ui/Notices.tsx` also sends them to the system                       | Tried | Low      | P0       |
+| SAFE-02 | An old page cannot be told that it is outdated. The [plan](AEGIS_MASTER_PLAN.md#8-migration-risks) promises that each page sends its version and the server asks for a reload. The code does not have it. Any new message format needs it first. **Built on 25 December 2026** | Read  | Medium   | P0       |
+| SAFE-03 | The check of a server backup compares only the size of each file. A file with changed content passes. People would later see a damaged file, because the app checks its hash                                                                                                   | Tried | Low      | P0       |
+| SAFE-04 | CI restores a backup in Docker, but then only asks whether the server is healthy. It would also pass if the restored data were empty                                                                                                                                           | Read  | Low      | P0       |
+| SAFE-05 | `main` can be changed without a pull request and without passing tests                                                                                                                                                                                                         | Seen  | Medium   | P0       |
+| SAFE-06 | A backup that is killed in the middle leaves a `.part` folder behind, and nothing cleans it up                                                                                                                                                                                 | Read  | Low      | P2       |
+| OPS-01  | `/health` answers "ok" while the database is only locked, because its question does not read a table                                                                                                                                                                           | Tried | Low      | P2       |
+| OPS-02  | A large backup can make the server refuse new messages for seconds                                                                                                                                                                                                             | Read  | Low      | P2       |
+| OPS-05  | Visitors with IPv6 may share one limit behind Docker, so one person could use up the login limit of others. It needs a Linux server to try                                                                                                                                     | Read  | Low      | P2       |
+| OPS-03  | The address of a compressed script with something after `?` is changed wrongly. The app itself never asks that way                                                                                                                                                             | Read  | Low      | P3       |
+| UX-01   | "Blocked" is shown before the server knows about it. **Closed on 25 December 2026**                                                                                                                                                                                            | Read  | Low      | P2       |
+| UX-03   | If the keyboard is on a notice when its time is over, the next key press starts at the top of the page. **Closed on 25 December 2026**                                                                                                                                         | Read  | Low      | P2       |
 
 One more small point has no ID: a wrong `METRICS_HOST` stops the start with an error that does not name the setting.
 
@@ -67,17 +67,18 @@ Effort is relative: S is one small change, M a few files, L a whole part, XL sev
   copies of the app keep working.
 - **Proposal:** the same sizes as for files (Padmé), with a smallest size of 256 bytes, for every kind of content. Then a reaction, a receipt and a short text look alike.
 - **Limit:** the time and number of messages stay visible, and long texts still show their rough length.
+- **Status, 25 December 2026:** [designed](MESSAGE_PADDING_DESIGN.md) in part 5A, not built. Measuring showed that 256 is too small for groups and copies for own devices. The design proposes 512 and doubling instead of Padmé, and leaves the choice to the owner. The owner approved it on the same day, and part 5B built it.
 
 ### 3. Key transparency
 
 A log that only its own server checks proves nothing. The Lab can show honestly how an append-only log works, and how two people find out that a server told them
-different things. It has to be marked as a simulation, like the plan for device linking. The chat must not claim to have it.
+different things. It has to be marked as a simulation, like the plan for device linking. The chat must not claim to have it. **Built on 25 December 2026** ([more](KEY_TRANSPARENCY_LAB.md)).
 
 ### 4. Rest of the Security Lab
 
-- One step shows only one message, so Bob's answers in "Device compromise" are missing.
-- There is no step that shows forward secrecy: what a thief of today's keys **cannot** read.
-- The reading time of "Play" is a guess.
+- One step shows only one message, so Bob's answers in "Device compromise" are missing. **Closed on 25 December 2026.**
+- There is no step that shows forward secrecy: what a thief of today's keys **cannot** read. **Closed on 25 December 2026.**
+- The reading time of "Play" is a guess. **Still true, but since 25 December 2026 there is a speed control.** See the [completion report](SECURITY_LAB_COMPLETION_REPORT.md).
 
 ### 5. Interface
 
@@ -100,6 +101,7 @@ and small controls in the Lab that only turn paler. More motion would make the a
 - **Cost:** WebRTC in the browser, new kinds of content to start a call, and a relay server (TURN) that runs all the time.
 - **Privacy:** a direct call shows each person's network address to the other. Hiding it means sending every call through the relay, which costs a lot of bandwidth.
 - **Recommendation:** postpone. It is a large part that few people who look at the project would judge it by, and it adds a second kind of encryption to explain.
+- **Status, 26 December 2026:** the owner approved the [design](CALLING_PROTOCOL_DECISION.md). Calls between two people are [built and switched off](CALLING_IMPLEMENTATION_REPORT.md). The "gap" above describes the day it was written.
 
 ### 8. Privacy-first AI
 
@@ -151,15 +153,15 @@ tests for WebKit were repaired, so their results say little. They have to be bro
 
 ## 3. Decisions that only the owner can make
 
-| #   | Decision                               | Recommendation                                                                                                               | Blocks         |
-| --- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| 1   | Own protocol, or a reviewed library    | Keep the own one, because this is a portfolio project and the Lab explains it. Change only if people are meant to rely on it | Area 1         |
-| 2   | Padding inside the encryption          | Yes, as described in area 2                                                                                                  | Area 2         |
-| 3   | What "privacy-first AI" should do      | One small task on the device, or leave it out                                                                                | Area 8         |
-| 4   | Use the push service of browser makers | Later, off by default                                                                                                        | Area 11        |
-| 5   | A service worker that keeps the page   | Yes, after SAFE-02                                                                                                           | Areas 9 and 10 |
-| 6   | Calls, and a relay server for them     | Not now                                                                                                                      | Area 7         |
-| 7   | A public server, and who may use it    | A demonstration with invented accounts                                                                                       | Area 12        |
+| #   | Decision                               | Recommendation                                                                                                                                                             | Blocks         |
+| --- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| 1   | Own protocol, or a reviewed library    | **Decided on 25 December 2026: the own one.** Keep the own one, because this is a portfolio project and the Lab explains it. Change only if people are meant to rely on it | Area 1         |
+| 2   | Padding inside the encryption          | Yes, as described in area 2                                                                                                                                                | Area 2         |
+| 3   | What "privacy-first AI" should do      | One small task on the device, or leave it out                                                                                                                              | Area 8         |
+| 4   | Use the push service of browser makers | Later, off by default                                                                                                                                                      | Area 11        |
+| 5   | A service worker that keeps the page   | Yes, after SAFE-02                                                                                                                                                         | Areas 9 and 10 |
+| 6   | Calls, and a relay server for them     | Not now                                                                                                                                                                    | Area 7         |
+| 7   | A public server, and who may use it    | A demonstration with invented accounts                                                                                                                                     | Area 12        |
 
 ## 4. What no program can finish
 

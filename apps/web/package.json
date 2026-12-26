@@ -10,7 +10,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "build": "vite build",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "measure-padding": "node --conditions=development dev/measure-padding.ts"
   },
   "dependencies": {
     "@e2ee-chat/crypto": "1.0.0",

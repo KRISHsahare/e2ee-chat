@@ -11,8 +11,20 @@ export default defineConfig({
         test: {
           name: 'web with a passphrase',
           root: 'apps/web',
-          include: ['test/{chat-client,messaging,security,files,disappearing}.test.ts'],
+          include: [
+            'test/{chat-client,messaging,security,files,disappearing,linking,multidevice*}.test.ts',
+          ],
           env: { TEST_PASSPHRASE: 'four quiet green kettles' },
+          testTimeout: 20_000,
+        },
+      },
+      {
+        // And again on a server where devices can be linked. There, messages have another format.
+        test: {
+          name: 'web with several devices',
+          root: 'apps/web',
+          include: ['test/{chat-client,messaging,groups,delivery,files,disappearing}.test.ts'],
+          env: { TEST_DEVICES: '3' },
           testTimeout: 20_000,
         },
       },

@@ -11,12 +11,28 @@ import { cleanUsername } from '../src/ui/usernames.ts';
 const onSignUp = () => Promise.resolve();
 
 it('warns that clearing browser data loses the account', () => {
-  const html = renderToStaticMarkup(<SignUpScreen lostUsername={null} onSignUp={onSignUp} />);
+  const html = renderToStaticMarkup(
+    <SignUpScreen
+      lostUsername={null}
+      isLinkingOn={() => Promise.resolve(false)}
+      onLink={() => undefined}
+      onRecover={() => Promise.resolve()}
+      onSignUp={onSignUp}
+    />,
+  );
   expect(html).toContain('you lose your account and all your messages');
 });
 
 it('explains when the keys of an account are gone', () => {
-  const html = renderToStaticMarkup(<SignUpScreen lostUsername="alice" onSignUp={onSignUp} />);
+  const html = renderToStaticMarkup(
+    <SignUpScreen
+      lostUsername="alice"
+      isLinkingOn={() => Promise.resolve(false)}
+      onLink={() => undefined}
+      onRecover={() => Promise.resolve()}
+      onSignUp={onSignUp}
+    />,
+  );
   expect(html).toContain('The keys for alice are no longer in this browser');
 });
 
@@ -76,7 +92,12 @@ it('says that a message was blocked, not that it could not be decrypted', () => 
 
 it('reads the open screen from the address', () => {
   expect(parseRoute('')).toEqual({ name: 'home' });
-  expect(parseRoute('#settings')).toEqual({ name: 'settings' });
+  expect(parseRoute('#settings')).toEqual({ name: 'settings', view: 'account' });
+  expect(parseRoute('#settings-privacy')).toEqual({ name: 'settings', view: 'privacy' });
+  const overview = { name: 'security', view: 'overview' };
+  expect(parseRoute('#security')).toEqual(overview);
+  expect(parseRoute('#security-backup')).toEqual({ ...overview, section: 'backup' });
+  expect(parseRoute('#security-passphrase')).toEqual({ ...overview, section: 'passphrase' });
   expect(parseRoute('#/settings')).toEqual({ name: 'chat', peer: 'settings', showsDetails: false });
   expect(parseRoute('#/bob/details')).toEqual({ name: 'chat', peer: 'bob', showsDetails: true });
   for (const hash of ['#/Bob', '#/bob/other', '#/../bob', '#/bo b']) {

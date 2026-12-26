@@ -9,11 +9,19 @@ interface KeyChangeWarningProps {
   peer: string;
   /** Whether the user had compared the old keys. */
   wasVerified: boolean;
+  /** Whether the old keys had announced this, with a recovery file. */
+  isRecovered: boolean;
   onCompare: () => void;
 }
 
 /** Takes the place of the message box until the user accepts the new keys. */
-export function KeyChangeWarning({ client, peer, wasVerified, onCompare }: KeyChangeWarningProps) {
+export function KeyChangeWarning({
+  client,
+  peer,
+  wasVerified,
+  isRecovered,
+  onCompare,
+}: KeyChangeWarningProps) {
   const attempt = useAttempt();
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -23,10 +31,18 @@ export function KeyChangeWarning({ client, peer, wasVerified, onCompare }: KeyCh
         <Icon name="shieldAlert" />
         The keys for {peer} have changed
       </h3>
-      <p>
-        Someone may be pretending to be {peer} to read your messages. You cannot send anything until
-        you accept the new keys.
-      </p>
+      {isRecovered ? (
+        <p>
+          The account was moved to a new device with a recovery file that {peer} made earlier.
+          Whoever has that file and its code can do this. You cannot send anything until you accept
+          the new keys.
+        </p>
+      ) : (
+        <p>
+          Someone may be pretending to be {peer} to read your messages. You cannot send anything
+          until you accept the new keys.
+        </p>
+      )}
       {wasVerified && (
         <p>
           <strong>You had compared the old keys with {peer}.</strong> These are different ones.

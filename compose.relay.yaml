@@ -1,0 +1,65 @@
+# Calls, with their relay on the same server. ONLY FOR A TEST SERVER: nobody independent has
+# reviewed the calls. Add it as the last file, see docs/TEST_SERVER_GUIDE.md.
+services:
+  chat:
+    environment:
+      CALLS: 'on'
+      RELAY_URLS: turn:relay.${DOMAIN}:3478,turn:relay.${DOMAIN}:3478?transport=tcp,turns:relay.${DOMAIN}:5349?transport=tcp
+      RELAY_SECRET: ${RELAY_SECRET:?Set RELAY_SECRET to at least 32 random characters}
+
+  proxy:
+    # It also gets a certificate for the relay. The relay has its own, so that it never holds the
+    # key of the chat page.
+    command: caddy run --config /etc/caddy/relay.Caddyfile
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./deploy/relay.Caddyfile:/etc/caddy/relay.Caddyfile:ro
+
+  relay:
+    image: coturn/coturn:4.19.2@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f
+    command: -c /etc/coturn/relay.conf
+    # It needs the public address of the server itself, not one inside Docker.
+    network_mode: host
+    configs:
+      - source: relay
+        target: /etc/coturn/relay.conf
+    volumes:
+      # shortcut: the certificate is copied by hand and ends after some weeks, automate it if this
+      # server is ever more than a test.
+      - ./relay-cert:/etc/coturn/cert:ro
+    cap_drop: [ALL]
+    # The program in the image does not start without it, although no port here is that low.
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 512m
+    pids_limit: 100
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: '2' }
+    restart: unless-stopped
+
+configs:
+  relay:
+    # Both sides of a call always use this relay, so it may send to its own address and nowhere else.
+    content: |
+      listening-port=3478
+      tls-listening-port=5349
+      listening-ip=${RELAY_IP:?Set RELAY_IP to the public IPv4 address of the server}
+      relay-ip=${RELAY_IP}
+      min-port=49160
+      max-port=49260
+      realm=relay.${DOMAIN}
+      cert=/etc/coturn/cert/cert.pem
+      pkey=/etc/coturn/cert/key.pem
+      fingerprint
+      use-auth-secret
+      static-auth-secret=${RELAY_SECRET}
+      no-multicast-peers
+      no-rfc5780
+      no-software-attribute
+      user-quota=8
+      total-quota=200
+      denied-peer-ip=0.0.0.0-255.255.255.255
+      allowed-peer-ip=${RELAY_IP}
+      log-file=stdout

@@ -1,9 +1,5 @@
 /* The security page: an overview, the events with a chart, and the report. */
 
-.security > * {
-  max-inline-size: 68rem;
-}
-
 .security .panel {
   align-content: start;
   margin-block-start: var(--space-4);
@@ -36,6 +32,7 @@
 }
 
 .security > footer {
+  max-inline-size: 44rem;
   padding-block: var(--space-5) var(--space-6);
 }
 
@@ -340,5 +337,26 @@
   .finding-list .button {
     grid-column: 2;
     justify-self: start;
+  }
+}
+
+/* Fourteen days beside each other are too narrow to tap, so each week gets a row. */
+@media (width < 30rem) {
+  .bars {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    row-gap: var(--space-3);
+  }
+
+  .bars > button {
+    grid-template-rows: 4.5rem auto;
+  }
+
+  .bars > button:nth-child(n) > .tip {
+    inset-inline: auto 0;
+  }
+
+  .bars > button:is(:nth-child(7n + 1), :nth-child(7n + 2), :nth-child(7n + 3)) > .tip {
+    inset-inline: 0 auto;
   }
 }

@@ -51,8 +51,13 @@ export async function hkdfAesKey(secret: CryptoKey, salt: Bytes, info: Bytes): P
   );
 }
 
+/** One for each message format, so that no key belongs to two of them. */
+const INITIAL_ROOT_LABELS = {
+  3: 'e2ee-chat/v3/ratchet/initial-root-key',
+  4: 'e2ee-chat/v4/ratchet/initial-root-key',
+} as const;
+
 const RATCHET_LABELS = {
-  initialRoot: 'e2ee-chat/v3/ratchet/initial-root-key',
   root: 'e2ee-chat/v3/ratchet/root-key',
   chain: 'e2ee-chat/v3/ratchet/chain-key',
 } as const;
@@ -62,9 +67,15 @@ const HMAC_SHA256 = { name: 'HMAC', hash: 'SHA-256', length: 256 } as const;
 const MESSAGE_KEY_INPUT = new Uint8Array([1]);
 const CHAIN_KEY_INPUT = new Uint8Array([2]);
 
-/** Derives the first root key of the Double Ratchet from the handshake secret. */
-export async function deriveRootKey(handshakeSecret: CryptoKey): Promise<Bytes> {
-  return hkdfRootKey(handshakeSecret, new Uint8Array(), RATCHET_LABELS.initialRoot);
+/**
+ * Derives the first root key of the Double Ratchet from the handshake secret. All other keys follow
+ * from it, so the message format is part of all of them.
+ */
+export async function deriveRootKey(
+  handshakeSecret: CryptoKey,
+  version: keyof typeof INITIAL_ROOT_LABELS,
+): Promise<Bytes> {
+  return hkdfRootKey(handshakeSecret, new Uint8Array(), INITIAL_ROOT_LABELS[version]);
 }
 
 /**

@@ -1,17 +1,31 @@
-import { useRef } from 'react';
+import { Icon } from './Icon.tsx';
+import { useEffect, useRef, useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
 import type { Person } from '../client/key-store.ts';
 import { useAttempt } from './attempt.ts';
 import { Avatar } from './Avatar.tsx';
-import { Icon } from './Icon.tsx';
-import { HOME_LINK, peerLink, useFocusIfLost, usePeople } from './hooks.ts';
+import { DeclineDialog } from './ChatBar.tsx';
+import { PageHeader } from './PageHeader.tsx';
+import { isFocusLost, peerLink, usePeople } from './hooks.ts';
 
 /** Everyone we know, by where we stand with them. */
-export function Contacts({ client }: { client: ChatClient }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useFocusIfLost(heading);
+export function Contacts({ client, onFind }: { client: ChatClient; onFind: () => void }) {
   const attempt = useAttempt();
   const people = usePeople(client);
+  const [declining, setDeclining] = useState('');
+  const declineDialog = useRef<HTMLDialogElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const hasActed = useRef(false);
+  const act = (task: Promise<void>, done: string) => {
+    hasActed.current = true;
+    attempt(task, done);
+  };
+  // The row leaves its list, and takes the button that was pressed with it.
+  useEffect(() => {
+    if (!hasActed.current || !isFocusLost()) return;
+    hasActed.current = false;
+    title.current?.focus({ preventScroll: true });
+  }, [people]);
   const having = (relation: Person['relation']) =>
     people?.filter((person) => person.relation === relation && !person.isBlocked) ?? [];
   const incoming = having('incoming');
@@ -21,62 +35,76 @@ export function Contacts({ client }: { client: ChatClient }) {
 
   return (
     <main className="settings">
-      <header className="settings-header">
-        <a href={HOME_LINK} className="icon-button back">
-          <Icon name="back" />
-          <span className="visually-hidden">Back to the chats</span>
-        </a>
-        <h2 ref={heading} tabIndex={-1}>
-          Contacts
-        </h2>
-      </header>
+      <PageHeader title="Contacts" />
 
       {incoming.length > 0 && (
         <section>
           <h3>Requests</h3>
           <PersonList people={incoming}>
             {({ username }) => (
-              <button
-                type="button"
-                className="button"
-                onClick={() => {
-                  attempt(client.addContact(username));
-                }}
-              >
-                Accept<span className="visually-hidden"> {username}</span>
-              </button>
+              <span className="button-row">
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => {
+                    act(client.addContact(username), `${username} is now a contact`);
+                  }}
+                >
+                  Accept<span className="visually-hidden"> {username}</span>
+                </button>
+                <button
+                  type="button"
+                  className="button is-quiet"
+                  onClick={() => {
+                    setDeclining(username);
+                    declineDialog.current?.showModal();
+                  }}
+                >
+                  Decline<span className="visually-hidden"> {username}</span>
+                </button>
+              </span>
             )}
           </PersonList>
-          <p className="hint">Open a request to read it, decline it or block the sender.</p>
+          <p className="hint">
+            Open a request to read it first, or to block the sender. Declining deletes it, and they
+            are not told.
+          </p>
         </section>
       )}
 
       <section>
-        <h3>Your contacts</h3>
-        {accepted.length === 0 ? (
+        <h3 ref={title} tabIndex={-1}>
+          Your contacts
+        </h3>
+        {people && accepted.length === 0 && (
           <p>None yet. Look someone up by their exact username, and ask them or write to them.</p>
-        ) : (
-          <PersonList people={accepted} />
         )}
+        <PersonList people={accepted} />
+        <button type="button" className="button is-quiet" onClick={onFind}>
+          <Icon name="plus" />
+          Find someone
+        </button>
       </section>
 
       {requested.length > 0 && (
         <section>
           <h3>Not answered yet</h3>
           <PersonList people={requested} />
+          <p className="hint">They have your request. You can write to them already.</p>
         </section>
       )}
 
       {blocked.length > 0 && (
         <section>
           <h3>Blocked</h3>
+          <p className="hint">The server refuses messages between you, in both directions.</p>
           <PersonList people={blocked}>
             {({ username }) => (
               <button
                 type="button"
                 className="button is-quiet"
                 onClick={() => {
-                  attempt(client.setBlocked(username, false));
+                  act(client.setBlocked(username, false), `${username} is not blocked any more`);
                 }}
               >
                 Unblock<span className="visually-hidden"> {username}</span>
@@ -85,6 +113,13 @@ export function Contacts({ client }: { client: ChatClient }) {
           </PersonList>
         </section>
       )}
+      <DeclineDialog
+        peer={declining}
+        dialog={declineDialog}
+        onDecline={() => {
+          act(client.declineContact(declining), `The request from ${declining} was declined`);
+        }}
+      />
     </main>
   );
 }

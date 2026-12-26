@@ -93,7 +93,8 @@ input[aria-invalid='true'] {
 .play,
 .speed,
 .reactions button,
-.emojis button {
+.emojis button,
+.byte-grid button {
   transition:
     opacity var(--fast) var(--ease-out),
     transform var(--fast) var(--ease-out);
@@ -107,7 +108,7 @@ input[aria-invalid='true'] {
     transform: scale(0.97);
   }
 
-  :is(.icon-button, .play, .emojis button):not(:disabled):active {
+  :is(.icon-button, .play, .emojis button, .byte-grid button):not(:disabled):active {
     transform: scale(0.95);
   }
 }
@@ -163,7 +164,16 @@ input[aria-invalid='true'] {
 }
 
 .icon-button[aria-current] {
-  background: var(--hover);
+  background: var(--marker-soft);
+  color: var(--marker-ink);
+}
+
+.icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.icon-button[aria-expanded='true'] {
   color: var(--ink);
 }
 
@@ -240,6 +250,21 @@ input[aria-invalid='true'] {
 .avatar[data-tone='4'] {
   background: var(--avatar-4);
   color: var(--avatar-4-ink);
+}
+
+.avatar[data-tone='5'] {
+  background: var(--avatar-5);
+  color: var(--avatar-5-ink);
+}
+
+.avatar.is-small {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  font-size: var(--text-xs);
+}
+
+.avatar.is-group {
+  border-radius: 30%;
 }
 
 .brand {
@@ -324,6 +349,14 @@ dialog[open]::backdrop {
   }
 }
 
+/* Opened many times a day, and the next picture while the one before is still there. */
+.palette,
+.palette::backdrop,
+.viewer.is-following,
+.viewer.is-following::backdrop {
+  transition: none;
+}
+
 /* Meanwhile, the page below already works. */
 dialog:not([open]) {
   pointer-events: none;
@@ -380,6 +413,17 @@ dialog:has(.dialog-actions) {
   gap: var(--space-1) var(--space-5);
   font-size: var(--text-xl);
   font-variant-numeric: tabular-nums;
+}
+
+/* For typing on another device. The groups break onto new lines as a whole. */
+.link-code {
+  margin-block-start: var(--space-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-lg);
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: normal;
+  user-select: all;
 }
 
 /* A whole page with one message, for example when the chat is open in another tab */
@@ -503,6 +547,14 @@ input[type='checkbox'] {
   }
 }
 
+.pick-list input[type='search'] {
+  margin-block: var(--space-2);
+}
+
+.pick-list legend > .hint {
+  font-weight: var(--weight-normal);
+}
+
 .pick-name {
   min-inline-size: 0;
   overflow-wrap: anywhere;
@@ -530,6 +582,10 @@ input[type='checkbox'] {
   .action:hover {
     background: var(--hover);
   }
+}
+
+.action.is-danger {
+  color: var(--danger);
 }
 
 .quote-text {
@@ -561,7 +617,24 @@ input[type='checkbox'] {
   display: block;
 }
 
-.members a {
+.members .badge {
+  margin-inline-start: var(--space-2);
+}
+
+.badge {
+  padding: 0.125rem 0.375rem;
+  border: var(--border-control);
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.members > li > .button {
+  flex: none;
+}
+
+.members a:not(.button) {
   display: inline-block;
   padding-block: 0.625rem;
   font-weight: var(--weight-strong);
@@ -628,6 +701,12 @@ input[type='checkbox'] {
 .tabs a[aria-current] {
   border-color: var(--action);
   color: var(--ink);
+}
+
+@media (width < 24rem) {
+  .tabs a {
+    padding-inline: var(--space-3);
+  }
 }
 
 /* Forced colours also paint lines that should not be seen. */
@@ -705,4 +784,98 @@ input[type='checkbox'] {
 .tooltip {
   inset: auto;
   margin: 0;
+}
+
+/* Everything by name. It opens near the top, so that it does not move while the list gets shorter. */
+
+.palette {
+  inline-size: min(36rem, calc(100vw - 2rem));
+  margin-block-start: min(12dvh, 6rem);
+  padding: 0;
+  overflow: hidden;
+}
+
+.palette[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.palette-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-block-end: var(--border);
+  color: var(--ink-soft);
+}
+
+.palette-top > input[type='text'] {
+  flex: 1;
+  border-color: transparent;
+  background: none;
+  color: var(--ink);
+}
+
+.palette > ul {
+  min-block-size: 0;
+  max-block-size: 24rem;
+  padding: var(--space-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.palette li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--target);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .palette li:hover {
+    background: var(--hover);
+  }
+}
+
+.palette li[aria-selected='true'] {
+  background: var(--marker-soft);
+  color: var(--marker-ink);
+}
+
+.palette li > .icon {
+  flex: none;
+}
+
+.palette li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-name {
+  flex: none;
+  max-inline-size: 65%;
+}
+
+.palette li > .hint {
+  flex: 1;
+  text-align: end;
+}
+
+.palette li[aria-selected='true'] > .hint {
+  color: inherit;
+}
+
+.palette-empty:not(:empty) {
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+@media (forced-colors: active) {
+  .palette li[aria-selected='true'] {
+    outline: 2px solid;
+    outline-offset: -2px;
+  }
 }

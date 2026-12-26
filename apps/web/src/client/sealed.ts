@@ -35,6 +35,7 @@ const CLEAR_FIELDS = {
   held: ['seq', 'group'],
   events: ['seq'],
   timers: ['chat'],
+  later: ['seq'],
 } as const satisfies Partial<Record<StoreName, readonly string[]>>;
 
 export type SealedName = keyof typeof CLEAR_FIELDS;

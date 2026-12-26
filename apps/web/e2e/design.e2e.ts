@@ -78,17 +78,32 @@ test('icon buttons say what they do, for the mouse and the keyboard', async ({ b
   await expect(tip).toBeHidden();
 
   await page.mouse.move(700, 100);
-  await page.getByPlaceholder('Search messages').focus();
+  await page.getByRole('button', { name: /^Go to/ }).focus();
   await page.keyboard.press('Tab');
   await expect(contacts).toBeFocused();
   await expect(tip).toBeVisible();
   await page.keyboard.press('Tab');
-  await expect(tip).toHaveText('New group');
+  await expect(tip).toHaveText('Security');
   await page.keyboard.press('Enter');
   await expect(tip).toBeHidden();
 
+  // Whoever reads one name does not wait for the next one.
+  await page.mouse.move(700, 100);
+  await page.waitForTimeout(400);
+  await contacts.hover();
+  await expect(tip).toHaveText('Contacts');
+  await expect(tip).toBeVisible();
+  await page.locator('#open-security').hover();
+  await expect(tip).toHaveText('Security', { timeout: 200 });
+  // After a while, it waits again.
+  await page.mouse.move(700, 100);
+  await page.waitForTimeout(400);
+  await contacts.hover();
+  await page.waitForTimeout(200);
+  await expect(tip).toBeHidden();
+
   // At the edge of the window it still fits.
-  await page.getByRole('link', { name: 'Settings' }).hover();
+  await page.getByRole('link', { name: 'Settings', exact: true }).hover();
   await expect(tip).toBeVisible();
   const box = await tip.boundingBox();
   expect(box && box.x >= 0 && box.y + box.height <= 800).toBe(true);
@@ -147,6 +162,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
     const tom = await signUp(browser, `pic_tom_${colorScheme}`, options);
     const maya = await signUp(browser, `pic_maya_${colorScheme}`, options);
+    // 9:05 is narrower than 12:05, and so is the message around it.
+    const noon = new Date();
+    noon.setHours(12, 5);
+    for (const page of [tom, maya]) await page.clock.setFixedTime(noon);
     await openChat(maya, `pic_tom_${colorScheme}`);
     await openChat(tom, `pic_maya_${colorScheme}`);
     await send(tom, 'Did you find the spare key?');

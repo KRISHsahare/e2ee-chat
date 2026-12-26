@@ -7,13 +7,14 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { Login } from '../client/api.ts';
 import type {
   ChatClient,
   ContactInfo,
   KeyState,
+  OwnLogin,
   VerificationState,
 } from '../client/chat-client.ts';
+import type { OwnDevices } from '../client/devices.ts';
 import type {
   ChatMessage,
   ConversationSummary,
@@ -107,31 +108,87 @@ export const useVerificationStates = (client: ChatClient): VerificationState[] |
  * null if there was none.
  */
 export function useLogins(client: ChatClient): {
-  logins: Login[] | null | undefined;
+  logins: OwnLogin[] | null | undefined;
   reload: () => void;
+  /** When the server answered last, and whether it is being asked now. */
+  readAt: number | undefined;
+  isReading: boolean;
 } {
   const status = useStatus(client);
-  const [logins, setLogins] = useState<Login[] | null>();
+  const revision = useSyncExternalStore(client.subscribe, () => client.devicesRevision);
+  const [logins, setLogins] = useState<OwnLogin[] | null>();
   const [turn, setTurn] = useState(0);
+  const [answered, setAnswered] = useState<{ turn: number; at?: number }>({ turn: -1 });
   useEffect(() => {
     if (status !== 'online') return;
     let isCurrent = true;
     client.logins().then(
       (loaded) => {
-        if (isCurrent) setLogins(loaded);
+        if (!isCurrent) return;
+        setLogins(loaded);
+        setAnswered({ turn, at: Date.now() });
       },
       () => {
-        if (isCurrent) setLogins(null);
+        if (!isCurrent) return;
+        setLogins(null);
+        setAnswered({ turn });
       },
     );
     return () => {
       isCurrent = false;
     };
-  }, [client, status, turn]);
+  }, [client, status, revision, turn]);
   const reload = useCallback(() => {
     setTurn((last) => last + 1);
   }, []);
-  return { logins, reload };
+  return {
+    logins,
+    reload,
+    readAt: answered.at,
+    isReading: status === 'online' && answered.turn !== turn,
+  };
+}
+
+/** The devices of this account. Undefined until the server has answered. */
+export function useOwnDevices(client: ChatClient): OwnDevices | undefined {
+  const status = useStatus(client);
+  const revision = useSyncExternalStore(client.subscribe, () => client.devicesRevision);
+  const [devices, setDevices] = useState<OwnDevices>();
+  useEffect(() => {
+    if (status !== 'online') return;
+    let isCurrent = true;
+    client.ownDevices().then(
+      (loaded) => {
+        if (isCurrent) setDevices(loaded);
+      },
+      (error: unknown) => {
+        console.warn(error); // An older server does not know this.
+      },
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [client, status, revision]);
+  return devices;
+}
+
+const NOTHING = () => () => undefined;
+
+/** The current step of linking a device, on either side. */
+export function useLinking<Step>(
+  linking:
+    | {
+        subscribe: (listener: () => void) => () => void;
+        step: () => Step;
+        isOffline: () => boolean;
+      }
+    | undefined,
+): { step: Step | undefined; isOffline: boolean } {
+  const subscribe = linking?.subscribe ?? NOTHING;
+  return {
+    step: useSyncExternalStore(subscribe, () => linking?.step()),
+    isOffline: useSyncExternalStore(subscribe, () => linking?.isOffline() ?? false),
+  };
 }
 
 export const useHasPassphrase = (client: ChatClient): boolean =>
@@ -207,10 +264,15 @@ const subscribeToHash = (listener: () => void) => {
 
 export type SecurityView = 'overview' | 'events' | 'report';
 
+/** The parts of the overview that have an address of their own. */
+export type SecuritySection = 'passphrase' | 'backup';
+
+export type SettingsView = 'account' | 'preferences' | 'privacy';
+
 export type Route =
   | { name: 'home' }
-  | { name: 'settings' }
-  | { name: 'security'; view: SecurityView }
+  | { name: 'settings'; view: SettingsView }
+  | { name: 'security'; view: SecurityView; section?: SecuritySection }
   | { name: 'contacts' }
   | { name: 'new-group' }
   | {
@@ -224,7 +286,11 @@ export type Route =
 
 /** Without a slash, because "#/settings" is the conversation with a user called settings. */
 export const SETTINGS_LINK = '#settings';
+export const PREFERENCES_LINK = '#settings-preferences';
+export const PRIVACY_LINK = '#settings-privacy';
 export const SECURITY_LINK = '#security';
+export const PASSPHRASE_LINK = '#security-passphrase';
+export const BACKUP_LINK = '#security-backup';
 export const SECURITY_EVENTS_LINK = '#security-events';
 export const SECURITY_REPORT_LINK = '#security-report';
 export const CONTACTS_LINK = '#contacts';
@@ -237,8 +303,13 @@ export const messageLink = (peer: string, seq: number) => `#/${peer}/${String(se
 const CHAT_ROUTE = /^#\/([a-z0-9_]{3,32}|group:[0-9a-f]{32})(?:\/(details|\d{1,15}))?$/;
 
 export function parseRoute(hash: string): Route {
-  if (hash === SETTINGS_LINK) return { name: 'settings' };
+  if (hash === SETTINGS_LINK) return { name: 'settings', view: 'account' };
+  if (hash === PREFERENCES_LINK) return { name: 'settings', view: 'preferences' };
+  if (hash === PRIVACY_LINK) return { name: 'settings', view: 'privacy' };
   if (hash === SECURITY_LINK) return { name: 'security', view: 'overview' };
+  if (hash === PASSPHRASE_LINK)
+    return { name: 'security', view: 'overview', section: 'passphrase' };
+  if (hash === BACKUP_LINK) return { name: 'security', view: 'overview', section: 'backup' };
   if (hash === SECURITY_EVENTS_LINK) return { name: 'security', view: 'events' };
   if (hash === SECURITY_REPORT_LINK) return { name: 'security', view: 'report' };
   if (hash === CONTACTS_LINK) return { name: 'contacts' };
@@ -253,6 +324,13 @@ export function parseRoute(hash: string): Route {
 /** The open screen, kept in the address so that reload and the back button work. */
 export function useRoute(): Route {
   return parseRoute(useSyncExternalStore(subscribeToHash, () => location.hash));
+}
+
+/** Goes to a part of the open page, also with the keyboard. */
+export function showSection(name: string): void {
+  const title = document.getElementById(`${name}-title`);
+  title?.scrollIntoView({ block: 'start' });
+  title?.focus({ preventScroll: true });
 }
 
 /** Whether what had the keyboard focus was removed or hidden. */

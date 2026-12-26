@@ -28,9 +28,9 @@ const identity = {
 const db = openDatabase(databasePath);
 const { changes } = db
   .prepare(
-    `UPDATE users SET identity_key = ?, identity_key_signature = ?, signing_key = ?,
+    `UPDATE devices SET identity_key = ?, identity_key_signature = ?, signing_key = ?,
        signed_prekey = ?, signed_prekey_signature = ?, signed_prekey_created_at = NULL
-     WHERE username = ?`,
+     WHERE is_first = 1 AND user_id = (SELECT id FROM users WHERE username = ?)`,
   )
   .run(
     identity.identityKey,

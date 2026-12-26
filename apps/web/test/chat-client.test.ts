@@ -296,8 +296,8 @@ describe('messages through the real server', () => {
     const [alice, bob] = [await online('alice'), await signUp('bob')];
     await alice.client.send('bob', 'Only once');
     await messagesExist(1);
-    db.exec(`INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at)
-      SELECT '00000000-0000-4000-8000-000000000000', sender_id, recipient_id, payload, queued_at
+    db.exec(`INSERT INTO messages (id, sender_id, recipient_id, device_id, payload, queued_at)
+      SELECT '00000000-0000-4000-8000-000000000000', sender_id, recipient_id, device_id, payload, queued_at
       FROM messages`);
     await connect(bob);
     await allDelivered(alice);
@@ -310,7 +310,7 @@ describe('messages through the real server', () => {
     await signUp('bob');
     await expect(alice.client.send('bob', 'x'.repeat(32_000))).rejects.toThrow('too long');
     await expect(alice.client.send('alice', 'hi')).rejects.toThrow('yourself');
-    await alice.client.send('bob', 'x'.repeat(31_000)); // Fits, including the handshake.
+    await alice.client.send('bob', 'x'.repeat(30_975)); // Fits, including the handshake.
     await messagesExist(1);
   });
 
@@ -502,8 +502,8 @@ describe('ratchet state', () => {
 
     // Texts and receipts, most of them from chains that ended long ago.
     db.exec(`DROP TRIGGER keep;
-      INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at)
-      SELECT '00000000' || substr(id, 9), sender_id, recipient_id, payload, queued_at FROM seen`);
+      INSERT INTO messages (id, sender_id, recipient_id, device_id, payload, queued_at)
+      SELECT '00000000' || substr(id, 9), sender_id, recipient_id, device_id, payload, queued_at FROM seen`);
     expect(queueLength()).toBeGreaterThanOrEqual(8);
     const [aliceAgain, bobAgain] = [await reopen(alice), await reopen(bob)];
     await messagesExist(0);
@@ -701,12 +701,13 @@ describe('deleting a conversation', () => {
     await offline.client.deleteConversation('alice');
 
     db.prepare(
-      `INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at)
-       VALUES (:id, :sender_id, :recipient_id, :payload, :queued_at)`,
+      `INSERT INTO messages (id, sender_id, recipient_id, device_id, payload, queued_at)
+       VALUES (:id, :sender_id, :recipient_id, :device_id, :payload, :queued_at)`,
     ).run({
       id: row['id'] ?? null,
       sender_id: row['sender_id'] ?? null,
       recipient_id: row['recipient_id'] ?? null,
+      device_id: row['device_id'] ?? null,
       payload: row['payload'] ?? null,
       queued_at: row['queued_at'] ?? null,
     });
@@ -914,7 +915,8 @@ describe('one-time prekeys', () => {
     (
       db
         .prepare(
-          `SELECT count(*) AS n FROM one_time_prekeys JOIN users ON users.id = user_id
+          `SELECT count(*) AS n FROM one_time_prekeys JOIN devices ON devices.id = device_id
+             JOIN users ON users.id = user_id
            WHERE username = 'bob' AND issued = 0`,
         )
         .get() as { n: number }
@@ -1062,7 +1064,9 @@ describe('attacks by the server', () => {
     await signUp('bob');
     const alice = await online('alice');
     const own = await exportPublicKey((await generateEcdhKeyPair()).publicKey);
-    db.prepare("UPDATE users SET signed_prekey = ? WHERE username = 'bob'").run(own);
+    db.prepare(
+      `UPDATE devices SET signed_prekey = ? WHERE user_id = (SELECT id FROM users WHERE username = 'bob')`,
+    ).run(own);
     await alice.client.send('bob', 'Secret');
     await failed(alice, 'invalid_keys');
     expect(queueLength()).toBe(0);
@@ -1133,12 +1137,13 @@ describe('attacks by the server', () => {
     await allDeliveredExcept(alice, 'Two');
 
     db.prepare(
-      `INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at)
-       VALUES (:id, :sender_id, :recipient_id, :payload, :queued_at)`,
+      `INSERT INTO messages (id, sender_id, recipient_id, device_id, payload, queued_at)
+       VALUES (:id, :sender_id, :recipient_id, :device_id, :payload, :queued_at)`,
     ).run({
       id: row['id'] ?? null,
       sender_id: row['sender_id'] ?? null,
       recipient_id: row['recipient_id'] ?? null,
+      device_id: row['device_id'] ?? null,
       payload: row['payload'] ?? null,
       queued_at: row['queued_at'] ?? null,
     });

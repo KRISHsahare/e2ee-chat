@@ -3,6 +3,7 @@ import type { ChatClient } from '../client/chat-client.ts';
 import type { Delivery, ShownMessage } from '../client/key-store.ts';
 import { isIncoming } from '../client/key-store.ts';
 import { useAttempt } from './attempt.ts';
+import { SendError } from '../client/errors.ts';
 import { ForwardForm } from './ForwardForm.tsx';
 import { Icon, type IconName } from './Icon.tsx';
 import { formatMoment } from './format.ts';
@@ -55,9 +56,9 @@ export function MessageActions({
   const canChange = canSend && hasText && message.id !== null && status !== 'failed';
   const ourEmoji = reactions?.[client.username]?.emoji ?? null;
   const close = () => dialog.current?.close();
-  const run = (task: Promise<unknown>) => {
+  const run = (task: Promise<unknown>, done?: string) => {
     close();
-    attempt(task);
+    attempt(task, done);
   };
 
   return (
@@ -118,7 +119,7 @@ export function MessageActions({
                 icon="copy"
                 label="Copy text"
                 onClick={() => {
-                  run(navigator.clipboard.writeText(text));
+                  run(copy(text), 'Copied');
                 }}
               />
             )}
@@ -200,6 +201,14 @@ export function MessageActions({
   );
 }
 
+async function copy(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (cause) {
+    throw new SendError('Copying is blocked here. Select the text instead', { cause });
+  }
+}
+
 /** Opens a dialog as soon as it is rendered. */
 export function useShown(dialog: RefObject<HTMLDialogElement | null>): void {
   useEffect(() => {
@@ -210,7 +219,11 @@ export function useShown(dialog: RefObject<HTMLDialogElement | null>): void {
 function Action({ icon, label, onClick }: { icon: IconName; label: string; onClick: () => void }) {
   return (
     <li>
-      <button type="button" className="action" onClick={onClick}>
+      <button
+        type="button"
+        className={icon === 'trash' ? 'action is-danger' : 'action'}
+        onClick={onClick}
+      >
         <Icon name={icon} />
         {label}
       </button>

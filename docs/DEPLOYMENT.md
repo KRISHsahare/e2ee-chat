@@ -83,10 +83,61 @@ All are optional environment variables. A wrong value stops the start with a mes
 | `MAX_DATABASE_MB` | `1024`                                                    | Above it, new messages and accounts are refused                |
 | `FILES_PATH`      | `files`, beside the database                              | The folder for encrypted files                                 |
 | `MAX_FILES_MB`    | `4096`                                                    | Above it, uploads are refused                                  |
+| `CALLS`           | `off`                                                     | `on` allows calls. Needs the next two, see [Calls](#calls)     |
+| `RELAY_URLS`      | None                                                      | Addresses of the relay, separated by commas                    |
+| `RELAY_SECRET`    | None                                                      | At least 32 characters, the same as in the relay               |
 | `METRICS_PORT`    | Off                                                       | Numbers for Prometheus                                         |
 | `METRICS_HOST`    | `127.0.0.1`                                               | The address for these numbers. Never make it public            |
 
-With Docker, set `DOMAIN`, `MESSAGE_DAYS`, `MAX_DATABASE_MB` and `MAX_FILES_MB` in `.env`. The compose files set the others.
+With Docker, set `DOMAIN`, `MESSAGE_DAYS`, `MAX_DATABASE_MB`, `MAX_FILES_MB` and the three for calls in `.env`. The compose files set the others. `RELAY_IP` is only for `compose.relay.yaml`.
+
+### Calls
+
+**To try calls on real phones,** follow [TEST_SERVER_GUIDE.md](TEST_SERVER_GUIDE.md). It has ready files for one server that exists for some days.
+
+**Leave them off.** Nobody independent has reviewed them. The settings below were tried with coturn 4.19.2 in Docker on one computer, over UDP, TCP and TLS. **A public server was not tried.**
+
+1. Set up [coturn](https://github.com/coturn/coturn) on a machine or network that cannot reach the database or other internal services, and keep it updated. A firewall is the safe limit, because the relay's own list of forbidden addresses had faults in 2026.
+2. Its settings:
+
+   ```ini
+   listening-port=3478
+   tls-listening-port=5349
+   min-port=49160
+   max-port=49260
+   realm=relay.example
+   cert=/etc/coturn/cert.pem
+   pkey=/etc/coturn/key.pem
+   fingerprint
+   use-auth-secret
+   static-auth-secret=<at least 32 random characters>
+   no-multicast-peers
+   no-rfc5780
+   no-software-attribute
+   user-quota=8
+   total-quota=200
+   denied-peer-ip=0.0.0.0-0.255.255.255
+   denied-peer-ip=10.0.0.0-10.255.255.255
+   denied-peer-ip=100.64.0.0-100.127.255.255
+   denied-peer-ip=127.0.0.0-127.255.255.255
+   denied-peer-ip=169.254.0.0-169.254.255.255
+   denied-peer-ip=172.16.0.0-172.31.255.255
+   denied-peer-ip=192.168.0.0-192.168.255.255
+   denied-peer-ip=198.18.0.0-198.19.255.255
+   denied-peer-ip=::1
+   denied-peer-ip=::ffff:0:0-::ffff:ffff:ffff
+   denied-peer-ip=64:ff9b::-64:ff9b::ffff:ffff
+   denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+   denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+   ```
+
+   **Do not add `denied-peer-ip=::`.** coturn then refuses every address, also its own, and no call connects. The relay needs its own public address, because both sides of a call meet there.
+
+3. Open port 3478 for UDP and TCP, the port for TLS, and the relay's range of UDP ports.
+4. Here, set `CALLS=on`, `RELAY_URLS=turn:relay.example:3478,turns:relay.example:5349?transport=tcp` and `RELAY_SECRET`.
+5. Before that, ask old pages to reload ([below](#asking-old-pages-to-reload)). Older apps show "not supported" for every call message.
+
+The server does not start with calls and several devices both on, because a call reaches one device only. With `CALLS=off`, the buttons are gone after a reload, and nothing else has to be undone.
 
 ## Database and migrations
 
@@ -164,6 +215,15 @@ What users notice:
 
 Users lose the connection for some seconds, and their apps connect again and send what waits. If the update fails, check out the version from before and go back to the
 backup.
+
+### Asking old pages to reload
+
+A page that stays open for days keeps running the old app. Each page sends its version (`APP_VERSION` in `apps/web/src/client/connection.ts`), and the server closes it if that is lower than `oldestApp` in `apps/server/src/config.ts`. The page then shows "There is a new
+version of the app" with a button. Nothing that waits is lost, on either side.
+
+- **`oldestApp` is 0 today,** so every page is served. Raise `APP_VERSION` when a page of the version before could not handle what others send, and `oldestApp` when such pages must no longer be served. A test fails if the server asks for a version that does not exist.
+- **Release this first and wait.** Pages from before this rule send no version and do not know the answer. If `oldestApp` is 1, they show "Offline" until someone reloads them. They lose nothing either.
+- Messages wait for 30 days. Whoever does not reload for that long loses them.
 
 ```mermaid
 flowchart LR

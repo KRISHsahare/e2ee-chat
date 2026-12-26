@@ -1,10 +1,16 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
-import { type ConversationSummary, isImportant } from '../client/key-store.ts';
+import {
+  type ConversationSummary,
+  type Person,
+  groupIdOf,
+  isImportant,
+} from '../client/key-store.ts';
 import { Avatar } from './Avatar.tsx';
 import { Brand } from './Brand.tsx';
 import { isStillMuted } from './ChatOptions.tsx';
 import { ConnectionStatus } from './ConnectionStatus.tsx';
+import { PALETTE_KEYS } from './CommandPalette.tsx';
 import { FindUser } from './FindUser.tsx';
 import { Icon } from './Icon.tsx';
 import { Loading } from './Loading.tsx';
@@ -17,6 +23,7 @@ import {
   SETTINGS_LINK,
   messageLink,
   peerLink,
+  useIsTyping,
   useSearch,
   useSecurityEvents,
   useSettings,
@@ -27,13 +34,39 @@ import { chatName, countOf, preview } from './texts.ts';
 interface SidebarProps {
   client: ChatClient;
   conversations: ConversationSummary[] | undefined;
+  /** Contacts whose chat was deleted. The search still finds them. */
+  withoutChat: Person[];
+  /** Below the chats on phones, where the page beside them is not shown. */
+  firstSteps: ReactNode;
   openPeer: string | null;
   route: Route['name'];
   /** Left out without a passphrase. */
   onLock: (() => void) | undefined;
+  /** Shows only pictures. Phones ignore it. */
+  isNarrow: boolean;
+  onToggleNarrow: () => void;
+  onOpenPalette: () => void;
+  /** Whether the form for a new chat is open, and whether someone asked for it. */
+  isFinding: boolean;
+  wasAsked: boolean;
+  onFind: (isFinding: boolean) => void;
 }
 
-export function Sidebar({ client, conversations, openPeer, route, onLock }: SidebarProps) {
+export function Sidebar({
+  client,
+  conversations,
+  withoutChat,
+  firstSteps,
+  openPeer,
+  route,
+  onLock,
+  isNarrow,
+  onToggleNarrow,
+  onOpenPalette,
+  isFinding,
+  wasAsked,
+  onFind,
+}: SidebarProps) {
   const status = useStatus(client);
   // Hidden until it is known, because showing it by mistake cannot be undone.
   const showsPreviews = useSettings(client)?.showsPreviews ?? false;
@@ -51,7 +84,7 @@ export function Sidebar({ client, conversations, openPeer, route, onLock }: Side
         <li key={conversation.peer}>
           <ConversationLink
             conversation={conversation}
-            us={client.username}
+            client={client}
             isOpen={conversation.peer === openPeer}
             showsPreview={showsPreviews}
           />
@@ -64,66 +97,105 @@ export function Sidebar({ client, conversations, openPeer, route, onLock }: Side
     <section className="sidebar" aria-label="Chats">
       <div className="sidebar-top">
         <Brand />
-        <a
-          id="open-security"
-          href={SECURITY_LINK}
+        <button
+          type="button"
           className="icon-button"
-          aria-current={route === 'security' ? 'page' : undefined}
+          aria-haspopup="dialog"
+          onClick={onOpenPalette}
         >
-          <Icon name={alerts > 0 ? 'shieldAlert' : 'shield'} />
-          <span className="visually-hidden">Security</span>
-          {alerts > 0 && (
-            <span className="unread">
-              {alerts}
-              <span className="visually-hidden"> new</span>
-            </span>
-          )}
-        </a>
-        {onLock && (
-          <button type="button" className="icon-button" onClick={onLock}>
-            <Icon name="lock" />
-            <span className="visually-hidden">Lock</span>
-          </button>
-        )}
+          <Icon name="command" />
+          <span className="visually-hidden">Go to ({PALETTE_KEYS})</span>
+        </button>
+        <nav aria-label="Pages">
+          <a
+            id="open-contacts"
+            href={CONTACTS_LINK}
+            className="icon-button"
+            aria-current={route === 'contacts' ? 'page' : undefined}
+          >
+            <Icon name="people" />
+            <span className="visually-hidden">Contacts</span>
+            {requests > 0 && (
+              <span className="unread">
+                {requests}
+                <span className="visually-hidden"> new</span>
+              </span>
+            )}
+          </a>
+          <a
+            id="open-security"
+            href={SECURITY_LINK}
+            className="icon-button"
+            aria-current={route === 'security' ? 'page' : undefined}
+          >
+            <Icon name={alerts > 0 ? 'shieldAlert' : 'shield'} />
+            <span className="visually-hidden">Security</span>
+            {alerts > 0 && (
+              <span className="unread">
+                {alerts}
+                <span className="visually-hidden"> new</span>
+              </span>
+            )}
+          </a>
+        </nav>
+        <button
+          type="button"
+          className="icon-button narrow-button"
+          aria-expanded={!isNarrow}
+          onClick={onToggleNarrow}
+        >
+          <Icon name="panel" />
+          <span className="visually-hidden">{isNarrow ? 'Show' : 'Hide'} the names</span>
+        </button>
       </div>
-      <FindUser client={client} />
       <div className="sidebar-tools">
-        <label htmlFor="search" className="visually-hidden">
-          Search chats and messages
-        </label>
-        <input
-          id="search"
-          type="search"
-          value={query}
-          onChange={({ target }) => {
-            setQuery(target.value);
-          }}
-          placeholder="Search messages"
-          autoComplete="off"
-        />
-        <a
-          id="open-contacts"
-          href={CONTACTS_LINK}
+        <div className="search-field">
+          <Icon name="search" />
+          <label htmlFor="search" className="visually-hidden">
+            Search chats and messages
+          </label>
+          <input
+            id="search"
+            type="search"
+            value={query}
+            onChange={({ target }) => {
+              setQuery(target.value);
+            }}
+            placeholder="Search"
+            autoComplete="off"
+          />
+        </div>
+        <button
+          type="button"
           className="icon-button"
-          aria-current={route === 'contacts' ? 'page' : undefined}
+          aria-expanded={isFinding}
+          aria-controls="new-chat"
+          onClick={() => {
+            onFind(!isFinding);
+          }}
         >
-          <Icon name="people" />
-          <span className="visually-hidden">Contacts</span>
-          {requests > 0 && (
-            <span className="unread">
-              {requests}
-              <span className="visually-hidden"> new</span>
-            </span>
-          )}
-        </a>
+          <Icon name="plus" />
+          <span className="visually-hidden">New chat or group</span>
+        </button>
+      </div>
+      <div id="new-chat" className="new-chat" hidden={!isFinding}>
+        {isFinding && (
+          <FindUser
+            client={client}
+            hasFocus={wasAsked}
+            onFound={() => {
+              onFind(false);
+            }}
+          />
+        )}
         <a
           id="open-new-group"
           href={NEW_GROUP_LINK}
-          className="icon-button"
+          className="action"
           aria-current={route === 'new-group' ? 'page' : undefined}
         >
           <Icon name="group" />
-          <span className="visually-hidden">New group</span>
+          New group
         </a>
       </div>
       <nav id="conversations" aria-label="Conversations" className="conversations" tabIndex={-1}>
@@ -145,7 +217,16 @@ export function Sidebar({ client, conversations, openPeer, route, onLock }: Side
             client={client}
             query={wanted}
             conversations={conversations}
+            withoutChat={withoutChat}
             showsPreviews={showsPreviews}
+            onClear={() => {
+              setQuery('');
+              document.getElementById('search')?.focus();
+            }}
+            onFind={() => {
+              setQuery('');
+              onFind(true);
+            }}
           />
         ) : (
           <>
@@ -156,6 +237,7 @@ export function Sidebar({ client, conversations, openPeer, route, onLock }: Side
                 {list(archived)}
               </details>
             )}
+            {firstSteps}
           </>
         )}
       </nav>
@@ -165,6 +247,12 @@ export function Sidebar({ client, conversations, openPeer, route, onLock }: Side
           <p className="account-name">{client.username}</p>
           <ConnectionStatus status={status} />
         </div>
+        {onLock && (
+          <button type="button" className="icon-button" onClick={onLock}>
+            <Icon name="lock" />
+            <span className="visually-hidden">Lock</span>
+          </button>
+        )}
         <a
           id="open-settings"
           href={SETTINGS_LINK}
@@ -184,12 +272,18 @@ function SearchResults({
   client,
   query,
   conversations,
+  withoutChat,
   showsPreviews,
+  onClear,
+  onFind,
 }: {
   client: ChatClient;
   query: string;
   conversations: ConversationSummary[];
+  withoutChat: Person[];
   showsPreviews: boolean;
+  onClear: () => void;
+  onFind: () => void;
 }) {
   const messages = useSearch(client, query);
   const wanted = query.toLowerCase();
@@ -198,35 +292,76 @@ function SearchResults({
       name.toLowerCase().includes(wanted),
     ),
   );
+  const others = withoutChat.filter(({ username, name }) =>
+    [username, name].some((one) => one.toLowerCase().includes(wanted)),
+  );
+  const isEmpty = messages !== undefined && chats.length + others.length + messages.length === 0;
   const names = new Map(conversations.map((one) => [one.peer, chatName(one)]));
   return (
     <>
       <p className="hint" aria-live="polite">
         {messages &&
-          `${countOf(chats.length, 'chat')} and ${countOf(messages.length, 'message')} found`}
+          (isEmpty
+            ? `Nothing here contains “${query}”. Only what is stored in this browser is searched.`
+            : `${countOf(chats.length + others.length, 'chat')} and ${countOf(messages.length, 'message')} found`)}
       </p>
+      {isEmpty && (
+        <div className="button-row">
+          <button type="button" className="button is-quiet" onClick={onClear}>
+            Clear the search
+          </button>
+          <button type="button" className="button is-quiet" onClick={onFind}>
+            Find someone new
+          </button>
+        </div>
+      )}
       <ul>
         {chats.map((conversation) => (
           <li key={conversation.peer}>
             <ConversationLink
               conversation={conversation}
-              us={client.username}
+              client={client}
               isOpen={false}
               showsPreview={showsPreviews}
             />
           </li>
         ))}
+        {others.map(({ username }) => (
+          <li key={username}>
+            <a href={peerLink(username)} className="conversation">
+              <Avatar name={username} />
+              <span className="conversation-name">{username}</span>
+              <span className="conversation-preview">Contact, no messages</span>
+            </a>
+          </li>
+        ))}
         {messages?.map(({ seq, peer, text, sentAt }) => (
           <li key={seq}>
             <a href={messageLink(peer, seq)} className="conversation">
-              <Avatar name={names.get(peer) ?? peer} />
+              <Avatar name={names.get(peer) ?? peer} isGroup={groupIdOf(peer) !== undefined} />
               <span className="conversation-name">{names.get(peer) ?? peer}</span>
               <time dateTime={new Date(sentAt).toISOString()}>{formatRecent(sentAt)}</time>
-              <span className="conversation-preview">{around(text, wanted)}</span>
+              <span className="conversation-preview">
+                <Match text={around(text, wanted)} wanted={wanted} />
+              </span>
             </a>
           </li>
         ))}
       </ul>
+    </>
+  );
+}
+
+/** Marks the words that were searched for. */
+function Match({ text, wanted }: { text: string; wanted: string }) {
+  const start = text.toLowerCase().indexOf(wanted);
+  if (start < 0) return text;
+  const end = start + wanted.length;
+  return (
+    <>
+      {text.slice(0, start)}
+      <mark>{text.slice(start, end)}</mark>
+      {text.slice(end)}
     </>
   );
 }
@@ -239,17 +374,18 @@ function around(text: string, wanted: string): string {
 
 function ConversationLink({
   conversation,
-  us,
+  client,
   isOpen,
   showsPreview,
 }: {
   conversation: ConversationSummary;
-  us: string;
+  client: ChatClient;
   isOpen: boolean;
   showsPreview: boolean;
 }) {
   const { peer, unread, lastMessage, person, mutedUntil } = conversation;
   const name = chatName(conversation);
+  const isTyping = useIsTyping(client, peer);
   return (
     <a
       id={`conversation-${peer}`}
@@ -257,7 +393,7 @@ function ConversationLink({
       className={unread > 0 ? 'conversation is-unread' : 'conversation'}
       aria-current={isOpen ? 'page' : undefined}
     >
-      <Avatar name={name} />
+      <Avatar name={name} isGroup={groupIdOf(peer) !== undefined} />
       <span className="conversation-name">
         {name}
         {person?.name && <span className="display-name"> {person.name}</span>}
@@ -273,7 +409,13 @@ function ConversationLink({
       </time>
       <span className="conversation-preview">
         {person?.relation === 'incoming' && <span className="request-mark">Request: </span>}
-        {showsPreview ? preview(conversation, us) : 'Text hidden'}
+        {isTyping ? (
+          <em>is writing</em>
+        ) : showsPreview ? (
+          preview(conversation, client.username)
+        ) : (
+          'Text hidden'
+        )}
       </span>
       {unread > 0 && (
         <span className="unread">

@@ -3,11 +3,19 @@
  * so it must not wait for anything but the database.
  */
 import type { PublicIdentity } from '@e2ee-chat/crypto';
-import type { Content, FileContent, GroupContext, MessageChange, TextContent } from './content.ts';
-import { equalBytes, toBase64 } from './encoding.ts';
+import type {
+  Content,
+  FileContent,
+  GroupContext,
+  MessageChange,
+  OwnContent,
+  TextContent,
+} from './content.ts';
+import { equalBytes, toBase64, toHex } from './encoding.ts';
 import { IdentityChangedError, SendError } from './errors.ts';
 import { type Change, type GroupView, type MemberKeys, isAdmin, viewGroup } from './groups.ts';
 import {
+  type Account,
   type ChatEvent,
   type ChatMessage,
   type Contact,
@@ -142,15 +150,55 @@ export async function addEvent(
   await addMessage(tx, row, isUnread);
 }
 
+type QueueOptions = Pick<OutboxEntry, 'expects' | 'device' | 'messageId'> & {
+  messageSeq?: number | null;
+};
+
 /** Puts something in the outbox for one user. */
 export async function queue(
   tx: WriteTransaction,
   peer: string,
   content: Content,
-  { messageSeq = null, expects }: { messageSeq?: number | null; expects?: MemberKeys } = {},
+  { messageSeq = null, ...options }: QueueOptions = {},
 ): Promise<void> {
-  const entry = { peer, content, payload: null, messageSeq, ...(expects ? { expects } : {}) };
+  const entry = { peer, content, payload: null, messageSeq, ...options };
   await tx.objectStore('outbox').add(entry as unknown as OutboxEntry);
+}
+
+/** Tells our other devices something. Does nothing if there are none. */
+export async function queueOwn(
+  tx: WriteTransaction,
+  us: string,
+  own: OwnContent,
+  options: QueueOptions = {},
+): Promise<void> {
+  const account = await tx.objectStore('account').get('account');
+  if (hasOtherDevices(account)) await queue(tx, us, { type: 'own', own }, options);
+}
+
+/** The list was checked before it was saved. */
+export function hasOtherDevices(account: Account | undefined): boolean {
+  if (!account?.deviceList) return false;
+  return (JSON.parse(account.deviceList.body) as { devices: unknown[] }).devices.length > 1;
+}
+
+/** Tells our other devices what we did in a chat. It has the same ID as what others got. */
+export const queueSent = (
+  tx: WriteTransaction,
+  us: string,
+  chat: string,
+  content: Exclude<Content, { type: 'own' }>,
+  { id = newMessageId(), sentAt = Date.now() }: { id?: string; sentAt?: number } = {},
+): Promise<void> => queueOwn(tx, us, { do: 'sent', chat, id, sentAt, content }, { messageId: id });
+
+export const newMessageId = () => toHex(crypto.getRandomValues(new Uint8Array(16)));
+
+/** Saves what the user decided about someone, here and on the other devices. */
+export async function decideAbout(tx: WriteTransaction, us: string, person: Person): Promise<void> {
+  await tx.objectStore('people').put(person);
+  const { username, relation, isBlocked, name, about } = person;
+  const synced = { username, relation, isBlocked, name, about };
+  await queueOwn(tx, us, { do: 'person', person: synced });
 }
 
 interface Audience {
@@ -204,12 +252,11 @@ export async function applyTimer(
 }
 
 /** Records that we want to be in contact with someone, and tells them our name if they are new. */
-export async function reachOut(tx: WriteTransaction, username: string): Promise<void> {
-  const people = tx.objectStore('people');
-  const person = (await people.get(username)) ?? newPerson(username, 'none');
+export async function reachOut(tx: WriteTransaction, us: string, username: string): Promise<void> {
+  const person = await personOf(tx, username);
   if (person.relation === 'requested' || person.relation === 'accepted') return;
   const relation = person.relation === 'incoming' ? 'accepted' : 'requested';
-  await people.put({ ...person, relation });
+  await decideAbout(tx, us, { ...person, relation });
   const { name, about } = (await tx.objectStore('settings').get('settings')) ?? DEFAULT_SETTINGS;
   if (name !== '' || about !== '') await queue(tx, username, { type: 'profile', name, about });
 }
@@ -288,20 +335,25 @@ export function changeMessage(
   }
 }
 
-/** Sends every change to a group, in as many parts as needed. */
+/** Sends every change to a group, in as many parts as needed. Also to our own other devices. */
 export async function queueLog(
   tx: WriteTransaction,
+  us: string,
   peer: string,
   group: string,
   changes: Change[],
-  expects: MemberKeys,
+  options: Pick<OutboxEntry, 'expects' | 'device'> = {},
 ): Promise<void> {
+  const send = async (content: Extract<Content, { type: 'group-log' }>) => {
+    if (peer !== us) return queue(tx, peer, content, options);
+    const id = newMessageId();
+    const own = { do: 'sent', chat: groupChat(group), id, sentAt: Date.now(), content } as const;
+    return queueOwn(tx, us, own, options);
+  };
   let part: { body: string; signature: string }[] = [];
   let length = 0;
   const flush = async () => {
-    if (part.length > 0) {
-      await queue(tx, peer, { type: 'group-log', group, changes: part }, { expects });
-    }
+    if (part.length > 0) await send({ type: 'group-log', group, changes: part });
     part = [];
     length = 0;
   };
@@ -414,6 +466,46 @@ export const hasKeys = (identity: PublicIdentity | undefined, keys: MemberKeys):
   identity !== undefined &&
   toBase64(identity.identityKey) === keys.identityKey &&
   toBase64(identity.signingKey) === keys.signingKey;
+
+export const memberKeys = ({ identityKey, signingKey }: MemberKeys): MemberKeys => ({
+  identityKey,
+  signingKey,
+});
+
+export const messageOf = async (tx: WriteTransaction, { messageSeq }: OutboxEntry) =>
+  messageSeq === null ? undefined : tx.objectStore('messages').get(messageSeq);
+
+export async function failEntry(
+  tx: WriteTransaction,
+  entry: OutboxEntry,
+  problem: Problem,
+): Promise<void> {
+  await tx.objectStore('outbox').delete(entry.seq);
+  const message = await messageOf(tx, entry);
+  if (message) await setDelivery(tx, message, entry.peer, 'failed', problem);
+}
+
+/** Gives up on a message whose file is not on the server yet. */
+export const failMessage = (tx: WriteTransaction, message: ChatMessage, problem: Problem) =>
+  putMessage(tx, { ...message, status: 'failed', problem });
+
+/** Gives up on everything that waits for one user. It was meant for the keys they had then. */
+export async function failWaiting(
+  tx: WriteTransaction,
+  peer: string,
+  problem: Problem,
+): Promise<void> {
+  for (const entry of await tx.objectStore('outbox').getAll()) {
+    if (entry.peer === peer) await failEntry(tx, entry, problem);
+  }
+  const uploads = tx.objectStore('uploads');
+  for (const seq of await uploads.getAllKeys()) {
+    const message = await tx.objectStore('messages').get(seq);
+    if (message?.peer !== peer) continue;
+    await uploads.delete(seq);
+    await failMessage(tx, message, problem);
+  }
+}
 
 export async function personOf(tx: WriteTransaction, username: string): Promise<Person> {
   return (await tx.objectStore('people').get(username)) ?? newPerson(username, 'none');

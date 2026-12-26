@@ -13,6 +13,7 @@ import { socketMessageSchema } from './validation.ts';
 
 const HEARTBEAT_MS = 30_000;
 const CLOSE_SESSION_ENDED = 4001;
+const CLOSE_OUTDATED = 4002;
 const CLOSE_GOING_AWAY = 1001;
 const CLOSE_TRY_AGAIN = 1013;
 
@@ -81,14 +82,21 @@ export class Relay {
     }
     if (!session) return;
     const accepted = session;
+    const isOutdated = appVersion(request) < this.#config.oldestApp;
     this.#wss.handleUpgrade(request, socket, head, (ws) => {
-      this.#connect(ws, accepted);
+      if (isOutdated) {
+        // Before anything is delivered, because the page could confirm what it cannot read. Browsers
+        // hide the status of a refused upgrade, so the reason needs an open connection.
+        this.#log('connection_refused', { reason: 'outdated' });
+        ws.on('error', () => undefined);
+        ws.close(CLOSE_OUTDATED, 'Outdated');
+      } else this.#connect(ws, accepted);
     });
   }
 
   /** Returns the session if the connection is allowed, and otherwise answers with the reason. */
   #admit(request: IncomingMessage, socket: Duplex): Session | undefined {
-    if (request.url !== '/ws') {
+    if (request.url?.split('?')[0] !== '/ws') {
       refuse(socket, 404);
       return undefined;
     }
@@ -105,12 +113,40 @@ export class Relay {
       refuse(socket, 401);
       return undefined;
     }
-    const open = this.#connections.get(session.userId)?.size ?? 0;
-    if (!this.#connectLimiter.allow(String(session.userId)) || open >= LIMITS.connectionsPerUser) {
+    const open = this.#connectionsOf(session.userId, session.deviceId).length;
+    if (
+      !this.#connectLimiter.allow(String(session.userId)) ||
+      open >= LIMITS.connectionsPerDevice
+    ) {
       refuse(socket, 429);
       return undefined;
     }
     return session;
+  }
+
+  /** A user's connections, or only those of one device. */
+  #connectionsOf(userId: number, deviceId?: number): Connection[] {
+    return [...(this.#connections.get(userId) ?? [])].filter(
+      ({ session }) => deviceId === undefined || session.deviceId === deviceId,
+    );
+  }
+
+  isDeviceConnected(userId: number, deviceId: number): boolean {
+    return this.#connectionsOf(userId, deviceId).length > 0;
+  }
+
+  /** Closes the connections of devices that were removed. */
+  closeDevices(userId: number, deviceIds: number[]): void {
+    for (const { socket, session } of this.#connectionsOf(userId)) {
+      if (deviceIds.includes(session.deviceId)) socket.close(CLOSE_SESSION_ENDED, 'Session ended');
+    }
+  }
+
+  /** Tells a user's own devices that there is a new signed list. */
+  reportDevices(userId: number, number: number): void {
+    for (const { socket } of this.#connectionsOf(userId)) {
+      if (socket.readyState === WebSocket.OPEN) reply(socket, { type: 'devices', number });
+    }
   }
 
   /** Closes the connections that belong to one of a user's sessions, or to all of them. */
@@ -134,11 +170,11 @@ export class Relay {
     }
   }
 
-  /** Tells a user's connections how many one-time prekeys are left, so they can upload more. */
-  reportPrekeys(userId: number): void {
-    const connections = this.#connections.get(userId);
-    if (!connections) return;
-    const remaining = this.#store.countPrekeys(userId);
+  /** Tells a device how many one-time prekeys it has left, so that it can upload more. */
+  reportPrekeys(userId: number, deviceId: number): void {
+    const connections = this.#connectionsOf(userId, deviceId);
+    if (connections.length === 0) return;
+    const remaining = this.#store.countPrekeys(deviceId);
     for (const { socket } of connections) {
       if (socket.readyState === WebSocket.OPEN) reply(socket, { type: 'prekeys', remaining });
     }
@@ -198,7 +234,7 @@ export class Relay {
     });
 
     this.#guard(socket, () => {
-      reply(socket, { type: 'prekeys', remaining: this.#store.countPrekeys(session.userId) });
+      reply(socket, { type: 'prekeys', remaining: this.#store.countPrekeys(session.deviceId) });
       this.#deliver(connection);
     });
   }
@@ -225,15 +261,15 @@ export class Relay {
     if (
       message?.type === 'ack' &&
       // It may have expired after it was sent here. Then only its place has to become free.
-      (this.#store.deleteMessage(session.userId, message.id) ||
+      (this.#store.deleteMessage(session.deviceId, message.id) ||
         connection.unacknowledged.has(message.id))
     ) {
-      for (const other of this.#connections.get(session.userId) ?? []) {
+      for (const other of this.#connectionsOf(session.userId, session.deviceId)) {
         if (other.unacknowledged.delete(message.id)) this.#deliver(other);
       }
       return;
     }
-    if (!this.#messageLimiter.allow(String(session.userId))) {
+    if (!this.#messageLimiter.allow(String(session.deviceId))) {
       const reference = message?.type === 'send' ? { ref: message.ref } : {};
       reply(socket, { type: 'error', ...reference, error: 'rate_limited' });
       return;
@@ -267,8 +303,22 @@ export class Relay {
       reply(socket, { type: 'error', ref, error: 'blocked' });
       return;
     }
+    const { device } = message;
+    if (device) {
+      // Otherwise the sender could miss a new device, or write to one that was removed.
+      const list = this.#store.deviceList(recipient.id)?.number ?? 0;
+      if (device.list !== list) {
+        reply(socket, { type: 'error', ref, error: 'devices_changed', list });
+        return;
+      }
+    }
+    const target = this.#store.findDevice(recipient.id, device?.id);
+    if (!target) {
+      reply(socket, { type: 'error', ref, error: 'unknown_device' });
+      return;
+    }
     // The sender always comes from the session. The message has no field for it.
-    const queued = this.#store.queueMessage(session.userId, recipient.id, message.payload);
+    const queued = this.#store.queueMessage(session.userId, target.id, message.payload);
     if (!queued) {
       this.#log('queue_full');
       reply(socket, { type: 'error', ref, error: 'queue_full' });
@@ -277,7 +327,8 @@ export class Relay {
     this.#log('message_queued', { bytes: message.payload.length });
     reply(socket, { type: 'queued', ref, ...queued });
     this.#metrics.countTime('message', start);
-    for (const target of this.#connections.get(recipient.id) ?? []) this.#deliver(target);
+    for (const connection of this.#connectionsOf(recipient.id, target.id))
+      this.#deliver(connection);
   }
 
   /** For what is never stored. Says nothing if it fails, or this would tell whether the other user is online. */
@@ -296,7 +347,7 @@ export class Relay {
     const { socket, session, unacknowledged } = connection;
     const room = LIMITS.unacknowledged - unacknowledged.size;
     if (room <= 0 || socket.readyState !== WebSocket.OPEN) return;
-    for (const message of this.#store.waitingMessages(session.userId, connection.lastSeq, room)) {
+    for (const message of this.#store.waitingMessages(session.deviceId, connection.lastSeq, room)) {
       connection.lastSeq = message.seq;
       unacknowledged.add(message.id);
       reply(socket, {
@@ -332,6 +383,11 @@ export class Relay {
       }
     }
   }
+}
+
+/** Pages from before this rule send none. Anything unclear counts as none. */
+function appVersion({ url = '' }: IncomingMessage): number {
+  return Number(/\?app=(\d{1,6})$/.exec(url)?.[1] ?? 0);
 }
 
 function parseSocketMessage(data: RawData) {

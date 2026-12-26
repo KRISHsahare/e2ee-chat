@@ -4,6 +4,9 @@ import type { ChatClient } from '../client/chat-client.ts';
 import { InvalidBackupError, WrongPassphraseError } from '../client/errors.ts';
 import { useAttempt } from './attempt.ts';
 import { CopyButton } from './CopyButton.tsx';
+import { formatMoment } from './format.ts';
+import { useSecurityEvents } from './hooks.ts';
+import { lastEvent } from './security-report.ts';
 import { countOf } from './texts.ts';
 
 interface Made {
@@ -52,6 +55,7 @@ export function Backup({ client }: { client: ChatClient }) {
       {made ? (
         <MadeBackup
           made={made}
+          reach="read everything"
           onDone={() => {
             title.current?.focus({ preventScroll: true }); // The button is about to disappear.
             setMade(null);
@@ -86,13 +90,103 @@ export function Backup({ client }: { client: ChatClient }) {
       {isAsking && !made && (
         <ConfirmPassphrase
           isBusy={isBusy}
+          action="Encrypt the backup"
+          hint="Asked again, because a backup contains all your chats."
           onConfirm={make}
           onCancel={() => {
             setIsAsking(false);
           }}
         />
       )}
-      {isRestoring && !made && <RestoreForm client={client} />}
+      {isRestoring && !made && (
+        <RestoreForm
+          client={client}
+          onClose={() => {
+            title.current?.focus({ preventScroll: true });
+            setIsRestoring(false);
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+/**
+ * Moves the account to a new device after this one is lost. The recovery key itself is only in the
+ * file. The server gets its public half, in the signed list of devices.
+ */
+export function RecoveryFile({ client }: { client: ChatClient }) {
+  const attempt = useAttempt();
+  const [made, setMade] = useState<Made | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
+  const [isAsking, setIsAsking] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
+  const at = lastEvent(useSecurityEvents(client) ?? [], 'recovery-made');
+
+  useEffect(
+    () => () => {
+      if (made) URL.revokeObjectURL(made.url);
+    },
+    [made],
+  );
+
+  const make = async (passphrase?: string) => {
+    setIsBusy(true);
+    try {
+      const { code, file } = await client.makeRecovery(passphrase);
+      setIsAsking(false);
+      const url = URL.createObjectURL(new Blob([file], { type: 'application/octet-stream' }));
+      setMade({ code, url, name: `aegis-recovery-${new Date().toISOString().slice(0, 10)}.aegis` });
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  return (
+    <section className="panel" aria-labelledby="recovery-title">
+      <h3 ref={title} id="recovery-title" tabIndex={-1}>
+        Recovery file
+      </h3>
+      <p>
+        If you lose this browser, the file and its code move your account to another one. It holds
+        no chats, so make a backup too. Your contacts are then asked to compare the safety number
+        again.
+      </p>
+      {at !== null && !made && (
+        <p className="hint">Last one made {formatMoment(at)}. A new file replaces it.</p>
+      )}
+      {made ? (
+        <MadeBackup
+          made={made}
+          reach="take over your account"
+          onDone={() => {
+            title.current?.focus({ preventScroll: true });
+            setMade(null);
+          }}
+        />
+      ) : isAsking ? (
+        <ConfirmPassphrase
+          isBusy={isBusy}
+          action="Make the file"
+          hint="Asked again, because the file can move your account."
+          onConfirm={make}
+          onCancel={() => {
+            setIsAsking(false);
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          className="button is-quiet"
+          aria-disabled={isBusy}
+          onClick={() => {
+            if (client.hasPassphrase) setIsAsking(true);
+            else if (!isBusy) attempt(make());
+          }}
+        >
+          {isBusy ? 'Making the file' : 'Make a recovery file'}
+        </button>
+      )}
     </section>
   );
 }
@@ -100,10 +194,14 @@ export function Backup({ client }: { client: ChatClient }) {
 /** A backup takes out everything at once, so an unlocked browser is not enough. */
 function ConfirmPassphrase({
   isBusy,
+  action,
+  hint,
   onConfirm,
   onCancel,
 }: {
   isBusy: boolean;
+  action: string;
+  hint: string;
   onConfirm: (passphrase: string) => Promise<void>;
   onCancel: () => void;
 }) {
@@ -120,7 +218,7 @@ function ConfirmPassphrase({
       setError(
         reason instanceof WrongPassphraseError
           ? 'That is not your passphrase.'
-          : 'The backup could not be made. Reload the page and try again.',
+          : 'The file could not be made. Reload the page and try again.',
       );
     }
   };
@@ -139,14 +237,14 @@ function ConfirmPassphrase({
         }}
       />
       <p id="backup-passphrase-hint" className="hint">
-        Asked again, because a backup contains all your chats.
+        {hint}
       </p>
       <p id="backup-passphrase-error" className="error" role="alert">
         {error}
       </p>
       <div className="button-row">
         <button type="submit" className="button" aria-disabled={isBusy}>
-          {isBusy ? 'Encrypting' : 'Encrypt the backup'}
+          {isBusy ? 'Encrypting' : action}
         </button>
         <button type="button" className="button is-quiet" onClick={onCancel}>
           Cancel
@@ -157,7 +255,16 @@ function ConfirmPassphrase({
 }
 
 /** The code is shown only here, and kept nowhere. */
-function MadeBackup({ made, onDone }: { made: Made; onDone: () => void }) {
+function MadeBackup({
+  made,
+  reach,
+  onDone,
+}: {
+  made: Made;
+  /** What someone can do with the file and the code. */
+  reach: string;
+  onDone: () => void;
+}) {
   const title = useRef<HTMLHeadingElement>(null);
   const [isKept, setIsKept] = useState(false);
   useEffect(() => {
@@ -179,7 +286,7 @@ function MadeBackup({ made, onDone }: { made: Made; onDone: () => void }) {
       </p>
       <p>
         Only this code opens the file. It is shown once and stored nowhere. Write it down, and keep
-        it away from the file. Whoever has both can read everything.
+        it away from the file. Whoever has both can {reach}.
       </p>
       <div className="button-row">
         <a className="button" href={made.url} download={made.name}>
@@ -204,17 +311,25 @@ function MadeBackup({ made, onDone }: { made: Made; onDone: () => void }) {
   );
 }
 
-function RestoreForm({ client }: { client: ChatClient }) {
+function RestoreForm({ client, onClose }: { client: ChatClient; onClose: () => void }) {
   const [file, setFile] = useState<File>();
   const [code, setCode] = useState('');
   const [result, setResult] = useState<{ isError: boolean; text: string }>();
+  const fileField = useRef<HTMLInputElement>(null);
+  const codeField = useRef<HTMLInputElement>(null);
   const [isBusy, setIsBusy] = useState(false);
 
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     if (isBusy) return;
-    if (!file || code.trim() === '') {
-      setResult({ isError: true, text: 'Choose the file and enter its code.' });
+    if (!file) {
+      setResult({ isError: true, text: 'Choose the backup file first.' });
+      fileField.current?.focus();
+      return;
+    }
+    if (code.trim() === '') {
+      setResult({ isError: true, text: 'Enter its recovery code.' });
+      codeField.current?.focus();
       return;
     }
     setResult(undefined);
@@ -243,14 +358,17 @@ function RestoreForm({ client }: { client: ChatClient }) {
     <form className="form" onSubmit={(event) => void submit(event)}>
       <label htmlFor="backup-file">Backup file</label>
       <input
+        ref={fileField}
         id="backup-file"
         type="file"
+        aria-describedby="backup-result"
         onChange={({ target }) => {
           setFile(target.files?.[0]);
         }}
       />
       <label htmlFor="backup-code">Recovery code</label>
       <input
+        ref={codeField}
         id="backup-code"
         value={code}
         autoComplete="off"
@@ -272,9 +390,16 @@ function RestoreForm({ client }: { client: ChatClient }) {
       >
         {result?.isError ? result.text : <span className="confirmation">{result?.text}</span>}
       </p>
-      <button type="submit" className="button" aria-disabled={isBusy}>
-        {isBusy ? 'Restoring' : 'Restore'}
-      </button>
+      <div className="button-row">
+        <button type="submit" className="button" aria-disabled={isBusy}>
+          {isBusy ? 'Restoring' : 'Restore'}
+        </button>
+        {!isBusy && (
+          <button type="button" className="button is-quiet" onClick={onClose}>
+            {result && !result.isError ? 'Close' : 'Cancel'}
+          </button>
+        )}
+      </div>
     </form>
   );
 }

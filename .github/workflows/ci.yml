@@ -54,6 +54,11 @@ jobs:
       - run: docker compose -f compose.yaml -f compose.https.yaml config --quiet
         env:
           DOMAIN: chat.example
+      - run: docker compose -f compose.yaml -f compose.https.yaml -f compose.relay.yaml config --quiet
+        env:
+          DOMAIN: chat.example
+          RELAY_IP: 203.0.113.10
+          RELAY_SECRET: only-for-this-check-of-the-files-0123
       # The numbers have to arrive, and Prometheus has to accept the alerts.
       - run: |
           files="-f compose.yaml -f compose.monitoring.yaml"

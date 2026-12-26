@@ -40,7 +40,7 @@ section 10. Three places are out of date:
 
 - **Phase 2** says that the HTTPS example and the jobs on GitHub have not run. The jobs run and pass. HTTPS was tried by hand on one computer.
 - **Issue 35** (malicious server, prekey exhaustion, suppression) is done. It was built in the owner's phase 6.
-- **Section 8** says that the server asks outdated pages to reload. This was never built, and has to come before message format 4 (SAFE-02).
+- **Section 8** says that the server asks outdated pages to reload. This was never built, and has to come before message format 4 (SAFE-02). **Built on 25 December 2026.**
 
 ### Decisions needed
 
@@ -290,6 +290,8 @@ There is deliberately no "security score". A number would suggest a certainty th
 
 ### Multi-device
 
+**Update, 25 December 2026.** Worked out in [MULTIDEVICE_ARCHITECTURE.md](MULTIDEVICE_ARCHITECTURE.md), where it differs: the **old** device shows the code, and there is an optional recovery key.
+
 The user's first device keeps its keys, and its signing key becomes the **account key**. It signs a numbered device
 list, and each entry contains one device's own identity keys. Every device has its own prekeys and sessions.
 
@@ -430,6 +432,9 @@ Checked on 23 December 2026 in the npm registry and the projects' repositories.
 
 **A reviewed library does not make the app reviewed.** The way it is used, the key directory, storage and the page itself
 would still need a review.
+
+**Update, 25 December 2026.** The [decision paper](MULTIDEVICE_CRYPTO_DECISION.md) looked at these again. New since this table: five critical advisories for the Matrix SDK on 17 December,
+the original announcement of the OpenMLS audit, and ten advisories for ts-mls.
 
 ### The gate before phase 7
 
@@ -582,7 +587,7 @@ nothing sent afterwards; format 3 messages still open; safety numbers of existin
 
 ### Phase 8: Groups, Security Lab and release (XL), groups and attacks done
 
-Groups up to 20 members are built, and so are eight attacks in the lab ([report](PHASE_6_REPORT.md)). Still open: a demonstration of a key log.
+Groups up to 20 members are built, and so are eight attacks in the lab ([report](PHASE_6_REPORT.md)). The demonstration of a key log is built, too ([more](KEY_TRANSPARENCY_LAB.md)).
 Version 2.0 with software bill of materials, signed image and a published hash of the page's files.
 
 The lab must stay isolated, so gap detection has to live in `packages/crypto`, where both the app and the lab can use it. Lab parts do

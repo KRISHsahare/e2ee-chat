@@ -2,8 +2,12 @@
  * What the app knows about its own security, and what follows from it. Pure, so that it can be
  * tested. It only ever gets names, numbers and dates, never a message or a key.
  */
-import type { Login } from '../client/api.ts';
-import type { ConnectionStatus, KeyState, VerificationState } from '../client/chat-client.ts';
+import type {
+  ConnectionStatus,
+  KeyState,
+  OwnLogin,
+  VerificationState,
+} from '../client/chat-client.ts';
 import {
   EVENT_FACTS,
   type SecurityEvent,
@@ -29,8 +33,14 @@ export interface SecurityFacts {
   /** Newest first. */
   events: SecurityEvent[];
   /** Undefined before the server answered, null if it did not. */
-  logins: Login[] | null | undefined;
+  logins: OwnLogin[] | null | undefined;
+  /** How many devices the account has. Undefined if the server did not say. */
+  devices?: number | undefined;
 }
+
+/** Logins that are neither from here nor from a device that was linked. */
+export const unknownLogins = (logins: OwnLogin[]): OwnLogin[] =>
+  logins.filter(({ isCurrent, isLinkedDevice }) => !isCurrent && !isLinkedDevice);
 
 /** Something that is not right now, or could be better. "info" is a recommendation. */
 export interface Finding {
@@ -79,7 +89,7 @@ export function findingsOf(facts: SecurityFacts): Finding[] {
       });
     }
   }
-  const others = logins?.filter(({ isCurrent }) => !isCurrent) ?? [];
+  const others = unknownLogins(logins ?? []);
   if (others.length > 0) {
     found.push({
       id: 'logins',
@@ -144,7 +154,9 @@ export function findingsOf(facts: SecurityFacts): Finding[] {
       title: backup === null ? 'Make a backup' : 'Make a new backup',
       text:
         backup === null
-          ? 'Your chats are only in this browser. If its data is deleted, they are gone.'
+          ? (facts.devices ?? 1) > 1
+            ? 'Your other devices may have only a part of your chats, and no earlier files.'
+            : 'Your chats are only in this browser. If its data is deleted, they are gone.'
           : `The last one is from ${formatMoment(backup)}. Newer messages are not in it.`,
       section: 'backup',
     });
@@ -164,8 +176,11 @@ function lastComparison(events: SecurityEvent[], username: string) {
 }
 
 /** When the last backup was made here. Whether the file still exists, nobody can tell. */
+export const lastEvent = (events: SecurityEvent[], wanted: SecurityEvent['kind']): number | null =>
+  events.find(({ kind }) => kind === wanted)?.at ?? null;
+
 export const lastBackup = (events: SecurityEvent[]): number | null =>
-  events.find(({ kind }) => kind === 'backup-made')?.at ?? null;
+  lastEvent(events, 'backup-made');
 
 export interface Report {
   createdAt: number;
@@ -201,7 +216,7 @@ export function makeReport(facts: SecurityFacts, options: { hasNames: boolean })
   const recent = named.events.filter(({ at }) => at > now - REPORT_DAYS * DAY_MS);
   const important = recent.filter(isImportant);
   const backup = lastBackup(named.events);
-  const others = logins?.filter(({ isCurrent }) => !isCurrent).length ?? 0;
+  const others = unknownLogins(logins ?? []).length;
   const missing = contacts.reduce((total, contact) => total + contact.missingMessages, 0);
 
   return {
@@ -224,7 +239,9 @@ export function makeReport(facts: SecurityFacts, options: { hasNames: boolean })
       {
         title: 'This device',
         lines: [
-          'The account works in this browser only. Linking more devices is not built.',
+          (facts.devices ?? 1) > 1
+            ? `The account has ${countOf(facts.devices ?? 1, 'device')}. The first one added the others.`
+            : 'The account works in this browser only.',
           hasPassphrase
             ? 'Messages, contacts and settings are encrypted with a passphrase. Usernames, times and private keys are not covered.'
             : 'Messages are stored without a passphrase.',
@@ -244,7 +261,7 @@ export function makeReport(facts: SecurityFacts, options: { hasNames: boolean })
         title: 'Logins and sessions',
         lines: [
           logins
-            ? `The server lists ${countOf(logins.length, 'login')}. ${others === 0 ? 'None is from elsewhere.' : `${String(others)} not from this browser.`} It could leave some out.`
+            ? `The server lists ${countOf(logins.length, 'login')}. ${others === 0 ? 'None is from elsewhere.' : `${String(others)} not from your devices.`} It could leave some out.`
             : 'The server’s list of logins is not available now.',
           status === 'online' ? 'The app is connected.' : 'The app is not connected.',
           `${countOf(keys.sessions, 'encrypted session')} with ${countOf(contacts.length, 'contact')}.`,

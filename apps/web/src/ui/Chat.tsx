@@ -14,6 +14,7 @@ interface ChatProps {
   showsDetails: boolean;
   hasMessages: boolean;
   unreadElsewhere: number;
+  firstUnread: number | undefined;
   firstShown: number | undefined;
   onDecline: () => void;
   onDelete: () => void;
@@ -26,6 +27,7 @@ export function Chat({
   showsDetails,
   hasMessages,
   unreadElsewhere,
+  firstUnread,
   firstShown,
   onDecline,
   onDelete,
@@ -54,6 +56,7 @@ export function Chat({
         firstShown={firstShown}
         isShown={!showsDetails}
         unreadElsewhere={unreadElsewhere}
+        firstUnread={firstUnread}
         onCompare={showSafetyNumber}
         onDecline={onDecline}
       />

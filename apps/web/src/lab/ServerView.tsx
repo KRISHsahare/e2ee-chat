@@ -5,6 +5,8 @@ import type { SampleChat } from './sample-chat.ts';
 import {
   type StoredRecord,
   ciphertextStart,
+  paddedSize,
+  paddingOf,
   readableParts,
   storeOnServer,
 } from './stored-record.ts';
@@ -78,6 +80,11 @@ export function ServerView({ chat, first }: { chat: SampleChat; first: Delivery 
             <Row name="sender_id" value={String(record.sender_id)} meaning="Visible: alice" />
             <Row name="recipient_id" value={String(record.recipient_id)} meaning="Visible: bob" />
             <Row
+              name="device_id"
+              value={String(record.device_id)}
+              meaning="Visible: bob’s only device"
+            />
+            <Row
               name="queued_at"
               value={String(record.queued_at)}
               meaning={`Visible: ${new Date(record.queued_at).toLocaleString()}`}
@@ -89,8 +96,8 @@ export function ServerView({ chat, first }: { chat: SampleChat; first: Delivery 
             />
             <Row
               name="payload, text"
-              value={toHex(record.payload.slice(start))}
-              meaning={`Encrypted. Its size still shows that the text has ${String(new TextEncoder().encode(text).length)} bytes`}
+              value={`${toHex(record.payload.slice(start, start + 48))}… (${String(record.payload.length - start)} bytes)`}
+              meaning={`Encrypted, with ${String(paddingOf(text))} bytes of padding. Its size shows only that the text fits into ${String(paddedSize(text))} bytes`}
               isEncrypted
             />
           </dl>

@@ -1,6 +1,7 @@
 /** Contacts, blocking, and everything that changes a message, through the real server. */
 import { openDB } from 'idb';
 import { expect, it, describe, vi } from 'vitest';
+import { Api } from '../src/client/api.ts';
 import { KeyStore, type ChatMessage, type Schema, UPGRADES } from '../src/client/key-store.ts';
 import {
   befriend,
@@ -124,6 +125,23 @@ describe('contacts', () => {
     await eventually(() => {
       expect(blocks()).toEqual({ n: 1 });
     });
+  });
+
+  it('are blocked on the server after a short failure, without a new connection', async () => {
+    const [alice, bob] = [await online('alice'), await online('bob')];
+    await befriend(alice, bob);
+    await settled(alice, bob);
+    const setBlocked = vi.spyOn(Api.prototype, 'setBlocked').mockRejectedValueOnce(new TypeError());
+    await bob.client.setBlocked('alice', true);
+    expect((await bob.client.person('alice'))?.isBlockPending).toBe(true);
+    bob.errors.length = 0;
+    bob.client.wake(); // The browser says that the network is back.
+    await eventually(async () => {
+      expect((await bob.client.person('alice'))?.isBlockPending).toBeUndefined();
+    });
+    expect(db.prepare('SELECT count(*) AS n FROM blocks').get()).toEqual({ n: 1 });
+    expect(bob.client.status).toBe('online');
+    setBlocked.mockRestore();
   });
 });
 

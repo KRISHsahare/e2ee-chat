@@ -20,7 +20,9 @@ export async function signUp(
     // How WebKit on Linux reports close code 1013. The server sends it while another test's program
     // has locked the database, and the app then connects again.
     const isBusy = message.text().endsWith('Received invalid WebSocket response from the server');
-    if (message.type() === 'error' && !isHttpStatus && !isViewportHint && !isBusy)
+    // Firefox reports a call without a network, which one test causes on purpose.
+    const isLostCall = message.text().includes('WebRTC: ICE failed');
+    if (message.type() === 'error' && !isHttpStatus && !isViewportHint && !isBusy && !isLostCall)
       throw new Error(`${username}: ${message.text()}`);
   });
   await page.goto('/');
@@ -31,8 +33,11 @@ export async function signUp(
 }
 
 export async function openChat(page: Page, peer: string): Promise<void> {
-  await page.getByLabel('Find someone by username').fill(peer);
-  await page.getByRole('button', { name: 'Find' }).click();
+  const field = page.getByLabel('Find someone by username');
+  if (!(await field.isVisible()))
+    await page.getByRole('button', { name: 'New chat or group' }).click();
+  await field.fill(peer);
+  await page.getByRole('button', { name: 'Find', exact: true }).click();
   await expect(page.getByRole('heading', { name: peer, level: 2 })).toBeVisible();
 }
 
@@ -111,4 +116,57 @@ export async function unlock(page: Page): Promise<void> {
   await page.getByLabel('Passphrase').fill(PASSPHRASE);
   await page.getByRole('button', { name: 'Unlock' }).click();
   await expect(page.getByRole('status')).toHaveText('Connected', { timeout: 15_000 });
+}
+
+/** On the first device, up to the code. */
+export async function showCode(page: Page): Promise<string> {
+  await page.getByRole('link', { name: 'Security', exact: true }).click();
+  await page.getByRole('button', { name: 'Link a device' }).click();
+  await page.getByRole('button', { name: 'Show the code' }).click();
+  await expect(page.getByRole('img', { name: 'QR code with the linking code' })).toBeVisible();
+  return page.locator('.link-code').innerText();
+}
+
+export async function newBrowser(browser: Browser, options = {}): Promise<Page> {
+  const page = await (await browser.newContext(options)).newPage();
+  page.on('pageerror', (error) => {
+    throw error;
+  });
+  await page.goto('/');
+  return page;
+}
+
+export async function openLinkForm(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Link this browser to an account you have' }).click();
+  await expect(page.getByLabel('Linking code')).toBeFocused();
+}
+
+export async function enterCode(page: Page, code: string): Promise<void> {
+  await openLinkForm(page);
+  await page.getByLabel('Linking code').fill(code);
+  await page.getByRole('button', { name: 'Continue' }).click();
+}
+
+const NUMBER = 'Type this number on your first device';
+
+export async function readNumber(page: Page): Promise<string> {
+  await expect(page.getByRole('heading', { name: NUMBER })).toBeFocused();
+  return page.locator('.digits').innerText();
+}
+
+/** Makes a new browser another device of the account, through the pages. */
+export async function linkBrowser(
+  first: Page,
+  { withChats = false, ...options }: BrowserContextOptions & { withChats?: boolean } = {},
+): Promise<Page> {
+  const browser = first.context().browser();
+  if (!browser) throw new Error('No browser');
+  const second = await newBrowser(browser, options);
+  await enterCode(second, await showCode(first));
+  await first.getByLabel('Number on the new device').fill(await readNumber(second));
+  if (withChats) await first.getByLabel('Copy my chats to it').check();
+  await first.getByRole('button', { name: 'Link this device' }).click();
+  await first.getByRole('button', { name: 'Done' }).click();
+  await expect(second.getByRole('status').first()).toHaveText('Connected', { timeout: 15_000 });
+  return second;
 }

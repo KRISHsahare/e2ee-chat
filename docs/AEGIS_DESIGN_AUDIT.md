@@ -6,6 +6,9 @@ looked at. The [design system plan](AEGIS_DESIGN_SYSTEM_PLAN.md) says what to do
 > **Status after part 2B, 25 December 2026.** This page describes the state before. Fixed: `DS-01`, `DS-02`, `DS-03`, `DS-06`, `DS-08`, `DS-11`, `DS-12`, `DS-15` and `DS-16`. Partly:
 > `DS-04` (sizes and weights are fixed, the order of Settings is not) and `DS-07` (a few raw sizes stay where things touch). Open: `DS-05`, `DS-09`, `DS-10`, `DS-13`, `DS-14`. The
 > [design system](AEGIS_DESIGN_SYSTEM.md) describes the state now.
+>
+> **Status after part 2C, 25 December 2026.** Fixed too: the open part of `DS-04`, and `DS-05`, `DS-09`, `DS-10`, `DS-13` and `DS-14`. The pictures are in the
+> [screenshot review](AEGIS_UI_REVIEW.md).
 
 How a finding is known: **Measured** in the running app, **Seen** in a picture of the running app, or **Read** in the code.
 

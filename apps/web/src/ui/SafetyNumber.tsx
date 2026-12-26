@@ -1,6 +1,8 @@
-import { type RefObject, type SubmitEvent, useMemo, useState } from 'react';
-import { encode } from 'uqr';
+import { Icon } from './Icon.tsx';
+import { formatMoment } from './format.ts';
+import { type RefObject, type SubmitEvent, useState } from 'react';
 import type { ChatClient, ContactInfo } from '../client/chat-client.ts';
+import { QrCode } from './QrCode.tsx';
 import { useAttempt } from './attempt.ts';
 
 interface SafetyNumberProps {
@@ -29,7 +31,16 @@ export function SafetyNumber({ client, peer, contact, dialog }: SafetyNumberProp
         <strong>Compare them in person or on a call, not in this chat.</strong> Someone who swapped
         the keys could also change what you write here.
       </p>
-      <QrCode text={safetyNumber} />
+      {isVerified && (
+        <p className="check is-verified">
+          <Icon name="shieldCheck" />
+          <strong>
+            You compared this number
+            {contact.verifiedAt !== null && `, ${formatMoment(contact.verifiedAt)}`}
+          </strong>
+        </p>
+      )}
+      <QrCode text={safetyNumber} label="QR code with the safety number" />
       <p className="digits">
         {safetyNumber.match(/\d{5}/g)?.map((group, index) => (
           <span key={index}>{group} </span>
@@ -100,9 +111,10 @@ function CompareForm({
       />
       <p
         id="compare-result"
-        className={result === 'same' ? 'check is-verified' : 'error'}
+        className={result === 'same' ? 'check is-verified' : 'check error'}
         role="alert"
       >
+        {result && <Icon name={result === 'same' ? 'shieldCheck' : 'shieldAlert'} />}
         {result && RESULTS[result]}
         {result === 'same' && hasNewKeys && ' You can accept the new keys.'}
       </p>
@@ -110,25 +122,5 @@ function CompareForm({
         Compare
       </button>
     </form>
-  );
-}
-
-/** Drawn as one SVG path, because the security policy does not allow generated images. */
-function QrCode({ text }: { text: string }) {
-  const { size, data } = useMemo(() => encode(text, { border: 4 }), [text]);
-  const path = data
-    .flatMap((row, y) =>
-      row.map((isDark, x) => (isDark ? `M${String(x)} ${String(y)}h1v1h-1z` : '')),
-    )
-    .join('');
-  return (
-    <svg
-      className="qr-code"
-      viewBox={`0 0 ${String(size)} ${String(size)}`}
-      role="img"
-      aria-label="QR code with the safety number"
-    >
-      <path d={path} />
-    </svg>
   );
 }

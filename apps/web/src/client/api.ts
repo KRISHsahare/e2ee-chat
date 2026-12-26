@@ -2,9 +2,12 @@ import {
   type Bytes,
   InvalidMessageError,
   type PrekeyBundle,
+  type LinkMessage,
+  type SignedDeviceList,
   type SignedIdentity,
   type SignedPrekey,
 } from '@e2ee-chat/crypto';
+import type { RelayLogin } from './call-content.ts';
 import { fromBase64, toBase64 } from './encoding.ts';
 import { ApiError } from './errors.ts';
 import type { OneTimePrekey } from './key-store.ts';
@@ -21,6 +24,7 @@ interface EncodedPrekey {
 /** One login of this account, as the server tells it. */
 export interface Login {
   id: string;
+  deviceId: string;
   createdAt: number;
   lastUsedAt: number;
   isCurrent: boolean;
@@ -42,10 +46,18 @@ interface BundleResponse {
   oneTimePrekey: { keyId: number; publicKey: string } | null;
 }
 
+interface DeviceBundleResponse extends Omit<BundleResponse, 'signedPrekey'> {
+  id: string;
+  /** Null until the device has logged in for the first time. */
+  signedPrekey: EncodedPrekey | null;
+}
+
 /** The server's HTTP API. Only public keys, signatures and encrypted files are ever passed to it. */
 export class Api {
   readonly #baseUrl: string;
   readonly #fetch: typeof fetch;
+  /** How far the clock of the server is ahead of ours, in milliseconds. Exact to about a second. */
+  clockOffset = 0;
 
   constructor(baseUrl: string, fetchFunction: typeof fetch) {
     this.#baseUrl = baseUrl;
@@ -58,18 +70,50 @@ export class Api {
     signedPrekey: SignedPrekey,
     oneTimePrekeys: PublicPrekey[],
   ): Promise<void> {
-    await this.#post('/api/register', {
-      username,
-      identityKey: toBase64(identity.identityKey),
-      identityKeySignature: toBase64(identity.identityKeySignature),
-      signingKey: toBase64(identity.signingKey),
-      signedPrekey: encodePrekey(signedPrekey),
-      oneTimePrekeys: encodePrekeys(oneTimePrekeys),
+    await this.#post(
+      '/api/register',
+      encodeRegistration(username, identity, signedPrekey, oneTimePrekeys),
+    );
+  }
+
+  /** The same for an account that exists, with a proof from its recovery key. Needs no login. */
+  async recover(
+    username: string,
+    identity: SignedIdentity,
+    signedPrekey: SignedPrekey,
+    oneTimePrekeys: PublicPrekey[],
+    proof: Bytes,
+  ): Promise<void> {
+    await this.#post('/api/recovery', {
+      registration: encodeRegistration(username, identity, signedPrekey, oneTimePrekeys),
+      signature: toBase64(proof),
     });
   }
 
-  async requestChallenge(username: string) {
-    const response = (await this.#post('/api/login/challenge', { username })) as {
+  /** The newest list of devices, for somebody who cannot log in any more. */
+  async recoveryList(username: string): Promise<SignedDeviceList> {
+    const path = `/api/recovery/${encodeURIComponent(username)}`;
+    const response = (await this.#request('GET', path)) as { list: string; signature: string };
+    return { body: response.list, signature: fromBase64(response.signature) };
+  }
+
+  /** How a user moved to new keys: the last list before, and what its recovery key signed. */
+  async recoveryOf(username: string): Promise<{ list: SignedDeviceList; proof: Bytes }> {
+    const path = `/api/users/${encodeURIComponent(username)}/recovery`;
+    const { list, listSignature, signature } = (await this.#request('GET', path)) as {
+      list: string;
+      listSignature: string;
+      signature: string;
+    };
+    return {
+      list: { body: list, signature: fromBase64(listSignature) },
+      proof: fromBase64(signature),
+    };
+  }
+
+  /** For a linked device, with its ID. Without one it is for the first device. */
+  async requestChallenge(username: string, deviceId?: string) {
+    const response = (await this.#post('/api/login/challenge', { username, deviceId })) as {
       challenge: string;
     };
     return fromBase64(response.challenge);
@@ -80,9 +124,11 @@ export class Api {
     username: string,
     challenge: Uint8Array<ArrayBuffer>,
     signature: Uint8Array<ArrayBuffer>,
+    deviceId?: string,
   ): Promise<LoginResult> {
     return (await this.#post('/api/login', {
       username,
+      deviceId,
       challenge: toBase64(challenge),
       signature: toBase64(signature),
     })) as LoginResult;
@@ -162,25 +208,71 @@ export class Api {
   /** Fetches a user's public keys. This uses up one of their one-time prekeys. */
   async fetchBundle(username: string): Promise<PrekeyBundle> {
     const path = `/api/users/${encodeURIComponent(username)}/bundle`;
-    const bundle = (await this.#post(path)) as BundleResponse;
-    const { signedPrekey, oneTimePrekey } = bundle;
-    return {
-      identity: {
-        identityKey: fromBase64(bundle.identityKey),
-        signingKey: fromBase64(bundle.signingKey),
-        identityKeySignature: fromBase64(bundle.identityKeySignature),
-      },
-      signedPrekey: {
-        keyId: signedPrekey.keyId,
-        createdAt: signedPrekey.createdAt,
-        publicKey: fromBase64(signedPrekey.publicKey),
-        signature: fromBase64(signedPrekey.signature),
-      },
-      oneTimePrekey: oneTimePrekey && {
-        keyId: oneTimePrekey.keyId,
-        publicKey: fromBase64(oneTimePrekey.publicKey),
-      },
+    return decodeBundle((await this.#post(path)) as BundleResponse);
+  }
+
+  /** The same for all devices that are ready, by their ID, but never for this one. */
+  async fetchBundles(username: string): Promise<Map<string, PrekeyBundle>> {
+    const path = `/api/users/${encodeURIComponent(username)}/bundles`;
+    const { devices } = (await this.#post(path)) as { devices: DeviceBundleResponse[] };
+    return new Map(
+      devices.flatMap(({ id, signedPrekey, ...keys }) =>
+        signedPrekey ? [[id, decodeBundle({ ...keys, signedPrekey })]] : [],
+      ),
+    );
+  }
+
+  async devices(): Promise<{
+    limit: number;
+    devices: { id: string; isReady: boolean; isConnected: boolean }[];
+  }> {
+    return (await this.#request('GET', '/api/devices')) as Awaited<ReturnType<Api['devices']>>;
+  }
+
+  /** The newest signed list. The server only passes it on, so it has to be checked. */
+  async deviceList(username: string): Promise<SignedDeviceList> {
+    const path = `/api/users/${encodeURIComponent(username)}/devices`;
+    const response = (await this.#request('GET', path)) as { list: string; signature: string };
+    return { body: response.list, signature: fromBase64(response.signature) };
+  }
+
+  async putDeviceList({ body, signature }: SignedDeviceList): Promise<void> {
+    await this.#request('PUT', '/api/devices', { list: body, signature: toBase64(signature) });
+  }
+
+  /** Whether this server lets accounts have more than one device. Needs no login. */
+  async isLinkingOn(): Promise<boolean> {
+    return ((await this.#request('GET', '/api/links')) as { isOn: boolean }).isOn;
+  }
+
+  async areCallsOn(): Promise<boolean> {
+    return ((await this.#request('GET', '/api/calls')) as { isOn: boolean }).isOn;
+  }
+
+  async relayLogin(): Promise<RelayLogin> {
+    return (await this.#post('/api/calls/relay')) as RelayLogin;
+  }
+
+  /** Starts linking. Returns until when the code works. */
+  async startLink(id: string, offer: Bytes): Promise<number> {
+    const response = await this.#post('/api/links', { id, offer: toBase64(offer) });
+    return (response as { expiresAt: number }).expiresAt;
+  }
+
+  /** A message of the other device, or null if it has not written it yet. */
+  async linkMessage(id: string, kind: LinkMessage): Promise<{ message: Bytes | null }> {
+    const { message } = (await this.#request('GET', `/api/links/${id}/${kind}`)) as {
+      message: string | null;
     };
+    return { message: message === null ? null : fromBase64(message) };
+  }
+
+  async putLinkMessage(id: string, kind: LinkMessage, message: Bytes): Promise<void> {
+    await this.#request('PUT', `/api/links/${id}/${kind}`, { message: toBase64(message) });
+  }
+
+  async endLink(id: string): Promise<void> {
+    await this.#request('DELETE', `/api/links/${id}`);
   }
 
   /** The server then refuses messages between the two, in both directions. */
@@ -234,6 +326,8 @@ export class Api {
 
   async #send(path: string, init: RequestInit): Promise<Response> {
     const response = await this.#fetch(`${this.#baseUrl}${path}`, init);
+    const time = Date.parse(response.headers.get('Date') ?? '');
+    if (!Number.isNaN(time)) this.clockOffset = time - Date.now();
     if (!response.ok) {
       // A proxy in front of the server may answer with something other than JSON.
       const { error } = (await response.json().catch(() => ({}))) as { error?: string };
@@ -241,6 +335,40 @@ export class Api {
     }
     return response;
   }
+}
+
+const encodeRegistration = (
+  username: string,
+  identity: SignedIdentity,
+  signedPrekey: SignedPrekey,
+  oneTimePrekeys: PublicPrekey[],
+) => ({
+  username,
+  identityKey: toBase64(identity.identityKey),
+  identityKeySignature: toBase64(identity.identityKeySignature),
+  signingKey: toBase64(identity.signingKey),
+  signedPrekey: encodePrekey(signedPrekey),
+  oneTimePrekeys: encodePrekeys(oneTimePrekeys),
+});
+
+function decodeBundle({ signedPrekey, oneTimePrekey, ...keys }: BundleResponse): PrekeyBundle {
+  return {
+    identity: {
+      identityKey: fromBase64(keys.identityKey),
+      signingKey: fromBase64(keys.signingKey),
+      identityKeySignature: fromBase64(keys.identityKeySignature),
+    },
+    signedPrekey: {
+      keyId: signedPrekey.keyId,
+      createdAt: signedPrekey.createdAt,
+      publicKey: fromBase64(signedPrekey.publicKey),
+      signature: fromBase64(signedPrekey.signature),
+    },
+    oneTimePrekey: oneTimePrekey && {
+      keyId: oneTimePrekey.keyId,
+      publicKey: fromBase64(oneTimePrekey.publicKey),
+    },
+  };
 }
 
 const encodePrekey = ({ keyId, createdAt, publicKey, signature }: SignedPrekey) => ({

@@ -69,8 +69,11 @@ export async function collectBackup(tx: WriteTransaction, username: string): Pro
     identity: { identityKey, signingKey },
     madeAt: Date.now(),
     conversations,
-    // A copy that nobody deletes would break the promise of messages that disappear.
-    messages: messages.filter(({ expiresIn }) => expiresIn === undefined),
+    // A copy that nobody deletes would break the promise of messages that disappear. Who called whom
+    // stays on this device.
+    messages: messages.filter(
+      ({ expiresIn, event }) => expiresIn === undefined && event?.kind !== 'call',
+    ),
     people,
     contacts,
     groups,
@@ -167,6 +170,58 @@ export async function restoreBackup(
   return added;
 }
 
+/**
+ * Adds the chats that the first device sent to this one after it was linked. Both belong to the same
+ * account, so unlike in a restored backup groups go on, and the marks for compared numbers count.
+ */
+export async function addHistory(
+  tx: WriteTransaction,
+  us: string,
+  { username, conversations, messages, contacts, people, groups }: Backup,
+): Promise<{ chats: number; messages: number }> {
+  const added = { chats: 0, messages: 0 };
+  if (username !== us) return added;
+  const contactStore = tx.objectStore('contacts');
+  for (const contact of contacts) {
+    const known = await contactStore.get(contact.username);
+    const isSame =
+      !known ||
+      (!known.newIdentity &&
+        equalBytes(known.identity.identityKey, contact.identity.identityKey) &&
+        equalBytes(known.identity.signingKey, contact.identity.signingKey));
+    if (contact.username !== us && isSame) await contactStore.put({ ...known, ...contact });
+  }
+  const peopleStore = tx.objectStore('people');
+  for (const person of people) {
+    if (await peopleStore.getKey(person.username)) continue;
+    await peopleStore.put(person);
+  }
+  for (const group of groups) {
+    if (await tx.objectStore('groups').getKey(group.id)) continue;
+    await tx.objectStore('groups').put(group);
+  }
+
+  const store = tx.objectStore('messages');
+  const newest = new Map<string, number>();
+  for (const [index, { seq: _, ...message }] of messages.entries()) {
+    const { peer, id } = message;
+    if (peer === us || (id !== null && (await store.index('byId').getKey([peer, id])))) continue;
+    // Numbered again, because positions below a certain one are kept free for this.
+    await store.add({ ...message, seq: index + 1 });
+    newest.set(peer, index + 1);
+    added.messages += 1;
+  }
+  const conversationStore = tx.objectStore('conversations');
+  for (const conversation of conversations) {
+    const lastSeq = newest.get(conversation.peer);
+    const known = await conversationStore.get(conversation.peer);
+    if (known || lastSeq === undefined) continue;
+    await conversationStore.put({ ...conversation, unread: 0, lastSeq });
+    added.chats += 1;
+  }
+  return added;
+}
+
 const STATUSES: MessageStatus[] = [
   'sent',
   'delivered',
@@ -185,9 +240,10 @@ const PROBLEMS: Problem[] = [
   'blocked',
   'file_quota',
   'file_refused',
+  'old_app',
 ];
 const DELIVERIES: Delivery[] = ['sent', 'delivered', 'read', 'failed'];
-const EVENTS: Exclude<ChatEvent['kind'], 'timer'>[] = [
+const EVENTS: Exclude<ChatEvent['kind'], 'timer' | 'call'>[] = [
   'contact-request',
   'contact-accepted',
   'created',
@@ -198,6 +254,8 @@ const EVENTS: Exclude<ChatEvent['kind'], 'timer'>[] = [
   'info',
   'admin',
   'not-admin',
+  'device-added',
+  'device-removed',
 ];
 const RELATIONS: Person['relation'][] = ['requested', 'incoming', 'accepted', 'declined', 'none'];
 /** Our own forms: a message, one in a group, an event, and one that could not be read. */

@@ -8,53 +8,56 @@ was read, because the state needs a special situation.
 
 ## Requested areas and where they are
 
-| Requested area                | In AEGIS                                                                         |
-| ----------------------------- | -------------------------------------------------------------------------------- |
-| Authentication                | The lock screen. There is no login with a password, because the key signs in     |
-| Registration                  | Sign-up with only a username                                                     |
-| Onboarding                    | **Does not exist** as its own flow. The first empty screen has its place         |
-| Main dashboard                | The frame with the list of chats, the open page and the details                  |
-| Conversation list, chat       | Exist                                                                            |
-| Contacts, groups, profiles    | Exist. My own profile is a part of Settings                                      |
-| Settings, privacy controls    | Exist. The privacy settings are also on the security page                        |
-| Local vault, backup, restore  | Cards on the security page                                                       |
-| Security Center               | Three tabs: Overview, Events, Report                                             |
-| Device and session management | The card "Logins". **Linking devices does not exist**, and the page says so      |
-| Security Lab                  | Its own page, `/lab.html`                                                        |
-| Notifications                 | Notices inside the app, and those of the system. There is no page with a history |
-| Responsive mobile views       | The same screens, one column at a time                                           |
+| Requested area                | In AEGIS                                                                          |
+| ----------------------------- | --------------------------------------------------------------------------------- |
+| Authentication                | The lock screen. There is no login with a password, because the key signs in      |
+| Registration                  | Sign-up with only a username                                                      |
+| Onboarding                    | "First steps" on the empty screen, and on phones under the list of chats (part 7) |
+| Main dashboard                | The frame with the list of chats, the open page and the details                   |
+| Conversation list, chat       | Exist                                                                             |
+| Contacts, groups, profiles    | Exist. My own profile is a part of Settings                                       |
+| Settings, privacy controls    | Exist. The privacy settings are also on the security page                         |
+| Local vault, backup, restore  | Cards on the security page                                                        |
+| Security Center               | Three tabs: Overview, Events, Report                                              |
+| Device and session management | The card "Logins". **Linking devices does not exist**, and the page says so       |
+| Security Lab                  | Its own page, `/lab.html`                                                         |
+| Notifications                 | Notices inside the app, and those of the system. There is no page with a history  |
+| Responsive mobile views       | The same screens, one column at a time                                            |
 
 ## Whole pages
 
-| Screen                               | Address              | Source                                         | Looked at   |
-| ------------------------------------ | -------------------- | ---------------------------------------------- | ----------- |
-| Loading                              | any                  | `App.tsx`                                      | Code        |
-| Sign-up                              | `/`                  | `ui/SignUpScreen.tsx`                          | Wide, Phone |
-| Sign-up with an error                | `/`                  | `ui/SignUpScreen.tsx`                          | Wide, Phone |
-| Locked                               | any                  | `ui/LockScreen.tsx`                            | Wide        |
-| Open in another tab                  | any                  | `App.tsx`, `ui/Notice.tsx`                     | Phone       |
-| Could not start                      | any                  | `App.tsx`, `ui/Notice.tsx`                     | Code        |
-| First empty screen                   | `#/`                 | `ui/ChatScreen.tsx`, `ui/Sidebar.tsx`          | Wide, Phone |
-| List of chats                        | `#/`                 | `ui/Sidebar.tsx`                               | Wide, Phone |
-| Chat with a person                   | `#/<username>`       | `ui/Chat.tsx`, `ui/Conversation.tsx`           | Wide, Phone |
-| Chat with a group                    | `#/<group>`          | `ui/Chat.tsx`, `ui/Conversation.tsx`           | Wide, Phone |
-| Details of a person                  | in a chat            | `ui/Details.tsx`                               | Wide        |
-| Details of a group                   | in a chat            | `ui/GroupDetails.tsx`                          | Wide        |
-| Contacts, empty and filled           | `#contacts`          | `ui/Contacts.tsx`                              | Wide        |
-| New group, with and without contacts | `#new-group`         | `ui/NewGroup.tsx`                              | Wide        |
-| Settings                             | `#settings`          | `ui/Settings.tsx`, `ui/Preferences.tsx`        | Wide, Phone |
-| Security: Overview                   | `#security`          | `ui/Security.tsx`                              | Wide, Phone |
-| Security: Events                     | `#security-events`   | `ui/SecurityEvents.tsx`                        | Wide, Phone |
-| Security: Report                     | `#security-report`   | `ui/SecurityReport.tsx`                        | Wide        |
-| Lab: Experiments                     | `/lab.html`          | `lab/ServerView.tsx` and the other experiments | Wide, Phone |
-| Lab: Attacks                         | `/lab.html#attacks`  | `lab/LabPages.tsx`, `lab/Player.tsx`           | Wide, Phone |
-| Lab: How it works                    | `/lab.html#protocol` | `lab/LabPages.tsx`, `lab/Player.tsx`           | Wide, Phone |
+| Screen                               | Address                 | Source                                         | Looked at   |
+| ------------------------------------ | ----------------------- | ---------------------------------------------- | ----------- |
+| Loading                              | any                     | `App.tsx`                                      | Code        |
+| Sign-up                              | `/`                     | `ui/SignUpScreen.tsx`                          | Wide, Phone |
+| Sign-up with an error                | `/`                     | `ui/SignUpScreen.tsx`                          | Wide, Phone |
+| Locked                               | any                     | `ui/LockScreen.tsx`                            | Wide        |
+| Open in another tab                  | any                     | `App.tsx`, `ui/Notice.tsx`                     | Phone       |
+| Could not start                      | any                     | `App.tsx`, `ui/Notice.tsx`                     | Code        |
+| First empty screen                   | `#/`                    | `ui/ChatScreen.tsx`, `ui/Sidebar.tsx`          | Wide, Phone |
+| List of chats                        | `#/`                    | `ui/Sidebar.tsx`                               | Wide, Phone |
+| Chat with a person                   | `#/<username>`          | `ui/Chat.tsx`, `ui/Conversation.tsx`           | Wide, Phone |
+| Chat with a group                    | `#/<group>`             | `ui/Chat.tsx`, `ui/Conversation.tsx`           | Wide, Phone |
+| Details of a person                  | in a chat               | `ui/Details.tsx`                               | Wide        |
+| Details of a group                   | in a chat               | `ui/GroupDetails.tsx`                          | Wide        |
+| Contacts, empty and filled           | `#contacts`             | `ui/Contacts.tsx`                              | Wide        |
+| New group, with and without contacts | `#new-group`            | `ui/NewGroup.tsx`                              | Wide        |
+| Settings: Account                    | `#settings`             | `ui/Settings.tsx`, `ui/Preferences.tsx`        | Wide, Phone |
+| Settings: Preferences                | `#settings-preferences` | `ui/Settings.tsx`, `ui/Preferences.tsx`        | Wide, Phone |
+| Settings: Privacy                    | `#settings-privacy`     | `ui/Settings.tsx`, `ui/Preferences.tsx`        | Wide, Phone |
+| Security: Overview                   | `#security`             | `ui/Security.tsx`                              | Wide, Phone |
+| Security: Events                     | `#security-events`      | `ui/SecurityEvents.tsx`                        | Wide, Phone |
+| Security: Report                     | `#security-report`      | `ui/SecurityReport.tsx`                        | Wide        |
+| Lab: Experiments                     | `/lab.html`             | `lab/ServerView.tsx` and the other experiments | Wide, Phone |
+| Lab: Attacks                         | `/lab.html#attacks`     | `lab/LabPages.tsx`, `lab/Player.tsx`           | Wide, Phone |
+| Lab: How it works                    | `/lab.html#protocol`    | `lab/LabPages.tsx`, `lab/Player.tsx`           | Wide, Phone |
 
 ## Dialogs
 
 | Dialog                         | Source                  | Looked at               |
 | ------------------------------ | ----------------------- | ----------------------- |
 | Safety number                  | `ui/SafetyNumber.tsx`   | Wide, measured on Phone |
+| Command palette                | `ui/CommandPalette.tsx` | Wide, Phone             |
 | Menu of a message              | `ui/MessageActions.tsx` | Wide                    |
 | Send files                     | `ui/SendFiles.tsx`      | Wide                    |
 | Timer                          | `ui/Timer.tsx`          | Wide                    |

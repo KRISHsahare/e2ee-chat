@@ -55,6 +55,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await eva.getByRole('button', { name: 'Delete account' }).click();
       await check(eva, 'dialog');
       await eva.getByRole('button', { name: 'Keep account' }).click();
+      await eva.getByRole('link', { name: 'Preferences' }).click();
+      await expect(eva.getByRole('group', { name: 'Appearance' })).toBeVisible();
+      await check(eva, 'preferences');
+      await eva.getByRole('link', { name: 'Privacy' }).click();
+      await expect(eva.getByRole('heading', { name: 'Privacy' })).toBeVisible();
+      await check(eva, 'privacy');
       await eva.getByRole('link', { name: 'Open security' }).click();
       await expect(eva.getByText('This browser', { exact: true })).toBeVisible();
       await check(eva, 'security');
@@ -86,6 +92,7 @@ test('settings: theme, copying the username and deleting the account', async ({ 
   await expect(page.getByText('Copied')).toBeVisible();
   await page.getByRole('link', { name: 'Settings' }).click();
   const scheme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+  await page.getByRole('link', { name: 'Preferences' }).click();
   await page.getByLabel('Dark').check();
   expect(await scheme()).toBe('dark');
   await page.reload();
@@ -109,6 +116,7 @@ test('settings: theme, copying the username and deleting the account', async ({ 
   expect(await barsMatch()).toBe(true);
   await page.getByLabel('Automatic').check();
   expect(await barsMatch()).toBe(true);
+  await page.getByRole('link', { name: 'Account' }).click();
   await page.getByRole('button', { name: 'Copy username' }).click();
   await expect(page.getByText('Copied')).toBeVisible();
   if (isChrome) {
@@ -176,8 +184,8 @@ test('dialogs move with a mouse, but are there at once with the keyboard', async
   await keep.click();
   await expect(open).toBeFocused();
   // The page works while the dialog leaves.
-  await page.getByLabel('Dark').click({ force: true });
-  await expect(page.getByLabel('Dark')).toBeChecked({ timeout: 100 });
+  await page.getByLabel('About you').click({ force: true });
+  await expect(page.getByLabel('About you')).toBeFocused({ timeout: 100 });
   expect(await next()).toEqual(['out opacity', 'out scale']);
   await expect(page.locator('dialog:visible')).toHaveCount(0);
 
@@ -548,7 +556,8 @@ test('narrow windows: going back leads to where it started', async ({ browser })
   await openChat(noa, 'nav_mia');
   for (let index = 10; index < 35; index++) await send(noa, `Line ${String(index)}`);
   await mia.getByRole('link', { name: /nav_noa/ }).click();
-  await expect(message(mia, 'Line 34')).toBeVisible();
+  // Each is saved safely, one by one.
+  await expect(message(mia, 'Line 34')).toBeVisible({ timeout: 30_000 });
 
   // The same place, also if a message arrived in the meantime.
   await mia.locator('.scroller').evaluate((scroller) => {
@@ -571,6 +580,9 @@ test('narrow windows: going back leads to where it started', async ({ browser })
 
   await mia.getByRole('link', { name: 'Back to the chats' }).click();
   await expect(mia.getByRole('link', { name: /nav_noa/ })).toBeFocused();
+  const newGroup = mia.locator('#open-new-group');
+  if (!(await newGroup.isVisible()))
+    await mia.getByRole('button', { name: 'New chat or group' }).click();
   for (const name of [/^Settings/, /^Security/, /^Contacts/, /^New group/]) {
     const link = mia.locator('.sidebar').getByRole('link', { name });
     await link.press('Enter');
@@ -582,6 +594,8 @@ test('narrow windows: going back leads to where it started', async ({ browser })
   // From one page to the next, the focus goes there and not back.
   await mia.setViewportSize({ width: 1100, height: 560 });
   await mia.getByRole('link', { name: 'Settings', exact: true }).click();
+  await mia.getByRole('link', { name: 'Privacy' }).click();
+  await expect(mia.getByRole('heading', { name: 'Settings', level: 2 })).toBeFocused();
   await mia.getByRole('link', { name: 'Open security' }).click();
   await expect(mia.getByRole('heading', { name: 'Security', level: 2 })).toBeFocused();
   // Panels stand beside each other, so the right one is marked.
@@ -626,4 +640,36 @@ test('a browser that blocks all storage gets an explanation, not a blank page', 
   });
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'The app could not continue' })).toBeVisible();
+});
+
+test('a page that is too old asks for a reload, and nothing that waits is lost', async ({
+  browser,
+}) => {
+  const ann = await signUp(browser, 'old_ann');
+  const ben = await signUp(browser, 'old_ben');
+  await openChat(ann, 'old_ben');
+  await send(ann, 'Before the update');
+  await expect(message(ann, 'Before the update')).toContainText(ARRIVED);
+
+  // From now on the server says what it would say after an update.
+  let isUpdated = true;
+  await ann.routeWebSocket(/\/ws\?app=\d+$/, (socket) => {
+    if (!isUpdated) socket.connectToServer();
+    // A real one is open first. This one would close before that.
+    else setTimeout(() => void socket.close({ code: 4002, reason: 'Outdated' }), 100);
+  });
+  await ann.reload();
+  const notice = ann.getByRole('alert').filter({ hasText: 'new version of the app' });
+  await expect(notice).toBeVisible();
+  await send(ann, 'Written while outdated');
+  await expect(message(ann, 'Written while outdated')).toBeVisible();
+  await check(ann, 'outdated page');
+  await ann.setViewportSize({ width: 320, height: 640 });
+  await check(ann, 'outdated page on a phone');
+
+  isUpdated = false;
+  await notice.getByRole('button', { name: 'Reload' }).click();
+  await expect(message(ann, 'Written while outdated')).toContainText(ARRIVED);
+  await expect(notice).toBeHidden();
+  await expect(ben.getByRole('link', { name: /Written while outdated/ })).toBeVisible();
 });

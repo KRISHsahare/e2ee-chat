@@ -14,6 +14,14 @@ const SIGNATURE_LABELS = {
   loginChallenge: 'e2ee-chat/v1/signature/login-challenge',
   groupChange: 'e2ee-chat/v1/signature/group-change',
   accountDeletion: 'e2ee-chat/v1/signature/account-deletion',
+  /** The list of an account's devices. */
+  deviceList: 'e2ee-chat/v1/signature/device-list',
+  /** A device agrees to belong to an account. */
+  deviceProof: 'e2ee-chat/v1/signature/device-proof',
+  /** A new device has checked the list that it is in. */
+  deviceLinked: 'e2ee-chat/v1/signature/device-linked',
+  /** New keys take over an account whose first device is lost. */
+  recovery: 'e2ee-chat/v1/signature/recovery',
 } as const;
 
 export type SignaturePurpose = keyof typeof SIGNATURE_LABELS;

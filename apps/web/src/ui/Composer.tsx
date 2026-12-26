@@ -47,7 +47,8 @@ export function Composer({
 }: ComposerProps) {
   const [text, setText] = useState(editing?.text ?? drafts.get(peer) ?? '');
   const [error, setError] = useState<string | null>(null);
-  const [files, setFiles] = useState<File[]>();
+  /** With a new number each time, because the dialog before may still be leaving. */
+  const [chosen, setChosen] = useState<{ number: number; files: File[] }>();
   const [isRecording, setIsRecording] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -67,14 +68,14 @@ export function Composer({
     setError(null);
   };
 
-  const choose = (chosen: FileList | null) => {
-    if (!chosen || chosen.length === 0) return;
-    if (chosen.length > MAX_FILES) {
+  const choose = (list: FileList | null) => {
+    if (!list || list.length === 0) return;
+    if (list.length > MAX_FILES) {
       setError(`Choose at most ${String(MAX_FILES)} files at a time.`);
       return;
     }
     setError(null);
-    setFiles([...chosen]);
+    setChosen({ number: (chosen?.number ?? 0) + 1, files: [...list] });
   };
 
   /** The text belongs to the first one. */
@@ -154,6 +155,7 @@ export function Composer({
       <form className={editing ? 'composer is-editing' : 'composer'} onSubmit={submit}>
         {(replyTo ?? editing) && (
           <div className="composer-context">
+            <Icon name={replyTo ? 'reply' : 'edit'} />
             <p>
               <strong>{replyTo ? `Reply to ${replyTo.author}` : 'Edit your message'}</strong>
               <span className="quote-text">{excerpt(replyTo ?? editing ?? { text: '' })}</span>
@@ -234,13 +236,14 @@ export function Composer({
           {error}
         </p>
       </form>
-      {files && (
+      {chosen && (
         <SendFiles
-          files={files}
+          key={chosen.number}
+          files={chosen.files}
           text={text}
           onSend={(ready, caption) => void sendFiles(ready, caption)}
           onClose={() => {
-            setFiles(undefined);
+            setChosen((now) => (now === chosen ? undefined : now));
           }}
         />
       )}

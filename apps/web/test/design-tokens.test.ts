@@ -46,7 +46,7 @@ const pairs: [string, string[], number][] = [
   ['action', surfaces, CONTROL],
   ['focus', surfaces, CONTROL],
   ['control-line', surfaces, CONTROL],
-  ...[0, 1, 2, 3, 4].map((tone): [string, string[], number] => [
+  ...[0, 1, 2, 3, 4, 5].map((tone): [string, string[], number] => [
     `avatar-${String(tone)}-ink`,
     [`avatar-${String(tone)}`],
     TEXT,

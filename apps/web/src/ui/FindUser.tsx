@@ -5,7 +5,16 @@ import { isUsername } from '../client/username.ts';
 import { peerLink } from './hooks.ts';
 import { USERNAME_RULE, cleanUsername } from './usernames.ts';
 
-export function FindUser({ client }: { client: ChatClient }) {
+export function FindUser({
+  client,
+  hasFocus,
+  onFound,
+}: {
+  client: ChatClient;
+  /** Whether it was opened with a button, and not only because there are no chats yet. */
+  hasFocus: boolean;
+  onFound: () => void;
+}) {
   const [input, setInput] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
@@ -24,7 +33,7 @@ export function FindUser({ client }: { client: ChatClient }) {
       setIsBusy(true);
       try {
         if (await client.userExists(username)) {
-          setInput('');
+          onFound();
           location.hash = peerLink(username);
         } else {
           setMessage(`Nobody is called ${username}. Check the spelling.`);
@@ -34,7 +43,9 @@ export function FindUser({ client }: { client: ChatClient }) {
         setMessage(
           isLimited
             ? 'Too many searches. Try again later. It can take up to an hour.'
-            : 'The search failed. Try again.',
+            : error instanceof ApiError
+              ? 'The server could not look. Try again.'
+              : 'No connection to the server. Check yours, then try again.',
         );
       }
       setIsBusy(false);
@@ -47,6 +58,7 @@ export function FindUser({ client }: { client: ChatClient }) {
       <div className="find-user-row">
         <input
           id="find-user"
+          autoFocus={hasFocus}
           type="search"
           value={input}
           onChange={(event) => {
@@ -61,8 +73,8 @@ export function FindUser({ client }: { client: ChatClient }) {
           aria-describedby={messageId}
           aria-invalid={message !== null}
         />
-        <button type="submit" className="button" aria-disabled={isBusy}>
-          Find
+        <button type="submit" className="button is-quiet" aria-disabled={isBusy}>
+          {isBusy ? 'Looking' : 'Find'}
         </button>
       </div>
       <p id={messageId} className="error" role="alert">

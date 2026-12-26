@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { openDatabase } from '../../server/src/database.ts';
 import { SampleChat, createSampleUser } from '../src/lab/sample-chat.ts';
-import { ciphertextStart, storeOnServer } from '../src/lab/stored-record.ts';
+import { ciphertextStart, paddingOf, storeOnServer } from '../src/lab/stored-record.ts';
 
 it("the lab's record has exactly the columns of the real messages table", async () => {
   const [alice, bob] = await Promise.all([createSampleUser('alice'), createSampleUser('bob')]);
@@ -18,5 +18,6 @@ it("the lab's record has exactly the columns of the real messages table", async 
   const start = ciphertextStart(message, text);
   const next = (await chat.send('alice', `${text}!`)).message;
   expect(ciphertextStart(next, `${text}!`)).toBe(start);
-  expect(message.length - start).toBe(16 + '{"type":"text","text":"Grüße"}'.length + 2);
+  expect(message.length - start).toBe(16 + 512);
+  expect(paddingOf(text)).toBe(512 - ('{"type":"text","text":"Grüße"}'.length + 2));
 });

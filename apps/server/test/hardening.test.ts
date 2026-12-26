@@ -160,7 +160,8 @@ describe('storage', () => {
     const store = new Store(db, DEFAULT_CONFIG);
     const [alice, bob, carol] = [userId('alice'), userId('bob'), userId('carol')];
     const fill = db.prepare(
-      'INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at) VALUES (?, ?, ?, ?, ?)',
+      `INSERT INTO messages (id, sender_id, recipient_id, device_id, payload, queued_at)
+         VALUES (?1, ?2, ?3, ?3, ?4, ?5)`,
     );
     const room = Math.floor(LIMITS.queuedBytesPerSender / LIMITS.payloadBytes);
     db.exec('BEGIN');
@@ -213,7 +214,7 @@ describe('storage', () => {
     const [key] = await createPrekeys(1, 1);
     const id = userId('alice');
     const insert = db.prepare(
-      'INSERT INTO one_time_prekeys (user_id, key_id, public_key, issued) VALUES (?, ?, ?, 1)',
+      'INSERT INTO one_time_prekeys (device_id, key_id, public_key, issued) VALUES (?, ?, ?, 1)',
     );
     db.exec('BEGIN');
     for (let keyId = 2; keyId <= 3000; keyId += 1) insert.run(id, keyId, payload(65));
@@ -239,7 +240,8 @@ describe('old data', () => {
     expect(queued.expiresAt).toBeLessThanOrEqual(Date.now() + DAY_MS);
 
     const old = db.prepare(
-      'INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at) VALUES (?, ?, ?, ?, ?)',
+      `INSERT INTO messages (id, sender_id, recipient_id, device_id, payload, queued_at)
+         VALUES (?1, ?2, ?3, ?3, ?4, ?5)`,
     );
     const [from, to] = [userId('alice'), userId('bob')];
     for (let index = 0; index < 600; index += 1) {
@@ -261,7 +263,7 @@ describe('old data', () => {
     await start({}, path);
     await Client.start(address, 'alice');
     db.prepare(
-      'INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at) VALUES (?, 1, 1, ?, 0)',
+      'INSERT INTO messages (id, sender_id, recipient_id, device_id, payload, queued_at) VALUES (?, 1, 1, 1, ?, 0)',
     ).run('old', payload());
     db.exec('UPDATE sessions SET last_used_at = 0');
     server.close();

@@ -142,6 +142,13 @@ of an ended session cannot be read.
 - **The browser database has a version.** Each version adds one step to the list in `schema.ts`, and all missing steps
   run in one transaction. A tab with an older version closes the database when a newer one asks for it.
 
+## Padding
+
+AES-GCM does not hide the length of a text. So the app adds spaces to every content before it encrypts it, up to the next of seven sizes. They are authenticated like the rest, and come off after the tag was checked. The ratchet moves on only after that check, whatever
+the content is. The exact form is in [MESSAGE_FORMAT.md](MESSAGE_FORMAT.md#content), the reasons in the [design](MESSAGE_PADDING_DESIGN.md), and the cost in the [report](MESSAGE_PADDING_REPORT.md).
+
+**It hides the exact length, and nothing else.** The server still sees who writes to whom, when and how often.
+
 ## Identity binding
 
 The AAD of every message includes both users' identity keys and signing keys. If the server gives the
@@ -255,7 +262,7 @@ receipt means that the message reached the device, not that someone read it. Rec
 themselves.
 
 **Read is confirmed separately,** only between contacts or in groups, and only if the reader allows it. Both kinds of receipt are
-messages like any other for the server, but it may guess them from their size and timing.
+messages like any other for the server, but it may guess them from their timing. Their size is the same as that of a short text.
 
 **Order.** Messages are shown in the order in which they arrived, and late ones are marked. An edit, deletion, reaction or pin that arrives before its message is kept until
 that message is there. Of two edits, the one with the higher version counts, in whatever order they come. Edits and
@@ -413,6 +420,8 @@ differ, nothing is sent to that member. The list of members shows whose keys you
 before the invitation. **The person who invites decides which keys count.** If they were deceived, so is the group, for that member. Comparing safety
 numbers is still the only protection against that.
 
+**A message goes to the members who had joined as far as the sender knew** when it was written. Someone who joined a moment earlier does not get it, and it is not sent again later.
+
 ### Two changes at the same moment
 
 Then there are two changes with the same `prev`, and everyone has to choose the same one, in whatever order they arrive. The branch in which the
@@ -447,13 +456,43 @@ Established protocols were compared in December 2026, before files and timers we
 
 Files do not change this: they are encrypted once, and only the small message with the key is copied. MLS should be looked at again together with several devices for each user.
 
+## Calls
+
+Switched off until someone independent has reviewed them. The [architecture](CALLING_ARCHITECTURE.md) has all details.
+
+- Sound and picture are encrypted by the browser (DTLS-SRTP) from one browser to the other. A relay passes the packets on and has no key. We add no cipher of our own.
+- Each side makes a new certificate for each call. Its fingerprint travels in a normal message of the chat, so the server cannot swap it. Another certificate later in the call ends it.
+- The first thing on the new connection is a text with the call ID and the usernames and keys of both. **Sound and picture are only sent after it fits.** Otherwise a contact could connect two others who both believe to talk to them.
+- An invitation older than 45 seconds is a missed call. Nothing is opened or connected before someone accepts.
+- The keys of a call live in memory and are new for each one. They are not replaced during a call.
+- A call is as trustworthy as the chat: without a compared safety number, a server that lied from the start could be in the middle.
+
+## Several devices
+
+**Switched off** until someone independent has reviewed it. The design and its reasons are in [MULTIDEVICE_ARCHITECTURE.md](MULTIDEVICE_ARCHITECTURE.md). In short:
+
+- **Keys and sessions.** Every device has its own keys, prekeys, sessions and ratchets, and its own queue on the server. No two devices share a private key.
+- **Who belongs to an account** is in a numbered list, signed with the account's key, which only the first device has. Safety numbers are made from the account's key, so they stay the same.
+- **Sending.** The app encrypts one copy for each device of the recipient and one for each other own device. All copies, their ratchet states and the message are saved in one transaction before the first is sent. After a restart, the
+  same bytes go out again.
+- **Receiving.** The sender's device has to be in the sender's list. If it is unknown, the app gets the newest list and looks again. Otherwise the message is refused.
+- **States.** _Sent_: the server has a copy for every device. _Delivered_: at least one device of the recipient has saved it. _Read_: it was seen on one of them.
+- **Order.** Messages from one device arrive in order. Messages written on different devices at the same moment are shown in the order in which they arrive, so it can differ between devices.
+- **Old lists.** Numbers never go down. Every message has the number and hash of the sender's own list, so a list that the server holds back is noticed. A list that nobody confirmed for 45 days counts only for the first device.
+- **Removal.** A new list without the device. The server ends its logins and deletes its prekeys and waiting messages. Contacts stop writing to it as soon as they know the new list, and the server refuses copies made with an old
+  one. **What the device already has, it keeps. Nothing can take that back.**
+- **Groups** stay separate messages for each member, now one for each of the member's devices. Only the first device changes a group, because changes are signed with the account's key.
+- **Old apps** go on with message format 3 and the first device, which passes their messages on to the others.
+
 ## Errors
 
 - **The message can never be read** (changed, unknown session, wrong keys, too many skipped): it is acknowledged
   and shown as "Could not decrypt". Otherwise it would come back at every connection and block the queue.
   The sender is not told, so for them it stays at "Sent".
 - **Anything else** (such as a full disk): it is not acknowledged, and the server sends it again later.
-- **The content is of a type that this version does not know**: it was genuine, so it is saved and confirmed like any
+- **The message has a newer format than this version knows**: it is confirmed, kept encrypted, shown as needing a newer version, and read after an update.
+- **The message is larger than any can be** (32 KiB): it is refused before it is decoded, and shown as "Could not decrypt". The server has the same limit, but the app does not rely on that.
+- **The content is of a type that this version does not know, or has something other than white space as padding**: it was genuine, so it is saved and confirmed like any
   other message, and shown as needing a newer version of the app.
 - **The server sends something that does not follow [API.md](API.md)**, such as a sender name that is not a valid username: it
   is ignored and not acknowledged.
@@ -485,7 +524,7 @@ Files do not change this: they are encrypted once, and only the small message wi
   Someone who records messages today could read them with a future quantum computer.
 - **Raw ECDH results are briefly in JavaScript memory.** Web Crypto cannot join secrets internally. They
   are overwritten after use, but JavaScript cannot guarantee that no copy remains.
-- **One device per user.** A backup brings back the chats, but not the account. If the browser deletes its data,
+- **One device per user,** as long as [several](#several-devices) are switched off. A backup brings back the chats, but not the account. If the browser deletes its data,
   the account is lost.
 
 ### The same

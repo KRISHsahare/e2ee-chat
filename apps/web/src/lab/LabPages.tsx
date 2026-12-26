@@ -1,6 +1,7 @@
-import { type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Player } from './Player.tsx';
 import { ATTACKS } from './attacks.ts';
+import { KEY_LOG } from './key-log-scenarios.ts';
 import { TOPICS } from './topics.ts';
 import type { Walkthrough } from './walkthrough.ts';
 
@@ -18,6 +19,13 @@ const COLLECTIONS = [
     title: 'The protocol, step by step',
     text: 'Watch which keys are made, used and deleted. The codes are short fingerprints of sample keys.',
     walkthroughs: TOPICS,
+  },
+  {
+    name: 'key-log',
+    label: 'Key log',
+    title: 'A log of keys, step by step',
+    text: 'Can everyone see which keys a server hands out? A simulation of an idea that AEGIS does not use.',
+    walkthroughs: KEY_LOG,
   },
 ] as const satisfies {
   name: string;
@@ -70,6 +78,11 @@ function Collection({
     walkthroughs.find((one) => one.id === id) ?? walkthroughs[0];
   const heading = useRef<HTMLHeadingElement>(null);
   const last = useRef(open?.id);
+  /** Watched to the end since this page was opened. */
+  const [watched, setWatched] = useState<ReadonlySet<string>>(new Set());
+  /** Kept from one simulation to the next. */
+  const [speed, setSpeed] = useState(1);
+  const next: Walkthrough | undefined = open && walkthroughs[walkthroughs.indexOf(open) + 1];
   useEffect(() => {
     if (last.current !== open?.id) heading.current?.focus();
     last.current = open?.id;
@@ -80,6 +93,9 @@ function Collection({
       <div className="collection-list">
         <h2>{title}</h2>
         <p>{text}</p>
+        <p className="hint">
+          {watched.size} of {walkthroughs.length} watched
+        </p>
         <nav aria-label={title}>
           <ul>
             {walkthroughs.map((one) => (
@@ -88,14 +104,33 @@ function Collection({
                   href={`#${name}/${one.id}`}
                   aria-current={one.id === open?.id ? 'true' : undefined}
                 >
-                  {one.title}
+                  <span>
+                    {one.title}
+                    {/* Not read out, because the simulation itself begins with it. */}
+                    <span className="hint" aria-hidden>
+                      {one.scenario[0]}
+                    </span>
+                  </span>
+                  {watched.has(one.id) && <span className="watched">Watched</span>}
                 </a>
               </li>
             ))}
           </ul>
         </nav>
       </div>
-      {open && <Player key={open.id} walkthrough={open} heading={heading} />}
+      {open && (
+        <Player
+          key={open.id}
+          walkthrough={open}
+          heading={heading}
+          speed={speed}
+          onSpeed={setSpeed}
+          next={next && { title: next.title, link: `#${name}/${next.id}` }}
+          onEnd={() => {
+            setWatched((before) => (before.has(open.id) ? before : new Set([...before, open.id])));
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -77,6 +77,20 @@
   font-size: var(--text-sm);
 }
 
+.scanner {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+
+.scanner video {
+  inline-size: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-md);
+  background: var(--inset);
+  object-fit: cover;
+}
+
 @media (width < 48rem) {
   .sign-up {
     grid-template-columns: minmax(0, 1fr);

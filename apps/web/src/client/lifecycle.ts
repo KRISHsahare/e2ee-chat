@@ -1,6 +1,6 @@
 /** When keys are replaced and deleted. The times are explained in docs/PROTOCOL.md. */
 import { expireSkippedKeys } from '@e2ee-chat/crypto';
-import type { Session, WriteTransaction } from './schema.ts';
+import { type Session, type WriteTransaction, isReadingMark } from './schema.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
 /** The X3DH specification suggests between a week and a month. */
@@ -11,12 +11,13 @@ export const KEEP_KEYS_MS = 30 * DAY_MS;
 export const MAX_PREKEY_AGE_MS = 45 * DAY_MS;
 export const MAX_SESSIONS = 5;
 
-/** Saves a session, and ends the least used one if a contact has too many. */
+/** Saves a session, and ends the least used one if there are too many with a device. */
 export async function saveSession(tx: WriteTransaction, session: Session): Promise<void> {
   const sessions = tx.objectStore('sessions');
   await sessions.put({ ...session, usedAt: Date.now() });
   // The first is used for sending, on both devices, so it always stays.
-  const [first, ...others] = await sessions.index('byPeer').getAll(session.peer);
+  const device = IDBKeyRange.only([session.peer, session.device]);
+  const [first, ...others] = await sessions.index('byDevice').getAll(device);
   const extra = others.length + 1 - MAX_SESSIONS;
   if (!first || extra <= 0) return;
   const unused = others
@@ -31,8 +32,8 @@ export async function saveSession(tx: WriteTransaction, session: Session): Promi
 
 /** Deletes sessions, and remembers them, so that their first message cannot start them again. */
 export async function endSessions(tx: WriteTransaction, ended: Session[]): Promise<void> {
-  for (const { peer, id } of ended) {
-    await tx.objectStore('sessions').delete([peer, id]);
+  for (const { peer, device, id } of ended) {
+    await tx.objectStore('sessions').delete([peer, device, id]);
     await tx.objectStore('endedSessions').put({ peer, id, endedAt: Date.now() });
   }
 }
@@ -51,6 +52,22 @@ export async function forgetOldKeys(tx: WriteTransaction): Promise<void> {
     const kept = expireSkippedKeys(ratchet, end);
     const lost = ratchet.skippedKeys.length - kept.skippedKeys.length;
     await sessions.put({ ...session, ratchet: kept, lostCount: lostCount + lost });
+  }
+
+  // A contact with a list of devices writes in format 4. Nothing older is on its way any more.
+  for (const { username, listSince = Infinity } of await tx.objectStore('contacts').getAll()) {
+    if (listSince >= end) continue;
+    const device = IDBKeyRange.only([username, '']);
+    await endSessions(tx, await sessions.index('byDevice').getAll(device));
+  }
+
+  // They belong to messages that never came, for example because they were sent before this device
+  // was linked. Changes by others wait for as long as their message can still arrive.
+  const early = tx.objectStore('early');
+  for (const { seq, sentAt, change } of await early.getAll()) {
+    if (sentAt < end || (isReadingMark(change) && sentAt < Date.now() - DAY_MS)) {
+      await early.delete(seq);
+    }
   }
 
   const accounts = tx.objectStore('account');

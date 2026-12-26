@@ -7,8 +7,8 @@ The state on 25 December 2026. **Nothing here is built. It waits for approval.**
 The right side is the real app with only the proposed colours, in a separate test copy. The sizes, the type and the redesigned screens below have not been tried yet.
 
 > **Status, 25 December 2026.** The owner approved this plan with its four recommendations. Steps A, B and C are done, with two differences: tokens for weights, lines and the focus
-> ring were added because the owner asked for them, and the quiet button without a line waits for step D, the first place that needs it. The steps D to G are open. The
-> [design system](AEGIS_DESIGN_SYSTEM.md) describes the result.
+> ring were added because the owner asked for them, and the quiet button without a line waits for step D, the first place that needs it. The steps D to G were
+> done in part 2C, see the [screenshot review](AEGIS_UI_REVIEW.md). The quiet button without a line was not needed. The [design system](AEGIS_DESIGN_SYSTEM.md) describes the result.
 
 ## 1. The idea
 

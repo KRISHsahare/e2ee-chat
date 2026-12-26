@@ -2,11 +2,12 @@
  * Everything this device remembers, in IndexedDB. Private keys are stored as non-extractable
  * CryptoKey objects: the browser saves them, but no script can read their bytes.
  */
-import type { Bytes, PublicIdentity } from '@e2ee-chat/crypto';
+import type { Bytes, PublicIdentity, SignedDeviceList } from '@e2ee-chat/crypto';
 import { type IDBPDatabase, deleteDB, openDB } from 'idb';
-import { BACKUP_STORES, type Backup, collectBackup, restoreBackup } from './backup.ts';
-import type { FileReference, MessageChange } from './content.ts';
-import { toHex } from './encoding.ts';
+import { BACKUP_STORES, type Backup, addHistory, collectBackup, restoreBackup } from './backup.ts';
+import type { CallContent, CallRecord } from './call-content.ts';
+import type { Content, FileReference, MessageChange } from './content.ts';
+import { toBase64 } from './encoding.ts';
 import { IdentityChangedError, SendError, TakenOverError } from './errors.ts';
 import { type Change, type GroupView, outranks, viewGroup } from './groups.ts';
 import {
@@ -26,14 +27,22 @@ import {
   changeMessage,
   checkIdentity,
   contentOf,
+  decideAbout,
   deleteRow,
+  failEntry,
+  failMessage,
+  failWaiting,
   fieldsOf,
   mayManage,
   mergeGroup,
+  messageOf,
+  newMessageId,
   personOf,
   putMessage,
   queue,
   queueLog,
+  queueOwn,
+  queueSent,
   reachOut,
   removeMessage,
   setDelivery,
@@ -49,6 +58,8 @@ import {
   type ConversationSummary,
   DEFAULT_SETTINGS,
   type GroupInfo,
+  type HistoryFile,
+  type LaterMessage,
   type NewPrekey,
   type OneTimePrekey,
   type OutboxEntry,
@@ -64,7 +75,6 @@ import {
   type ShownMessage,
   type SecurityEvent,
   type SecurityEventKind,
-  type Store,
   type StoreName,
   type StoredGroup,
   UPGRADES,
@@ -87,6 +97,9 @@ const MAX_RESULTS = 50;
 const MAX_EVENTS = 500;
 const UNCONFIRMED_AMONG = 200;
 const SEARCH_STEP = 500;
+/** On a linked device, positions below this one are kept free. */
+const ROOM_FOR_HISTORY = 2 ** 32;
+const MAX_LATER = 1000;
 const databaseName = (username: string) => `e2ee-chat:${username}`;
 
 export class KeyStore {
@@ -164,10 +177,80 @@ export class KeyStore {
   }
 
   async markRegistered(): Promise<void> {
+    await this.#changeAccount(({ recoveryProof: _, ...account }) => ({
+      ...account,
+      isRegistered: true,
+    }));
+  }
+
+  /** Saves the newest list of devices, once it was signed here or checked. */
+  async saveDeviceList(deviceList: SignedDeviceList): Promise<void> {
     const tx = await this.#write();
     const accounts = tx.objectStore('account');
     const account = await accounts.get(ACCOUNT_KEY);
-    if (account) await accounts.put({ ...account, isRegistered: true }, ACCOUNT_KEY);
+    if (account) {
+      const ids = idsIn(deviceList);
+      const [own, ...others] = ids;
+      const before = account.deviceList ? idsIn(account.deviceList) : [own];
+      await accounts.put({ ...account, deviceList }, ACCOUNT_KEY);
+      await endSessionsExcept(tx, this.#context.us, ids);
+      // In the same step, so that no device is ever listed without hearing about our contacts.
+      if (!account.linkedTo) {
+        for (const id of others) if (!before.includes(id)) await this.#introduce(tx, id);
+      }
+    }
+    await tx.done;
+  }
+
+  /** A linked device gets the chats too, because the user wants that. */
+  async promiseHistory(device: string): Promise<void> {
+    await this.#changeAccount((account) => ({
+      ...account,
+      historyFor: [...new Set([...(account.historyFor ?? []), device])],
+    }));
+  }
+
+  /** The chats are on the server, or cannot be sent. Then "files" is empty. */
+  async finishHistoryFor(device: string, files: HistoryFile[]): Promise<void> {
+    await this.#changeAccount(
+      (account) => ({
+        ...account,
+        historyFor: (account.historyFor ?? []).filter((one) => one !== device),
+      }),
+      async (tx) => {
+        if (files.length === 0) return;
+        await queueOwn(tx, this.#context.us, { do: 'history', files }, { device });
+      },
+    );
+  }
+
+  async finishHistoryFrom(): Promise<void> {
+    await this.#changeAccount(({ historyFrom: _, ...account }) => account);
+  }
+
+  /** This browser is linked now. What was only needed for that is deleted. */
+  async finishLinking(): Promise<void> {
+    await this.#changeAccount(
+      ({ pendingLink: _, ...account }) => ({ ...account, isRegistered: true }),
+      async (tx) => {
+        // The chats from the first device come later, but belong above everything that arrives here.
+        const messages = tx.objectStore('messages');
+        const marker = { seq: ROOM_FOR_HISTORY, peer: '', id: 'marker' };
+        await messages.put(marker as unknown as ChatMessage);
+        await messages.delete(marker.seq);
+      },
+    );
+  }
+
+  async #changeAccount(
+    change: (account: Account) => Account,
+    alsoDo?: (tx: WriteTransaction) => Promise<void>,
+  ): Promise<void> {
+    const tx = await this.#write();
+    const accounts = tx.objectStore('account');
+    const account = await accounts.get(ACCOUNT_KEY);
+    if (account) await accounts.put(change(account), ACCOUNT_KEY);
+    await alsoDo?.(tx);
     await tx.done;
   }
 
@@ -314,6 +397,14 @@ export class KeyStore {
     return added;
   }
 
+  /** The same for chats from our first device. They go above what this device has already. */
+  async importHistory(backup: Backup): Promise<{ chats: number; messages: number }> {
+    const tx = await this.#write();
+    const added = await addHistory(tx, this.#context.us, backup);
+    await tx.done;
+    return added;
+  }
+
   async contact(username: string): Promise<Contact | undefined> {
     return this.#read('contacts').objectStore('contacts').get(username);
   }
@@ -339,18 +430,20 @@ export class KeyStore {
    * Waiting messages fail in the same transaction. They were written for the old keys, so they must
    * not be sent when the user accepts the new ones. Returns false if this was known already.
    */
-  async blockChangedIdentity(username: string, newIdentity: PublicIdentity): Promise<boolean> {
+  async blockChangedIdentity(
+    username: string,
+    newIdentity: PublicIdentity,
+    isRecovered = false,
+  ): Promise<boolean> {
     const tx = await this.#write();
     const contact = await tx.objectStore('contacts').get(username);
     const isNew = contact !== undefined && !contact.newIdentity;
     if (isNew) {
       const { identity, isVerified: wasVerified = false } = contact;
       const blocked = { username, identity, wasVerified, newIdentity: publicPart(newIdentity) };
-      await tx.objectStore('contacts').put(blocked);
-      for (const entry of await tx.objectStore('outbox').getAll()) {
-        if (entry.peer === username) await failEntry(tx, entry, 'identity_changed');
-      }
-      await failUploads(tx, username, 'identity_changed');
+      // Their list of devices belongs to the old keys.
+      await tx.objectStore('contacts').put({ ...blocked, ...(isRecovered ? { isRecovered } : {}) });
+      await failWaiting(tx, username, 'identity_changed');
     }
     await tx.done;
     return isNew;
@@ -368,11 +461,46 @@ export class KeyStore {
   }
 
   /**
-   * The session to send with. If both users started one at the same moment there are two, and
-   * both devices pick the one with the lowest ID. See docs/PROTOCOL.md.
+   * The session to send with. If both devices started one at the same moment there are two, and
+   * both pick the one with the lowest ID. See docs/PROTOCOL.md.
    */
-  async sendingSession(peer: string): Promise<Session | undefined> {
-    return this.#db.getFromIndex('sessions', 'byPeer', peer);
+  async sendingSession(peer: string, device: string): Promise<Session | undefined> {
+    return this.#db.getFromIndex('sessions', 'byDevice', IDBKeyRange.only([peer, device]));
+  }
+
+  /**
+   * Saves a newer list of a contact's devices, which was checked. Sessions with devices that are
+   * not in it any more end. Returns how many devices are new, and how many are gone.
+   */
+  async saveContactList(
+    username: string,
+    identity: PublicIdentity,
+    deviceList: SignedDeviceList,
+    ids: string[],
+  ): Promise<{ added: number; removed: number }> {
+    const tx = await this.#write();
+    const contacts = tx.objectStore('contacts');
+    await this.#rememberIdentity(tx, username, identity);
+    const contact = await contacts.get(username);
+    if (!contact || contact.newIdentity) {
+      await tx.done;
+      return { added: 0, removed: 0 };
+    }
+    const before = contact.deviceList && idsIn(contact.deviceList);
+    const added = ids.filter((id) => (before ? !before.includes(id) : id !== ids[0])).length;
+    const removed = (before ?? []).filter((id) => !ids.includes(id)).length;
+    await contacts.put({ ...contact, deviceList, listSince: contact.listSince ?? Date.now() });
+    await endSessionsExcept(tx, username, ids);
+    const isShown = (await tx.objectStore('conversations').getKey(username)) !== undefined;
+    for (const [kind, count] of [
+      ['device-added', added],
+      ['device-removed', removed],
+    ] as const) {
+      if (count === 0 || !isShown) continue;
+      await addEvent(tx, username, `event:${crypto.randomUUID()}`, { kind, by: username }, false);
+    }
+    await tx.done;
+    return { added, removed };
   }
 
   /** How many messages from a user were skipped, because later ones arrived without them. */
@@ -410,21 +538,21 @@ export class KeyStore {
   }
 
   /** Reads what is needed to decrypt a message, all from the same moment. */
-  async findKeys(peer: string, sessionId: string, oneTimePrekeyId: number | null) {
+  async findKeys(peer: string, device: string, sessionId: string, oneTimePrekeyId: number | null) {
     const tx = this.#read('sessions', 'contacts', 'oneTimePrekeys', 'endedSessions');
     const [session, contact, oneTimePrekey, ended] = await Promise.all([
-      tx.objectStore('sessions').get([peer, sessionId]),
+      tx.objectStore('sessions').get([peer, device, sessionId]),
       tx.objectStore('contacts').get(peer),
       oneTimePrekeyId === null ? undefined : tx.objectStore('oneTimePrekeys').get(oneTimePrekeyId),
       tx.objectStore('endedSessions').getKey([peer, sessionId]),
     ]);
     await tx.done;
     const hasEnded = ended !== undefined;
-    return { session, identity: contact?.identity, oneTimePrekey, hasEnded };
+    return { session, contact, oneTimePrekey, hasEnded };
   }
 
   /**
-   * Saves a session we started, and the ID of the prekey if that had a date. Throws
+   * Saves a session of format 3 that we started, and the ID of the prekey if that had a date. Throws
    * IdentityChangedError if the peer's keys changed.
    */
   async saveNewSession(
@@ -434,7 +562,7 @@ export class KeyStore {
   ): Promise<void> {
     const tx = await this.#write();
     const contacts = tx.objectStore('contacts');
-    await rememberIdentity(contacts, session.peer, identity);
+    await this.#rememberIdentity(tx, session.peer, identity);
     const contact = await contacts.get(session.peer);
     if (contact && prekeyId !== undefined) await contacts.put({ ...contact, prekeyId });
     await saveSession(tx, session);
@@ -451,13 +579,58 @@ export class KeyStore {
     identity: PublicIdentity,
     usedPrekeyId: number | null,
   ): Promise<Effects> {
+    const { us } = this.#context;
+    const { peer, device, id, sentAt, content } = message;
     const tx = await this.#write();
-    await rememberIdentity(tx.objectStore('contacts'), message.peer, identity);
+    if (peer !== us) await this.#rememberIdentity(tx, peer, identity);
     await saveSession(tx, session);
     if (usedPrekeyId !== null) await tx.objectStore('oneTimePrekeys').delete(usedPrekeyId);
     const effects = await applyIncoming(tx, this.#context, message);
+    // Their app knows only one of our devices. A receipt is about something that was sent from here.
+    const isOnlyForHere = ['own', 'receipt', 'call'].includes(content.type);
+    if (device === undefined && content.type !== 'own' && !isOnlyForHere) {
+      await queueOwn(tx, us, { do: 'passed', from: peer, id, sentAt, content });
+    }
     await tx.done;
     return effects;
+  }
+
+  /** Puts a call message in the outbox. */
+  async queueCall(peer: string, content: CallContent): Promise<void> {
+    const tx = await this.#write();
+    await queue(tx, peer, content);
+    await tx.done;
+  }
+
+  /** Adds a line about a call. It stays as long as the messages of the chat do. */
+  async addCall(
+    peer: string,
+    { isOutgoing, media, result, seconds, at }: CallRecord,
+  ): Promise<void> {
+    const tx = await this.#write();
+    const expiresIn = (await tx.objectStore('timers').get(peer))?.expiresIn ?? undefined;
+    const row = await addMessage(
+      tx,
+      {
+        peer,
+        id: `event:${crypto.randomUUID()}`,
+        status: 'event',
+        text: '',
+        sentAt: at,
+        problem: null,
+        event: {
+          kind: 'call',
+          by: isOutgoing ? this.#context.us : peer,
+          media,
+          result,
+          ...(seconds === undefined ? {} : { seconds }),
+        },
+        ...(expiresIn === undefined ? {} : { expiresIn }),
+      },
+      result === 'missed',
+    );
+    await putMessage(tx, await startTimer(tx, row));
+    await tx.done;
   }
 
   /** Records that a message arrived but could not be decrypted. */
@@ -471,6 +644,42 @@ export class KeyStore {
       await addIncoming(tx, { peer, id, status: 'unreadable', text: '', sentAt, problem });
       if (relation === 'none') await noticeStranger(tx, peer);
     }
+    await tx.done;
+  }
+
+  /**
+   * Keeps a message in a format that this version does not know, for a newer one. The chat says so.
+   * Returns false if there are too many. Then the server has to keep them.
+   */
+  async saveForLater(peer: string, serverId: string, payload: string): Promise<boolean> {
+    const tx = await this.#write();
+    const later = tx.objectStore('later');
+    const hasRoom = (await later.count()) < MAX_LATER;
+    const { isBlocked, relation } = await personOf(tx, peer);
+    if (hasRoom && !isBlocked && relation !== 'declined') {
+      const id = `server:${serverId}`;
+      const row = { peer, id, status: 'unsupported', text: '', sentAt: Date.now() } as const;
+      // The row is there already if our confirmation was lost.
+      if (peer === this.#context.us || (await addIncoming(tx, { ...row, problem: null }))) {
+        await later.add({ peer, id, payload } as LaterMessage);
+        if (relation === 'none' && peer !== this.#context.us) await noticeStranger(tx, peer);
+      }
+    }
+    await tx.done;
+    return hasRoom;
+  }
+
+  async later(): Promise<LaterMessage[]> {
+    return this.#read('later').objectStore('later').getAll();
+  }
+
+  /** It was read after an update, or never can be. */
+  async forgetLater({ seq, peer, id }: LaterMessage, wasRead: boolean): Promise<void> {
+    const tx = await this.#write();
+    await tx.objectStore('later').delete(seq);
+    const row = await tx.objectStore('messages').index('byId').get([peer, id]);
+    if (row && wasRead) await removeMessage(tx, row);
+    else if (row) await putMessage(tx, { ...row, status: 'unreadable', problem: 'unreadable' });
     await tx.done;
   }
 
@@ -497,8 +706,8 @@ export class KeyStore {
       problem: null,
     };
     const status = context.in && recipients.length === 0 ? 'sent' : 'sending';
-    const id = toHex(crypto.getRandomValues(new Uint8Array(16)));
-    const inGroup = context.in ? { id: `${us}:${id}`, from: us, deliveries: {} } : { id: null };
+    const id = newMessageId();
+    const inGroup = context.in ? { id: `${us}:${id}`, from: us, deliveries: {} } : { id };
     const saved = await addMessage(tx, { ...row, ...inGroup, status }, false);
     if (!context.in) await this.#reachOut(tx, chat);
     if (data) await tx.objectStore('files').put({ seq: saved.seq, data });
@@ -510,10 +719,14 @@ export class KeyStore {
 
   /** Puts a message in the outbox, for everyone who is in the chat now. */
   async #queueMessage(tx: WriteTransaction, message: ChatMessage): Promise<ChatMessage> {
-    const { recipients, context } = await audienceOf(tx, this.#context.us, message.peer);
+    const { us } = this.#context;
+    const { recipients, context } = await audienceOf(tx, us, message.peer);
     const content = contentOf(message);
     if (!context.in || message.id === null) {
-      await queue(tx, message.peer, content, { messageSeq: message.seq });
+      const id = message.id ?? newMessageId();
+      const { peer, seq: messageSeq, sentAt } = message;
+      await queue(tx, peer, content, { messageSeq, messageId: id });
+      await queueSent(tx, us, peer, content, { id, sentAt });
       return message;
     }
     const id = message.id.slice(message.id.indexOf(':') + 1);
@@ -525,6 +738,13 @@ export class KeyStore {
         { messageSeq: message.seq, ...options },
       );
     }
+    await queueSent(
+      tx,
+      us,
+      message.peer,
+      { ...content, id, ...context },
+      { sentAt: message.sentAt },
+    );
     const deliveries = Object.fromEntries(recipients.map(({ peer }) => [peer, 'sending' as const]));
     const queued = { ...message, deliveries, status: slowest(deliveries) };
     const next = queued.status === 'sent' ? await startTimer(tx, queued) : queued;
@@ -617,6 +837,7 @@ export class KeyStore {
     for (const { peer, ...options } of recipients) {
       await queue(tx, peer, { type: 'timer', expiresIn, at, ...context }, options);
     }
+    await queueOwn(tx, us, { do: 'timer', chat, by: us, expiresIn, at });
     if (!context.in) await this.#reachOut(tx, chat);
     await tx.done;
   }
@@ -705,6 +926,7 @@ export class KeyStore {
       for (const { peer, ...options } of recipients) {
         await queue(tx, peer, { ...change, ...context }, options);
       }
+      await queueSent(tx, us, chat, { ...change, ...context });
     }
     await tx.done;
     return Boolean(changed);
@@ -759,13 +981,16 @@ export class KeyStore {
     const receipts = await tx.objectStore('receipts').getAll();
     const byChat = Map.groupBy(
       receipts,
-      ({ peer, in: context }) => `${peer}/${context?.group ?? ''}`,
+      ({ peer, device, in: context }) => `${peer}/${device ?? ''}/${context?.group ?? ''}`,
     );
     for (const group of byChat.values()) {
-      const [{ peer, in: context } = { peer: '' }] = group;
+      const [{ peer, device, in: context } = { peer: '' }] = group;
+      // Only the device that wrote the messages shows who got them.
+      const options = device === undefined ? {} : { device };
       for (let start = 0; start < group.length; start += RECEIPTS_PER_MESSAGE) {
         const ids = group.slice(start, start + RECEIPTS_PER_MESSAGE).map(({ id }) => id);
-        await queue(tx, peer, { type: 'receipt', ids, ...(context ? { in: context } : {}) });
+        const content = { type: 'receipt', ids, ...(context ? { in: context } : {}) } as const;
+        await queue(tx, peer, content, options);
       }
     }
     if (receipts.length > 0) await tx.objectStore('receipts').clear();
@@ -774,27 +999,49 @@ export class KeyStore {
     return entries;
   }
 
-  /** Whether an entry is still in the outbox. A key change removes entries. */
-  async isWaiting({ seq }: OutboxEntry): Promise<boolean> {
-    return (await this.#db.getKey('outbox', seq)) !== undefined;
+  /** An entry as it is now, or undefined if it left the outbox. A key change removes entries. */
+  async waiting({ seq }: OutboxEntry): Promise<OutboxEntry | undefined> {
+    return this.#read('outbox').objectStore('outbox').get(seq);
   }
 
   /**
-   * Saves the encrypted form of an outbox entry before it is sent for the first time, together
-   * with the session's new state, so that a message key is never used twice.
+   * Saves the encrypted copies of an outbox entry before they are sent for the first time, together
+   * with the new states of the sessions, so that a message key is never used twice. New sessions
+   * are in it too, so we can always read the reply.
    */
   async saveSealed(
     entry: OutboxEntry,
-    payload: Bytes,
     id: string,
-    session: Session,
+    sessions: Session[],
+    prekeyIds: Record<string, number> = {},
   ): Promise<void> {
+    const { peer } = entry;
     const tx = await this.#write();
-    await saveSession(tx, session);
-    await tx.objectStore('outbox').put({ ...entry, payload });
+    for (const session of sessions) await saveSession(tx, session);
+    const owners = tx.objectStore(peer === this.#context.us ? 'account' : 'contacts');
+    const owner = await owners.get(peer === this.#context.us ? ACCOUNT_KEY : peer);
+    if (owner && Object.keys(prekeyIds).length > 0) {
+      const next = { ...owner, prekeyIds: { ...owner.prekeyIds, ...prekeyIds } };
+      if (peer === this.#context.us)
+        await tx.objectStore('account').put(next as Account, ACCOUNT_KEY);
+      else await tx.objectStore('contacts').put(next as Contact);
+    }
+    await tx.objectStore('outbox').put(entry);
     // The copies of a message to a group have different IDs, so there it has its own.
     const message = await messageOf(tx, entry);
     if (message && !message.deliveries) await putMessage(tx, { ...message, id });
+    await tx.done;
+  }
+
+  /** The server has the copy for one device. */
+  async markCopySent({ seq }: OutboxEntry, device: string): Promise<void> {
+    const tx = await this.#write();
+    const outbox = tx.objectStore('outbox');
+    const entry = await outbox.get(seq);
+    const copies = entry?.copies?.map((copy) =>
+      copy.device === device ? { device, payload: null } : copy,
+    );
+    if (entry && copies) await outbox.put({ ...entry, copies });
     await tx.done;
   }
 
@@ -902,13 +1149,16 @@ export class KeyStore {
     const wanted = query.toLowerCase();
     const found: ChatMessage[] = [];
     const newest = await this.#db.transaction('messages').store.openKeyCursor(null, 'prev');
-    let end = newest?.key ?? 0;
+    let end = newest?.key;
     // In parts, so that the memory never holds the whole history.
-    while (end > 0 && found.length < MAX_RESULTS) {
-      const range = IDBKeyRange.bound(end - SEARCH_STEP, end, true);
+    while (end !== undefined && found.length < MAX_RESULTS) {
+      const start = end - SEARCH_STEP;
+      const range = IDBKeyRange.bound(start, end, true);
       const part = await this.#read('messages').objectStore('messages').getAll(range);
       found.push(...part.reverse().filter(({ text }) => text.toLowerCase().includes(wanted)));
-      end -= SEARCH_STEP;
+      // There can be a large gap below the first message of a linked device.
+      const older = this.#db.transaction('messages').store;
+      end = (await older.openKeyCursor(IDBKeyRange.upperBound(start), 'prev'))?.key;
     }
     return found.slice(0, MAX_RESULTS);
   }
@@ -924,10 +1174,24 @@ export class KeyStore {
       await conversations.put({ ...rest, unread: 0 });
       const first = firstUnread ?? conversation.lastSeq;
       await this.#queueRead(tx, peer, first);
+      await this.#queueSeen(tx, peer, first);
       await this.#startTimers(tx, peer, first);
     }
     await tx.done;
     return hasUnread;
+  }
+
+  /** Our other devices learn it even if the authors do not. */
+  async #queueSeen(tx: WriteTransaction, chat: string, first: number): Promise<void> {
+    const rows = await tx.objectStore('messages').index('byPeer').getAll(allOf(chat, first));
+    const ids = rows.flatMap((row) => {
+      const isNews = isIncoming(row) || row.status === 'event';
+      return isNews && row.id !== null ? [row.id] : [];
+    });
+    for (let start = 0; start < ids.length; start += RECEIPTS_PER_MESSAGE) {
+      const part = ids.slice(start, start + RECEIPTS_PER_MESSAGE);
+      await queueOwn(tx, this.#context.us, { do: 'seen', chat, ids: part });
+    }
   }
 
   /** Messages from others stay for their time from when they are read. */
@@ -943,7 +1207,7 @@ export class KeyStore {
   /** Accepting someone also tells them what we read before that. */
   async #reachOut(tx: WriteTransaction, username: string): Promise<void> {
     const { relation } = await personOf(tx, username);
-    await reachOut(tx, username);
+    await reachOut(tx, this.#context.us, username);
     if (relation !== 'incoming') return;
     const conversation = await tx.objectStore('conversations').get(username);
     if (!conversation) return;
@@ -1014,6 +1278,7 @@ export class KeyStore {
         const isContact = relation === 'accepted' || relation === 'requested';
         if (isContact && !isBlocked) await queue(tx, username, { type: 'profile', name, about });
       }
+      await queueSent(tx, this.#context.us, this.#context.us, { type: 'profile', name, about });
     }
     await tx.done;
   }
@@ -1035,8 +1300,11 @@ export class KeyStore {
     if (relation !== 'accepted' && relation !== 'requested') {
       const isAnswer = relation === 'incoming';
       const kind = isAnswer ? 'contact-accepted' : 'contact-request';
-      await addEvent(tx, username, `event:${crypto.randomUUID()}`, { kind, by: us }, false);
-      await queue(tx, username, { type: 'contact', action: isAnswer ? 'accept' : 'request' });
+      const id = newMessageId();
+      const content = { type: 'contact', action: isAnswer ? 'accept' : 'request' } as const;
+      await addEvent(tx, username, id, { kind, by: us }, false);
+      await queue(tx, username, content, { messageId: id });
+      await queueSent(tx, us, username, content, { id });
       await this.#reachOut(tx, username);
     }
     await tx.done;
@@ -1045,7 +1313,7 @@ export class KeyStore {
   /** Turns down a request, or removes a contact. The other user is not told. */
   async setRelation(username: string, relation: 'declined' | 'none'): Promise<void> {
     const tx = await this.#write();
-    await tx.objectStore('people').put({ ...(await personOf(tx, username)), relation });
+    await decideAbout(tx, this.#context.us, { ...(await personOf(tx, username)), relation });
     await tx.done;
   }
 
@@ -1053,18 +1321,9 @@ export class KeyStore {
   async setBlocked(username: string, isBlocked: boolean): Promise<void> {
     const tx = await this.#write();
     const person = await personOf(tx, username);
-    await tx.objectStore('people').put({
-      ...person,
-      isBlocked,
-      isBlockPending: true,
-      wasBlocked: true,
-    });
-    if (isBlocked) {
-      for (const entry of await tx.objectStore('outbox').getAll()) {
-        if (entry.peer === username) await failEntry(tx, entry, 'blocked');
-      }
-      await failUploads(tx, username, 'blocked');
-    }
+    const change = { isBlocked, isBlockPending: true, wasBlocked: true };
+    await decideAbout(tx, this.#context.us, { ...person, ...change });
+    if (isBlocked) await failWaiting(tx, username, 'blocked');
     await tx.done;
   }
 
@@ -1144,9 +1403,54 @@ export class KeyStore {
     for (const [peer, { identityKey, signingKey }] of everyone) {
       if ((await personOf(tx, peer)).isBlocked) continue;
       const changes = before?.members.has(peer) ? added : all;
-      await queueLog(tx, peer, id, changes, { identityKey, signingKey });
+      await queueLog(tx, us, peer, id, changes, { expects: { identityKey, signingKey } });
     }
+    await queueLog(tx, us, us, id, added);
     await tx.done;
+  }
+
+  /** Tells a new device of ours who our contacts are, and about our groups, so that it can work. */
+  async #introduce(tx: WriteTransaction, device: string): Promise<void> {
+    const { us } = this.#context;
+    const send = (own: Extract<Content, { type: 'own' }>['own']) =>
+      queueOwn(tx, us, own, { device });
+    const { name, about } =
+      (await tx.objectStore('settings').get(SETTINGS_KEY)) ?? DEFAULT_SETTINGS;
+    const sent = { do: 'sent', chat: us, id: newMessageId(), sentAt: Date.now() } as const;
+    if (name !== '' || about !== '')
+      await send({ ...sent, content: { type: 'profile', name, about } });
+    for (const { username, identity, newIdentity } of await tx.objectStore('contacts').getAll()) {
+      // While new keys are not accepted, the other device should see and ask for itself.
+      if (!newIdentity) await send({ do: 'keys', username, keys: encodeKeys(identity) });
+    }
+    for (const person of await tx.objectStore('people').getAll()) {
+      const { username, relation, isBlocked, name: theirs, about: aboutThem } = person;
+      await send({
+        do: 'person',
+        person: { username, relation, isBlocked, name: theirs, about: aboutThem },
+      });
+    }
+    for (const { id, changes, restoredFrom } of await tx.objectStore('groups').getAll()) {
+      if (!restoredFrom) await queueLog(tx, us, us, id, changes, { device });
+    }
+    for (const { chat, by, expiresIn, at } of await tx.objectStore('timers').getAll()) {
+      await send({ do: 'timer', chat, by, expiresIn, at });
+    }
+  }
+
+  /** Saves a user's identity on first use, and after that only checks it. */
+  async #rememberIdentity(
+    tx: WriteTransaction,
+    username: string,
+    identity: PublicIdentity,
+  ): Promise<void> {
+    const contacts = tx.objectStore('contacts');
+    const contact = await contacts.get(username);
+    checkIdentity(username, contact?.identity, identity);
+    if (contact) return;
+    await contacts.put({ username, identity: publicPart(identity) });
+    // Our other devices may never hear from them directly.
+    await queueOwn(tx, this.#context.us, { do: 'keys', username, keys: encodeKeys(identity) });
   }
 
   #read(...stores: StoreName[]): WriteTransaction {
@@ -1171,16 +1475,23 @@ async function checkOwner(tx: WriteTransaction, ownerId: string): Promise<void> 
   }
 }
 
-/** Saves a user's identity on first use, and after that only checks it. */
-async function rememberIdentity(
-  contacts: Store<'contacts'>,
-  username: string,
-  identity: PublicIdentity,
-): Promise<void> {
-  const contact = await contacts.get(username);
-  checkIdentity(username, contact?.identity, identity);
-  if (!contact) await contacts.put({ username, identity: publicPart(identity) });
+/** Sessions with devices that are not listed any more end. Those of format 3 stay. */
+async function endSessionsExcept(tx: WriteTransaction, peer: string, ids: string[]): Promise<void> {
+  const sessions = await tx.objectStore('sessions').index('byPeer').getAll(peer);
+  await endSessions(
+    tx,
+    sessions.filter(({ device }) => device !== '' && !ids.includes(device)),
+  );
 }
+
+/** Only for lists that were checked before they were saved. */
+const idsIn = ({ body }: SignedDeviceList): string[] =>
+  (JSON.parse(body) as { devices: { id: string }[] }).devices.map(({ id }) => id);
+
+const encodeKeys = ({ identityKey, signingKey }: PublicIdentity) => ({
+  identityKey: toBase64(identityKey),
+  signingKey: toBase64(signingKey),
+});
 
 function publicPart({ identityKey, signingKey }: PublicIdentity): PublicIdentity {
   return { identityKey, signingKey };
@@ -1203,31 +1514,3 @@ const isUndelivered = ({ status, serverUntil }: ChatMessage) =>
 /** Only for showing: the status stays, because a late confirmation still counts. */
 const markUndelivered = (message: ChatMessage): ShownMessage =>
   isUndelivered(message) ? { ...message, isUndelivered: true } : message;
-
-const messageOf = async (tx: WriteTransaction, { messageSeq }: OutboxEntry) =>
-  messageSeq === null ? undefined : tx.objectStore('messages').get(messageSeq);
-
-async function failEntry(
-  tx: WriteTransaction,
-  entry: OutboxEntry,
-  problem: Problem,
-): Promise<void> {
-  await tx.objectStore('outbox').delete(entry.seq);
-  const message = await messageOf(tx, entry);
-  if (message) await setDelivery(tx, message, entry.peer, 'failed', problem);
-}
-
-/** Gives up on a message whose file is not on the server yet. */
-const failMessage = (tx: WriteTransaction, message: ChatMessage, problem: Problem) =>
-  putMessage(tx, { ...message, status: 'failed', problem });
-
-/** Files that wait to be uploaded for one user were meant for the keys they had then. */
-async function failUploads(tx: WriteTransaction, peer: string, problem: Problem): Promise<void> {
-  const uploads = tx.objectStore('uploads');
-  for (const seq of await uploads.getAllKeys()) {
-    const message = await tx.objectStore('messages').get(seq);
-    if (message?.peer !== peer) continue;
-    await uploads.delete(seq);
-    await failMessage(tx, message, problem);
-  }
-}

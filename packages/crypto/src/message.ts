@@ -1,7 +1,11 @@
-/** Encrypted message format, version 3. The layout is documented in docs/MESSAGE_FORMAT.md. */
+/**
+ * Encrypted message formats: version 3 between two users, and version 4 between two devices. The layout is
+ * documented in docs/MESSAGE_FORMAT.md.
+ */
 import { type Encrypted, IV_BYTES, TAG_BYTES, decrypt, encrypt } from './aes-gcm.ts';
 import { type Bytes, concatBytes, fromUtf8, utf8 } from './bytes.ts';
-import { DecryptionError, InvalidMessageError } from './errors.ts';
+import { deviceIdOf, fromHex, toHex } from './device-list.ts';
+import { DecryptionError, InvalidMessageError, UnknownVersionError } from './errors.ts';
 import { type Handshake, type PublicIdentity, SESSION_ID_BYTES } from './handshake.ts';
 import {
   type RatchetHeader,
@@ -10,11 +14,15 @@ import {
   receivingKeyFor,
 } from './ratchet.ts';
 
+/** What is sent to accounts that have no signed list of devices. */
 export const PROTOCOL_VERSION = 3;
+const DEVICE_VERSION = 4;
+export type MessageVersion = typeof PROTOCOL_VERSION | typeof DEVICE_VERSION;
 
 const TYPE_HANDSHAKE = 1;
 const TYPE_SESSION = 2;
 const MESSAGE_ID_BYTES = 16;
+const DEVICE_ID_BYTES = 16;
 const TIMESTAMP_BYTES = 8;
 const MAX_USER_ID_BYTES = 255;
 const PUBLIC_KEY_BYTES = 65;
@@ -30,6 +38,8 @@ export interface Participants {
 export interface MessageContext extends Participants {
   sender: PublicIdentity;
   recipient: PublicIdentity;
+  /** The keys of both devices. With them, the message has format 4, and the ones above are the accounts'. */
+  devices?: { sender: PublicIdentity; recipient: PublicIdentity };
 }
 
 /**
@@ -41,11 +51,13 @@ export type SessionReference =
 
 /** Readable by the server, but authenticated: changing it makes decryption fail. */
 export interface MessageHeader extends Participants {
-  version: typeof PROTOCOL_VERSION;
+  version: MessageVersion;
   /** 16 random bytes. Store the IDs you have seen, and drop repeats to stop replays. */
   messageId: Bytes;
   /** The sender's clock, in milliseconds since 1970. */
   sentAt: number;
+  /** The IDs of both devices. Only in format 4. */
+  devices?: { sender: string; recipient: string };
   session: SessionReference;
   /** Which key of the session was used. */
   ratchet: RatchetHeader;
@@ -71,20 +83,27 @@ export interface ParsedMessage extends Encrypted {
   headerBytes: Bytes;
 }
 
-/** Encrypts text with the session's next key. */
+/**
+ * Encrypts text with the session's next key. The copies of one message for several devices can get
+ * the same ID.
+ */
 export async function sealMessage(
   state: RatchetState,
   context: MessageContext,
   session: SessionReference,
   text: string,
+  messageId: Bytes = crypto.getRandomValues(new Uint8Array(MESSAGE_ID_BYTES)),
 ): Promise<SealedMessage> {
+  if (messageId.length !== MESSAGE_ID_BYTES) throw new RangeError('Message IDs must be 16 bytes');
+  const devices = await deviceIdsOf(context);
   const next = await nextSendingKey(state);
   const headerBytes = encodeHeader({
-    version: PROTOCOL_VERSION,
-    messageId: crypto.getRandomValues(new Uint8Array(MESSAGE_ID_BYTES)),
+    version: devices ? DEVICE_VERSION : PROTOCOL_VERSION,
+    messageId,
     sentAt: Date.now(),
     senderId: context.senderId,
     recipientId: context.recipientId,
+    ...(devices ? { devices } : {}),
     session,
     ratchet: next.header,
   });
@@ -110,7 +129,13 @@ export async function openMessage(
   const { messageKey, commit } = await receivingKeyFor(state, header.ratchet);
   const aad = associatedData(parsed.headerBytes, expected);
   const plaintext = await decrypt(messageKey, parsed, aad);
-  if (header.senderId !== expected.senderId || header.recipientId !== expected.recipientId) {
+  const devices = await deviceIdsOf(expected);
+  if (
+    header.senderId !== expected.senderId ||
+    header.recipientId !== expected.recipientId ||
+    header.devices?.sender !== devices?.sender ||
+    header.devices?.recipient !== devices?.recipient
+  ) {
     throw new DecryptionError('Message is not from and to the expected participants');
   }
   return { header, text: decodeText(plaintext, 'Text'), state: await commit() };
@@ -159,14 +184,19 @@ export function parseMessage(message: Bytes): ParsedMessage {
   };
 
   const version = readByte();
-  if (version !== PROTOCOL_VERSION) {
-    throw new InvalidMessageError(`Unsupported message version: ${String(version)}`);
+  if (version !== PROTOCOL_VERSION && version !== DEVICE_VERSION) {
+    const UnsupportedError = version > DEVICE_VERSION ? UnknownVersionError : InvalidMessageError;
+    throw new UnsupportedError(`Unsupported message version: ${String(version)}`);
   }
   const messageId = read(MESSAGE_ID_BYTES);
   const sentAt = Number(new DataView(read(TIMESTAMP_BYTES).buffer).getBigUint64(0));
   if (!Number.isSafeInteger(sentAt)) throw new InvalidMessageError('Timestamp is out of range');
   const senderId = readUserId();
   const recipientId = readUserId();
+  const devices =
+    version === DEVICE_VERSION
+      ? { sender: toHex(read(DEVICE_ID_BYTES)), recipient: toHex(read(DEVICE_ID_BYTES)) }
+      : undefined;
   const session = readSession();
   const ratchet = {
     ratchetKey: read(PUBLIC_KEY_BYTES),
@@ -180,20 +210,39 @@ export function parseMessage(message: Bytes): ParsedMessage {
   if (ciphertext.length < TAG_BYTES) throw new InvalidMessageError('Message is too short');
 
   return {
-    header: { version, messageId, sentAt, senderId, recipientId, session, ratchet },
+    header: {
+      version,
+      messageId,
+      sentAt,
+      senderId,
+      recipientId,
+      ...(devices ? { devices } : {}),
+      session,
+      ratchet,
+    },
     headerBytes,
     iv,
     ciphertext,
   };
 }
 
+async function deviceIdsOf({ devices }: MessageContext) {
+  if (!devices) return undefined;
+  const [sender, recipient] = await Promise.all([
+    deviceIdOf(devices.sender),
+    deviceIdOf(devices.recipient),
+  ]);
+  return { sender, recipient };
+}
+
 /**
- * The header, then both users' public keys. Binding the keys means decryption fails if the two
- * sides disagree about who is talking. All four keys have a fixed length, so there is only one
- * way to split the result.
+ * The header, then the public keys of both users, and in format 4 those of both devices. Binding the
+ * keys means decryption fails if the two sides disagree about who is talking. All keys have a fixed
+ * length and the version is in the header, so there is only one way to split the result.
  */
-function associatedData(headerBytes: Bytes, { sender, recipient }: MessageContext): Bytes {
-  const keys = [sender.identityKey, sender.signingKey, recipient.identityKey, recipient.signingKey];
+function associatedData(headerBytes: Bytes, { sender, recipient, devices }: MessageContext): Bytes {
+  const parties = [sender, recipient, ...(devices ? [devices.sender, devices.recipient] : [])];
+  const keys = parties.flatMap(({ identityKey, signingKey }) => [identityKey, signingKey]);
   if (keys.some((key) => key.length !== PUBLIC_KEY_BYTES)) {
     throw new RangeError('Identity keys must be 65 bytes');
   }
@@ -209,6 +258,7 @@ function encodeHeader(header: MessageHeader): Bytes {
     sentAt,
     encodeUserId(header.senderId),
     encodeUserId(header.recipientId),
+    ...(header.devices ? [fromHex(header.devices.sender), fromHex(header.devices.recipient)] : []),
     encodeSession(header.session),
     header.ratchet.ratchetKey,
     encodeUint32(header.ratchet.counter),

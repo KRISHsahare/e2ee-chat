@@ -62,9 +62,10 @@
   gap: var(--space-3);
   min-block-size: var(--target);
   max-inline-size: 100%;
-  padding: var(--space-1) 0;
+  padding: var(--space-2) var(--space-3);
   border: 0;
-  background: none;
+  border-radius: var(--radius-sm);
+  background: var(--inset);
   color: inherit;
   text-align: start;
   cursor: pointer;
@@ -295,6 +296,10 @@
   max-block-size: calc(100dvh - 7rem);
   margin-inline: auto;
   border-radius: var(--radius-sm);
+}
+
+.is-next > .icon {
+  transform: scaleX(-1);
 }
 
 /* What is about to be sent */

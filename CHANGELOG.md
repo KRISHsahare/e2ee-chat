@@ -17,12 +17,32 @@ The project is now called AEGIS. The next release will be 2.0.
   own keys, and notes about missing messages
 - **Security center** with open warnings, a timeline and a report
 - **Security Lab:** eight attacks step by step, and an explanation of each part of the encryption
+- **Security Lab:** a simulated log of keys, with Merkle trees, proofs, two views and a witness, in ten scenarios. The chat does not have one ([more](docs/KEY_TRANSPARENCY_LAB.md))
+- **Command palette** with Ctrl K or ⌘ K for chats, pages and actions, and a column of chats that can be made narrow
+- **First steps** for new accounts, also on phones, a line above the first new message, a button back to the newest one, and arrows between pictures
 - **For operators:** HTTPS with Caddy, metrics and alerts for Prometheus, `backup-command` to create, check and restore backups, a nightly backup script, limits for storage and memory
+- **The server is prepared for several devices** for each account: signed device lists, and prekeys, logins and waiting messages for each device. It still accepts one.
+  The database is changed at the first start. Make a backup before, because older servers cannot open it afterwards
+- **Several browsers for one account, switched off:** linked with a code or QR code and a number to compare. Each has its own keys, and gets and sends every message, also in groups. Earlier chats can be copied, a lost
+  browser can be removed, and a recovery file brings an account back. It stays off until someone independent has reviewed it ([guide](docs/DEVICE_LINKING_USER_GUIDE.md))
+- **Voice and video calls between two contacts, switched off:** encrypted from browser to browser, through a relay so that contacts do not see each other's address. They stay off until someone independent has reviewed them
+  ([report](docs/CALLING_IMPLEMENTATION_REPORT.md)). For operators, `compose.relay.yaml` starts a relay on a test server ([guide](docs/TEST_SERVER_GUIDE.md))
+- **Padding:** the server sees only one of seven sizes for every message, so "Yes" looks like "No", and a short text like a receipt. Older versions can read them. The longest text is a little shorter now ([report](docs/MESSAGE_PADDING_REPORT.md))
+- The app refuses messages above 32 KiB itself. Before, a hostile server could fill the storage of a device with them
+- **Outdated pages:** a page that was open during an update can be asked to reload. Until then it neither sends nor confirms anything, so nothing is lost
+- Messages in a format that this version does not know are kept, and read after an update
 - Documents: architecture, deployment, testing, contributing and the final audit
 
 ### Changed
 
+- **The app asks before something is lost:** declining a request, removing a contact or a group member, and deleting a recording of more than 10 seconds
+- It says when copying, forwarding or deleting a chat has worked, and when it looks for someone, creates a group or reads the logins
+- A double click on "Create group" no longer makes two groups
+- The search and the palette also find contacts whose chat was deleted, and the palette knows "Passphrase", "Backup" and "Keyboard shortcuts"
+- A notice stays while the mouse or the keyboard is on it, and a chat says if the server does not know about a block yet. After a short network failure the app now tells the server again at once, and not only with the next connection
 - New design for phones, tablets and desktops, in light and dark
+- Settings have three pages: Account, Preferences and Privacy. Old links open Account
+- Phones: an answer with a long quote is no longer cut off, and each week of the event chart has its own row
 - New colours: indigo for your messages and actions, green only for what was checked, amber for warnings. They follow the system's setting for more contrast
 - The buttons of long dialogs stay visible, also "Mark as verified", and icons show their name to the mouse and the keyboard
 - Phones: a tap leaves no hover colour behind, fields do not zoom the page, pulling down does not reload it, and the browser's bars follow the theme
@@ -32,6 +52,13 @@ The project is now called AEGIS. The next release will be 2.0.
 - Reactions sit on the edge of the message, so they hardly move the others, and a new one from someone else fades in
 - Voice messages: the bars darken smoothly, play and pause fade into each other, and the clock appears only if loading takes a moment
 - Dialogs fade out in Chrome and Edge instead of disappearing in one frame. Opened or closed with the keyboard, they are there or gone at once
+- The dialogs for the timer and for files fade out like the others. The command palette, the next picture and a chat on a phone are there at once
+- After the name of one icon, the mouse sees the next one without waiting
+- Security Lab: the end of a simulation is announced after its result, not before. "Play" also leaves time to read the cards
+- Security Lab: "Device compromise" shows how the key of an old message is deleted before the thief comes, and Bob's answers
+- Security Lab: "Forward secrecy" and "Removing a device" are new, "Device compromise" also shows the server, and each attack has a summary
+- Security Lab: restart, speed, arrow keys, "Try again" after an error, and on phones the buttons stay in reach
+- Notifications closed with the keyboard are gone at once
 - On wide screens, the details of a chat slide in from the right. With the keyboard, they are there at once
 - Scripts and styles are sent compressed and kept by the browser. The app needs 124 KB of JavaScript instead of 471 KB on the first visit
 - The server reuses its database queries, and passes on about 10 % more messages

@@ -18,6 +18,8 @@
   /* Something inside a message, and the page behind a dialog */
   --inset: light-dark(rgb(20 25 60 / 9%), rgb(0 0 0 / 24%));
   --backdrop: rgb(0 0 0 / 55%);
+  /* Around the picture of a video call */
+  --film: light-dark(#000000, #000000);
 
   --ink: light-dark(#141926, #e6e9f1);
   --ink-soft: light-dark(#4c566a, #a1a9bb);
@@ -52,6 +54,9 @@
   --avatar-3-ink: light-dark(#46203f, #efd3e8);
   --avatar-4: light-dark(#c9dde2, #27404a);
   --avatar-4-ink: light-dark(#12353f, #cbe4ec);
+
+  --avatar-5: light-dark(#dcd5ee, #393152);
+  --avatar-5-ink: light-dark(#2f2256, #ddd4f5);
 
   /* Lines */
   --line: light-dark(#d2d7e2, #2a3140);

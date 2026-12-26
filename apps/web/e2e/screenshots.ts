@@ -46,7 +46,10 @@ async function signUp(page: Page, username: string) {
 }
 
 async function openChat(page: Page, peer: string) {
-  await page.getByLabel('Find someone by username').fill(peer);
+  const field = page.getByLabel('Find someone by username');
+  if (!(await field.isVisible()))
+    await page.getByRole('button', { name: 'New chat or group' }).click();
+  await field.fill(peer);
   await page.keyboard.press('Enter');
   await page.getByLabel(`Message to ${peer}`).waitFor();
 }
@@ -60,7 +63,11 @@ async function say(page: Page, peer: string, text: string) {
   await article(page, text).waitFor();
 }
 
-const shoot = (page: Page, name: string) => page.screenshot({ path: `${folder}/${name}.png` });
+async function shoot(page: Page, name: string) {
+  // Otherwise the last pressed button shows its name.
+  await page.mouse.move(0, 0);
+  await page.screenshot({ path: `${folder}/${name}.png` });
+}
 
 const browser = await chromium.launch({ channel: 'chrome' });
 try {

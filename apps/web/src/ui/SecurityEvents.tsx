@@ -151,7 +151,9 @@ export function SecurityEvents({
       <EventChart events={matching} now={now} day={day} onPick={setDay} />
       <div className="found">
         <p role="status">
-          {countOf(chosen.length, 'event')}
+          {events.length === 0
+            ? 'Nothing yet. Changed keys, missing messages and unknown logins are listed here.'
+            : countOf(chosen.length, 'event')}
           {day !== null && ` on ${formatDay(day)}`}
         </p>
         {isFiltered && (

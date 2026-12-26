@@ -11,14 +11,14 @@ Effort is relative: S is one small change, M a few files, L a whole part, XL sev
 
 ### P0: data safety, security and compatibility blockers
 
-| ID      | Task                                                         | Effort | Waits for         |
-| ------- | ------------------------------------------------------------ | ------ | ----------------- |
-| SAFE-01 | No names in system notifications when names are switched off | S      |                   |
-| SAFE-02 | The server tells outdated pages to reload                    | M      |                   |
-| SAFE-03 | The check of a server backup notices changed content         | S      |                   |
-| SAFE-04 | CI checks that the data came back after a restore            | S      |                   |
-| SAFE-05 | Protect `main`                                               | S      | **Owner only**    |
-| GATE-01 | Decide on the protocol: own or library                       | M      | **Owner decides** |
+| ID      | Task                                                         | Effort | Waits for              |
+| ------- | ------------------------------------------------------------ | ------ | ---------------------- |
+| SAFE-01 | No names in system notifications when names are switched off | S      |                        |
+| SAFE-02 | The server tells outdated pages to reload                    | M      |                        |
+| SAFE-03 | The check of a server backup notices changed content         | S      |                        |
+| SAFE-04 | CI checks that the data came back after a restore            | S      |                        |
+| SAFE-05 | Protect `main`                                               | S      | **Owner only**         |
+| GATE-01 | Decide on the protocol: own or library                       | M      | **Done:** own protocol |
 
 ### P1: essential missing product capabilities
 
@@ -40,9 +40,9 @@ Effort is relative: S is one small change, M a few files, L a whole part, XL sev
 
 | ID      | Task                                                      | Effort | Waits for           |
 | ------- | --------------------------------------------------------- | ------ | ------------------- |
-| LAB-01  | Several messages in one step                              | S      |                     |
-| LAB-02  | A step for forward secrecy                                | S      | LAB-01              |
-| LAB-03  | A key log, marked as a simulation                         | M      |                     |
+| LAB-01  | Several messages in one step. Done                        | S      |                     |
+| LAB-02  | A step for forward secrecy. Done                          | S      | LAB-01              |
+| LAB-03  | A key log, marked as a simulation. Done                   | M      |                     |
 | PWA-01  | Install AEGIS as an app                                   | S      | Decision 5          |
 | PWA-02  | Open the page without a connection                        | M      | Decision 5, SAFE-02 |
 | UX-01   | "Blocked" says whether the server knows it                | S      |                     |
@@ -57,14 +57,14 @@ Effort is relative: S is one small change, M a few files, L a whole part, XL sev
 
 ### P3: optional advanced features
 
-| ID      | Task                                        | Effort | Waits for                  |
-| ------- | ------------------------------------------- | ------ | -------------------------- |
-| PUSH-01 | Push notifications without content          | L      | Decision 4, PWA-02         |
-| AI-01   | One helpful task that runs on the device    | L      | Decision 3                 |
-| CALL-01 | Voice and video calls                       | XL     | Decision 6, a relay server |
-| VER-01  | Scan a safety number inside the app         | M      | Opening the camera         |
-| KEY-01  | Unlock with a passkey                       | M      |                            |
-| OPS-03  | Compressed scripts with something after `?` | S      |                            |
+| ID      | Task                                                                            | Effort | Waits for                  |
+| ------- | ------------------------------------------------------------------------------- | ------ | -------------------------- |
+| PUSH-01 | Push notifications without content                                              | L      | Decision 4, PWA-02         |
+| AI-01   | One helpful task that runs on the device                                        | L      | Decision 3                 |
+| CALL-01 | Voice and video calls ([built, switched off](CALLING_IMPLEMENTATION_REPORT.md)) | XL     | Decision 6, a relay server |
+| VER-01  | Scan a safety number inside the app                                             | M      | Opening the camera         |
+| KEY-01  | Unlock with a passkey                                                           | M      |                            |
+| OPS-03  | Compressed scripts with something after `?`                                     | S      |                            |
 
 ### Open rows of the matrix without a task of their own
 

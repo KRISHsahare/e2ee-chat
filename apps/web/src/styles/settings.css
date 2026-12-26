@@ -1,12 +1,39 @@
 .settings {
   overflow-y: auto;
-  padding-inline: clamp(1rem, 3vw, 2rem);
+  /* Every page starts at the same place, however wide its content is. */
+  padding-inline: max(clamp(1rem, 3vw, 2rem), (100% - 68rem) / 2);
   background: var(--surface);
 }
 
-.settings > :where(:not(dialog)) {
+.settings > :where(form, footer) {
   max-inline-size: 36rem;
-  margin-inline: auto;
+}
+
+/* With enough room, the titles stand beside what they are about. */
+@media (width >= 76rem) {
+  .settings:not(.security) > section {
+    grid-template-columns: 14rem minmax(0, 36rem);
+    column-gap: var(--space-6);
+
+    > * {
+      grid-column: 2;
+    }
+
+    > h3 {
+      grid-column: 1;
+      grid-row: 1;
+    }
+  }
+
+  .settings:not(.security) > section + section {
+    border-block-start: var(--border);
+  }
+}
+
+@media (width < 76rem) {
+  .settings:not(.security) > section {
+    max-inline-size: 36rem;
+  }
 }
 
 .settings-header {
@@ -176,6 +203,14 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding-block: var(--space-3);
+}
+
+.logins > li > p {
+  flex: 1;
+}
+
+.logins > li > .icon {
+  color: var(--ink-soft);
 }
 
 .logins .hint {
