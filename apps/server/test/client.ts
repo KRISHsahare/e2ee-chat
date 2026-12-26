@@ -17,7 +17,7 @@ export const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base
 export const fromBase64 = (text: string) => new Uint8Array(Buffer.from(text, 'base64'));
 
 export interface ServerMessage {
-  type: 'message' | 'queued' | 'error' | 'prekeys' | 'typing' | 'online' | 'login';
+  type: 'message' | 'queued' | 'error' | 'prekeys' | 'typing' | 'online' | 'login' | 'devices';
   remaining?: number;
   id?: string;
   ref?: string;
@@ -26,6 +26,8 @@ export interface ServerMessage {
   queuedAt?: number;
   expiresAt?: number;
   error?: string;
+  number?: number;
+  list?: number;
 }
 
 export interface Bundle {
@@ -53,8 +55,10 @@ export async function createPrekeys(firstId: number, count: number) {
 
 export class Client {
   readonly username: string;
-  readonly address: string;
+  address: string;
   cookie = '';
+  /** Only for linked devices. Without it, the server takes the first one. */
+  deviceId: string | undefined;
   socket: WebSocket | undefined;
   /** How many one-time prekeys the server said are left, each time it did. */
   readonly prekeyNotices: number[] = [];
@@ -98,6 +102,10 @@ export class Client {
     return this.#identity.privateKey;
   }
 
+  get signingPrivateKey(): CryptoKey {
+    return this.#signing.privateKey;
+  }
+
   async post(path: string, body?: unknown, headers: Record<string, string> = {}) {
     return this.request('POST', path, body, headers);
   }
@@ -120,6 +128,27 @@ export class Client {
     });
   }
 
+  /** The public half of the two keys that belong to this device. */
+  async identity() {
+    const identityKey = await exportPublicKey(this.#identity.publicKey);
+    return {
+      identityKey: toBase64(identityKey),
+      signingKey: toBase64(await exportPublicKey(this.#signing.publicKey)),
+      identityKeySignature: toBase64(
+        await sign(this.#signing.privateKey, 'ecdhPublicKey', identityKey),
+      ),
+    };
+  }
+
+  /** Signs under a label that packages/crypto does not have yet. */
+  async signAs(label: string, data: Uint8Array): Promise<string> {
+    const signed = Buffer.concat([Buffer.from(`${label}\0`), data]);
+    const algorithm = { name: 'ECDSA', hash: 'SHA-256' };
+    return toBase64(
+      new Uint8Array(await crypto.subtle.sign(algorithm, this.#signing.privateKey, signed)),
+    );
+  }
+
   /** The public keys to register with. */
   async registration(prekeys = 1) {
     const identityKey = await exportPublicKey(this.#identity.publicKey);
@@ -140,7 +169,10 @@ export class Client {
   }
 
   async requestChallenge(): Promise<string> {
-    const response = await this.post('/api/login/challenge', { username: this.username });
+    const response = await this.post('/api/login/challenge', {
+      username: this.username,
+      ...this.#device(),
+    });
     return ((await response.json()) as { challenge: string }).challenge;
   }
 
@@ -156,8 +188,13 @@ export class Client {
     return { username: this.username, challenge, signature: toBase64(signature) };
   }
 
+  #device() {
+    return this.deviceId === undefined ? {} : { deviceId: this.deviceId };
+  }
+
   async logIn(): Promise<Response> {
-    const body = await this.signChallenge(await this.requestChallenge());
+    const signed = await this.signChallenge(await this.requestChallenge());
+    const body = { ...signed, ...this.#device() };
     const response = await this.post('/api/login', body);
     this.cookie = response.headers.get('set-cookie')?.split(';')[0] ?? '';
     return response;
@@ -170,8 +207,8 @@ export class Client {
   }
 
   /** Opens the WebSocket. Rejects if the server refuses. */
-  async connect(headers: Record<string, string> = {}): Promise<void> {
-    const socket = new WebSocket(`ws://${this.address}/ws`, {
+  async connect(headers: Record<string, string> = {}, query = ''): Promise<void> {
+    const socket = new WebSocket(`ws://${this.address}/ws${query}`, {
       headers: { Origin: ORIGIN, Cookie: this.cookie, ...headers },
     });
     this.socket = socket;
@@ -200,8 +237,13 @@ export class Client {
   }
 
   /** Sends a payload and waits for the server to confirm it is queued. */
-  async send(to: string, payload: Uint8Array): Promise<ServerMessage> {
-    this.sendRaw({ type: 'send', ref: crypto.randomUUID(), to, payload: toBase64(payload) });
+  async send(
+    to: string,
+    payload: Uint8Array,
+    device?: { id: string; list: number },
+  ): Promise<ServerMessage> {
+    const message = { type: 'send', ref: crypto.randomUUID(), to, payload: toBase64(payload) };
+    this.sendRaw({ ...message, ...(device ? { device } : {}) });
     return this.next();
   }
 

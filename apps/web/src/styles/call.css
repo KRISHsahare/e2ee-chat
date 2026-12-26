@@ -1,0 +1,233 @@
+/* A call: a window over the app, or a small bar while the user does something else. */
+
+.call {
+  inline-size: min(26rem, calc(100vw - 2rem));
+  max-inline-size: none;
+  block-size: min(30rem, calc(100dvh - 2rem));
+  max-block-size: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+.call.has-picture {
+  inline-size: min(56rem, calc(100vw - 2rem));
+  block-size: min(44rem, calc(100dvh - 2rem));
+}
+
+.call-stage {
+  display: grid;
+  grid-template-rows: auto minmax(5rem, 1fr) auto;
+  block-size: 100%;
+  overflow-y: auto;
+  background: var(--raised);
+}
+
+.call-view {
+  display: grid;
+  position: relative;
+  place-items: center;
+  min-block-size: 0;
+}
+
+.call-theirs {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  background: var(--film);
+  object-fit: contain;
+}
+
+.call-theirs[hidden] {
+  display: none;
+}
+
+.call-head,
+.call-foot {
+  padding: var(--space-4);
+}
+
+.call-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.call-head h2 {
+  margin: 0;
+}
+
+.call-head p,
+.call-time {
+  color: var(--ink-soft);
+}
+
+.call-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.call-foot {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  text-align: center;
+}
+
+.call-ours {
+  position: absolute;
+  inset-block-start: var(--space-3);
+  inset-inline-end: var(--space-3);
+  inline-size: min(11rem, 30%);
+  border: var(--border);
+  border-radius: var(--radius-md);
+  background: var(--film);
+}
+
+.call-ours.is-mirror {
+  transform: scaleX(-1);
+}
+
+.call-protection,
+.call-warning {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  text-align: start;
+}
+
+.call-protection.is-compared > .icon {
+  color: var(--good);
+}
+
+.call-warning {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.call-end {
+  max-inline-size: 32rem;
+}
+
+.call-answers,
+.call-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.call-answers > .button {
+  min-inline-size: 9rem;
+}
+
+.call-controls > .icon-button {
+  border: var(--border-control);
+}
+
+.call-controls > [aria-pressed='true'],
+.call-bar > [aria-pressed='true'] {
+  background: var(--marker);
+  color: var(--marker-ink);
+}
+
+.icon-button.hang-up {
+  border-color: transparent;
+  background: var(--danger);
+  color: var(--danger-ink);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .icon-button.hang-up:hover {
+    background: color-mix(in oklab, var(--danger), var(--surface) 15%);
+  }
+}
+
+.call-devices {
+  inline-size: min(24rem, 100%);
+  text-align: start;
+}
+
+.call-devices > summary {
+  min-block-size: var(--target);
+  align-content: center;
+  cursor: pointer;
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.call-devices label {
+  display: grid;
+  gap: var(--space-1);
+  margin-block-end: var(--space-2);
+}
+
+/* Below the head of a chat, whose buttons still have to work. */
+.call-bar {
+  position: fixed;
+  z-index: 2;
+  inset-block-start: 5.25rem;
+  inset-inline: var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  inline-size: fit-content;
+  max-inline-size: calc(100vw - 1.5rem);
+  margin-inline: auto;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  border: var(--border-control);
+  border-radius: var(--radius-md);
+  background: var(--raised);
+  box-shadow: var(--shadow-small);
+}
+
+.call-bar > p {
+  display: grid;
+  min-inline-size: 5rem;
+  line-height: var(--line-tight);
+}
+
+.call-bar :is(strong, span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.call-bar p > span {
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.chat:has(> .call-bar) > :is(.notices, .result) {
+  inset-block-start: 9.25rem;
+}
+
+.event > .icon {
+  inline-size: var(--icon-small);
+  block-size: var(--icon-small);
+  margin-inline-end: var(--space-1);
+  vertical-align: text-bottom;
+}
+
+@media (width < 48rem) {
+  .call,
+  .call.has-picture {
+    inline-size: 100vw;
+    block-size: 100dvh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  /* No room beside the name. The camera can be turned on during the call. */
+  .conversation-header .video-call {
+    display: none;
+  }
+
+  .conversation-header:has(.video-call) {
+    gap: var(--space-1);
+  }
+}

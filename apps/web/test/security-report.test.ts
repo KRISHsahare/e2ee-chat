@@ -30,6 +30,8 @@ const contact = (
 ) => ({ username, state, verifiedAt: null, missingMessages });
 const login = (isCurrent: boolean) => ({
   id: isCurrent ? 'a' : 'b',
+  deviceId: 'first',
+  isLinkedDevice: false,
   createdAt: NOW,
   lastUsedAt: NOW,
   isCurrent,

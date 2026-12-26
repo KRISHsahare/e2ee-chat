@@ -14,6 +14,7 @@ interface ChatProps {
   showsDetails: boolean;
   hasMessages: boolean;
   unreadElsewhere: number;
+  firstUnread: number | undefined;
   firstShown: number | undefined;
   onDecline: () => void;
   onDelete: () => void;
@@ -26,6 +27,7 @@ export function Chat({
   showsDetails,
   hasMessages,
   unreadElsewhere,
+  firstUnread,
   firstShown,
   onDecline,
   onDelete,
@@ -37,7 +39,11 @@ export function Chat({
   const name = group?.name ?? peer;
   const safetyDialog = useRef<HTMLDialogElement>(null);
   const deleteDialog = useRef<HTMLDialogElement>(null);
-  const showSafetyNumber = () => safetyDialog.current?.showModal();
+  const showSafetyNumber = () => {
+    safetyDialog.current?.showModal();
+    // Not the text field, which stands so low that a phone would scroll past the explanation.
+    safetyDialog.current?.querySelector('h2')?.focus();
+  };
 
   return (
     <>
@@ -50,6 +56,7 @@ export function Chat({
         firstShown={firstShown}
         isShown={!showsDetails}
         unreadElsewhere={unreadElsewhere}
+        firstUnread={firstUnread}
         onCompare={showSafetyNumber}
         onDecline={onDecline}
       />

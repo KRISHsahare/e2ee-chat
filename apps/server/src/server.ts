@@ -46,6 +46,11 @@ export function createChatServer({
 }: ChatServerOptions): ChatServer {
   const fullConfig = { ...DEFAULT_CONFIG, ...config };
   isSecure(fullConfig); // Fails at startup instead of at the first login.
+  // shortcut: a call reaches one device of a user, so CALLS and linking exclude each other until the
+  // devices agree on who answers.
+  if (fullConfig.relay && fullConfig.devicesPerUser > 1) {
+    throw new Error('CALLS cannot be on together with linked devices');
+  }
   const metrics = new Metrics();
   const log = metrics.countEvents(writeLog);
   const store = new Store(db, fullConfig);

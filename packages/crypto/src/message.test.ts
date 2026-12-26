@@ -165,7 +165,7 @@ describe('rejects', () => {
     }
   });
 
-  it.each([1, 2, 4])('version %i', async (version) => {
+  it.each([1, 2])('version %i', async (version) => {
     const message = await seal(session, 'hi');
     message[0] = version;
     await expect(openMessage(bob, aliceToBob, message)).rejects.toThrow(

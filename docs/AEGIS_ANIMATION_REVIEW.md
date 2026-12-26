@@ -3,8 +3,29 @@
 - **Checked:** commit `ab7dda8` on the branch `feat/swipe-to-reply`: every transition, animation, press and hover style
   in the app and in the Security Lab. "Where" gives the lines of that commit. Paths start at `apps/web/src/`.
 - **Method:** Emil Kowalski's rules, your 15 points, and the running app in Chrome, where I measured the doubtful cases.
-- **State:** findings 1 to 7 are fixed. Findings 8 to 11 are optional, and nothing was changed for them.
+- **State when it was written:** findings 1 to 7 are fixed. Findings 8 to 11 are optional, and nothing was changed for them.
+- **State on 25 December 2026:** all findings are closed. See [below](#status-of-25-december-2026-part-3b).
 - **The rules for new motion** are in [MOTION_SYSTEM.md](MOTION_SYSTEM.md).
+
+## Status of 25 December 2026, part 3B
+
+The text below this section is from the day of the review. This is what happened to the open points:
+
+| #   | What was done                                                                                                                                                                                       | Test in `apps/web/e2e/`                    |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| 8   | `ui/motion.ts` reads the tokens. The build writes `180ms` as `.18s`, so the code looks at the unit                                                                                                  | `messaging`: time and curve of a reaction  |
+| 9   | A notice closed with the keyboard is gone at once. The review feared that a rule with `:focus-visible` would switch the motion off for nearly everyone. So the code asks how the button was pressed | `messaging`: "notifications leave the way" |
+| 10  | A chat on a phone is there at once. Pages and details still fade in, because they are opened rarely                                                                                                 | `workspace`: "phones: a chat is there"     |
+| 11  | Byte buttons and step numbers get smaller while pressed                                                                                                                                             | `lab`: "small buttons answer a press"      |
+
+The [audit of part 3A](AEGIS_MOTION_AUDIT.md) found nine more points in newer code, and all are fixed. Part 3B also added
+to the Security Lab:
+
+- **Several messages in one step.** In "Device compromise", Bob's answers can now be seen.
+- **Forward secrecy.** The key is deleted in the first step, and the thief comes in the second.
+- **Playback.** "Watched" comes after the last step, not at its start, and "Play" also leaves time for the text on the cards.
+
+**Still not done:** nobody has tried the motion on a real phone, in Safari or with a screen reader.
 
 ## Verdict
 
@@ -13,19 +34,19 @@ first one. Three more broke the app's own rules, and three were smaller.
 
 With the fixes, I approve the motion for Chrome. What I could not judge is [at the end](#not-checked).
 
-| #   | Severity     | Problem                                                | Your point | State |
-| --- | ------------ | ------------------------------------------------------ | ---------- | ----- |
-| 1   | **Critical** | A second security warning hides the first              | 15         | Fixed |
-| 2   | Medium       | A photo grows although it was opened with the keyboard | 1, 12      | Fixed |
-| 3   | Medium       | Busy buttons answer a press, but nothing happens       | 12         | Fixed |
-| 4   | Medium       | The swipe arrow grows from nothing, and vanishes       | 5, 6, 12   | Fixed |
-| 5   | Medium       | The bar with an error fades in                         | 12, 15     | Fixed |
-| 6   | Low          | The message menu is as slow as a rare dialog           | 3, 4       | Fixed |
-| 7   | Low          | The list of chats fades with every movement            | 1, 14      | Fixed |
-| 8   | Optional     | Curve and times are written twice                      | 12         | Open  |
-| 9   | Optional     | Notices leave with motion after a key press            | 1          | Open  |
-| 10  | Optional     | Pages on phones fade in each time                      | 1, 14      | Open  |
-| 11  | Optional     | Small controls in the Lab only turn paler              | 12         | Open  |
+| #   | Severity     | Problem                                                | Your point | State                                   |
+| --- | ------------ | ------------------------------------------------------ | ---------- | --------------------------------------- |
+| 1   | **Critical** | A second security warning hides the first              | 15         | Fixed                                   |
+| 2   | Medium       | A photo grows although it was opened with the keyboard | 1, 12      | Fixed                                   |
+| 3   | Medium       | Busy buttons answer a press, but nothing happens       | 12         | Fixed                                   |
+| 4   | Medium       | The swipe arrow grows from nothing, and vanishes       | 5, 6, 12   | Fixed                                   |
+| 5   | Medium       | The bar with an error fades in                         | 12, 15     | Fixed                                   |
+| 6   | Low          | The message menu is as slow as a rare dialog           | 3, 4       | Fixed                                   |
+| 7   | Low          | The list of chats fades with every movement            | 1, 14      | Fixed                                   |
+| 8   | Optional     | Curve and times are written twice                      | 12         | Fixed, 25 December                      |
+| 9   | Optional     | Notices leave with motion after a key press            | 1          | Fixed, 25 December                      |
+| 10  | Optional     | Pages on phones fade in each time                      | 1, 14      | Chats fixed, 25 December. Pages keep it |
+| 11  | Optional     | Small controls in the Lab only turn paler              | 12         | Fixed, 25 December                      |
 
 ## Critical
 

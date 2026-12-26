@@ -1,4 +1,4 @@
-import type { Place, Step } from './walkthrough.ts';
+import { type Move, type Place, type Step, movesOf } from './walkthrough.ts';
 
 /** Longer than in the app, because these animations explain something, and people start them. */
 const TRAVEL_MS = 700;
@@ -11,21 +11,21 @@ const GAP_MS = 120;
 const WORD_MS = 300;
 const MIN_READING_MS = 4000;
 
-const PLACES: Place[] = ['left', 'middle', 'right'];
+/** The one below only watches: every message passes there, as it does in the middle. */
+const PLACES: (Place | 'below')[] = ['left', 'middle', 'right', 'below'];
+/** The turn of a sender whose card shows an answer to the message. */
+const ANSWER = Infinity;
 
 /**
  * Plays a step whose finished picture is on the screen already: what the sender does, then the
- * message on its way, then what changes where it arrives, then the result. It only shows and moves
+ * message on its way, then what changes where it arrives, then the next message, and in the end the
+ * result. It only shows and moves
  * what is there, and knows nothing about keys. When it ends or is cancelled, nothing of it stays.
  *
  * With "isPlaying", the last animation changes nothing. It is the time to read, so that pausing
  * everything pauses that too.
  */
-export function animateStep(
-  player: HTMLElement,
-  { move, isSenderLast }: Step,
-  isPlaying: boolean,
-): Animation[] {
+export function animateStep(player: HTMLElement, step: Step, isPlaying: boolean): Animation[] {
   const animations: Animation[] = [];
   let end = 0;
 
@@ -49,11 +49,27 @@ export function animateStep(
     const easeOut = style.getPropertyValue('--ease-out');
     const appear = [{ opacity: 0, easing: easeOut }, { opacity: 1 }];
 
-    /** The changes on these cards, one after the other. Gives the time when they are done. */
-    const showChanges = (places: Place[], start: number): number => {
+    const moves = movesOf(step);
+    const passes = ({ from, to, isDirect }: Move) =>
+      from !== 'middle' && to !== 'middle' && !isDirect;
+    /** After how many messages this appears. Half of one is while it stops at the server. */
+    const turnOf = (row: HTMLElement, place: Place | 'below'): number => {
+      if (row.dataset['after'] !== undefined) return Number(row.dataset['after']);
+      const sends = moves.findIndex(({ from }) => from === place);
+      if (sends >= 0) return step.isSenderLast ? ANSWER : sends;
+      const passing = moves.findLastIndex(passes);
+      return (place === 'middle' || place === 'below') && passing >= 0
+        ? passing + 0.5
+        : moves.length;
+    };
+
+    /** The changes of this turn, one after the other on each card. Gives the time when they are done. */
+    const showChanges = (turn: number, start: number): number => {
       let done = start;
-      for (const place of places) {
-        const rows = player.querySelectorAll(`.person.is-${place} [data-changed]`);
+      for (const place of PLACES) {
+        const rows = [
+          ...player.querySelectorAll<HTMLElement>(`.person.is-${place} [data-changed]`),
+        ].filter((row) => turnOf(row, place) === turn);
         rows.forEach((row, index) => {
           const delay = start + index * GAP_MS;
           done = Math.max(done, delay + FADE_MS);
@@ -78,32 +94,31 @@ export function animateStep(
       return done;
     };
 
-    const packet = player.querySelector('.packet');
-    if (!move || !packet) {
-      showChanges(PLACES, 0);
-    } else {
-      const middleOf = (element: Element | null) => {
-        const { left, width } = element?.getBoundingClientRect() ?? { left: 0, width: 0 };
-        return left + width / 2;
-      };
-      const card = (place: Place) => middleOf(player.querySelector(`.person.is-${place}`));
-      const isStacked = card('left') === card('right');
-      const travel = isStacked ? FADE_MS + GAP_MS : TRAVEL_MS;
-      const stops = move.from !== 'middle' && move.to !== 'middle' && !move.isDirect;
+    const middleOf = (element: Element | null) => {
+      const { left, width } = element?.getBoundingClientRect() ?? { left: 0, width: 0 };
+      return left + width / 2;
+    };
+    const card = (place: Place) => middleOf(player.querySelector(`.person.is-${place}`));
+    const isStacked = card('left') === card('right');
+    const travel = isStacked ? FADE_MS + GAP_MS : TRAVEL_MS;
+    const packets = player.querySelectorAll('.packet');
 
-      const start = isSenderLast ? 0 : showChanges([move.from], 0);
-      const arrival = start + (stops ? travel + STOP_MS + travel : travel);
-      animate(packet, appear, isStacked ? start : 0);
+    let time = showChanges(0, 0);
+    moves.forEach((move, index) => {
+      const packet = packets[index] ?? null;
+      const arrival = time + (passes(move) ? travel + STOP_MS + travel : travel);
+      // The first one waits at the sender from the start.
+      animate(packet, appear, isStacked || index > 0 ? time : 0);
       if (!isStacked) {
         const at = (place: Place) => `translateX(${String(card(place) - middleOf(packet))}px)`;
         const easing = style.getPropertyValue('--ease-in-out');
-        const duration = arrival - start;
+        const duration = arrival - time;
         const stop = { transform: at('middle'), easing };
         animate(
           packet,
           [
             { transform: at(move.from), easing },
-            ...(stops
+            ...(passes(move)
               ? [
                   { ...stop, offset: travel / duration },
                   { ...stop, offset: 1 - travel / duration },
@@ -111,26 +126,42 @@ export function animateStep(
               : []),
             { transform: at(move.to) },
           ],
-          start,
+          time,
           duration,
         );
       }
-      if (stops) showChanges(['middle'], start + travel);
-      const receivers = PLACES.filter(
-        (place) => place !== move.from && !(stops && place === 'middle'),
-      );
-      const received = showChanges(receivers, arrival);
-      if (isSenderLast) showChanges([move.from], received);
-    }
-    const outcome = player.querySelector('.outcome');
-    if (outcome) animate(outcome, appear, end + GAP_MS);
+      showChanges(index + 0.5, time + travel);
+      time = showChanges(index + 1, arrival);
+    });
+    showChanges(ANSWER, time);
+
+    // The result, then that it was the last step.
+    const finish = end;
+    player
+      .querySelectorAll('.log-checks, .outcome, .finished, .summary-result')
+      .forEach((part, index) => {
+        animate(part, appear, finish + (index + 1) * GAP_MS);
+      });
   }
 
   if (isPlaying) {
     const wordsIn = (selector: string) =>
-      player.querySelector(selector)?.textContent.split(/\s+/).length ?? 0;
+      [...player.querySelectorAll(selector)].reduce(
+        (sum, { textContent }) => sum + textContent.trim().split(/\s+/).length,
+        0,
+      );
+    // The caption is read while things move, and what they changed after that.
     const duration =
-      Math.max(MIN_READING_MS, end, wordsIn('.caption') * WORD_MS) + wordsIn('.outcome') * WORD_MS;
+      Math.max(MIN_READING_MS, end, wordsIn('.caption') * WORD_MS) +
+      wordsIn('[data-changed], .log-checks, .outcome') * WORD_MS;
+    // How much of it is over. Not a movement to follow, but it does move.
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const bar = player.querySelector('.reading');
+      const run = bar?.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], {
+        duration,
+      });
+      if (run) animations.push(run);
+    }
     animations.push(player.animate(null, { duration }));
   }
   return animations;

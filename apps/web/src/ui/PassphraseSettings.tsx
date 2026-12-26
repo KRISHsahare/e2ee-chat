@@ -1,3 +1,4 @@
+import { countOf } from './texts.ts';
 import { type SubmitEvent, useId, useRef, useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
 import { WrongPassphraseError } from '../client/errors.ts';
@@ -144,20 +145,25 @@ function PassphraseForm({
   const [next, setNext] = useState('');
   const [again, setAgain] = useState('');
   const [isShown, setIsShown] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** With the field that it is about, if it is about one. */
+  const [error, setError] = useState<{ text: string; field?: string } | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const id = useId();
 
+  const fail = (field: string, text: string) => {
+    setError({ text, field });
+    document.getElementById(id + field)?.focus();
+  };
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     if (isBusy) return;
     if (task !== 'remove') {
       if (next.length < MIN_LENGTH) {
-        setError(`Use at least ${String(MIN_LENGTH)} characters.`);
+        fail('next', `Use at least ${String(MIN_LENGTH)} characters.`);
         return;
       }
       if (next !== again) {
-        setError('The two new passphrases are not the same.');
+        fail('again', 'The two new passphrases are not the same.');
         return;
       }
     }
@@ -171,10 +177,10 @@ function PassphraseForm({
     } catch (reason) {
       setIsBusy(false);
       if (reason instanceof WrongPassphraseError) {
-        setError('That is not your current passphrase.');
+        fail('current', 'That is not your current passphrase.');
       } else {
         console.error(reason);
-        setError('That did not work. Check that the disk is not full, then try again.');
+        setError({ text: 'That did not work. Check that the disk is not full, then try again.' });
       }
     }
   };
@@ -197,8 +203,10 @@ function PassphraseForm({
         autoCorrect="off"
         spellCheck={false}
         aria-describedby={`${id}hint ${id}error`}
+        aria-invalid={error?.field === name}
         onChange={({ target }) => {
           set(target.value);
+          setError(null);
         }}
       />
     </>
@@ -218,6 +226,17 @@ function PassphraseForm({
           </p>
         </>
       )}
+      {next !== '' && (
+        <p className="hint">
+          {next.length < MIN_LENGTH
+            ? `${countOf(MIN_LENGTH - next.length, 'more character')} needed.`
+            : again === ''
+              ? 'Long enough. Now enter it again.'
+              : again === next
+                ? 'Both are the same.'
+                : 'The two are not the same yet.'}
+        </p>
+      )}
       <label className="toggle">
         <input
           type="checkbox"
@@ -229,7 +248,7 @@ function PassphraseForm({
         Show what I type
       </label>
       <p id={`${id}error`} className="error" role="alert">
-        {error}
+        {error?.text}
       </p>
       <div className="button-row">
         <button type="submit" className="button" aria-disabled={isBusy}>

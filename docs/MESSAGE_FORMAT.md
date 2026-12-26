@@ -1,6 +1,6 @@
 # Encrypted message format
 
-Version 3. Implemented in `packages/crypto/src/message.ts`. [PROTOCOL.md](PROTOCOL.md) explains where
+Versions 3 and 4. Implemented in `packages/crypto/src/message.ts`. [PROTOCOL.md](PROTOCOL.md) explains where
 the key comes from.
 
 A message is a single byte string: header, then IV, then ciphertext, then tag. Integers are unsigned
@@ -8,13 +8,14 @@ and big-endian.
 
 | Part       | Field               | Size (bytes)   | Notes                                      |
 | ---------- | ------------------- | -------------- | ------------------------------------------ |
-| Header     | Version             | 1              | `0x03`                                     |
+| Header     | Version             | 1              | `0x03` or `0x04`                           |
 | Header     | Message ID          | 16             | Random                                     |
 | Header     | Sent at             | 8              | Milliseconds since 1970, by sender's clock |
 | Header     | Sender ID length    | 1              | 1 to 255                                   |
 | Header     | Sender ID           | Variable       | UTF-8                                      |
 | Header     | Recipient ID length | 1              | 1 to 255                                   |
 | Header     | Recipient ID        | Variable       | UTF-8                                      |
+| Header     | Device IDs          | 0 or 32        | Only in version 4. Sender's, recipient's   |
 | Header     | Session reference   | 17, 265 or 269 | See below                                  |
 | Header     | Ratchet public key  | 65             | The sender's current one                   |
 | Header     | Counter             | 4              | Position in the sending chain, from 0      |
@@ -22,6 +23,22 @@ and big-endian.
 | IV         |                     | 12             | Random for every message                   |
 | Ciphertext |                     | Variable       | Same length as the UTF-8 text              |
 | Tag        |                     | 16             | AES-GCM authentication tag                 |
+
+## Which version is used
+
+- **Version 3** is between two users. It goes to contacts that never had a [signed list of devices](MULTIDEVICE_ARCHITECTURE.md), because their app may know nothing else. This is what every account sends while linking is switched off.
+- **Version 4** is between two devices. It goes to every contact with a list, and to our own other devices. A contact that had a list once never gets version 3 again.
+
+What is different in version 4:
+
+- The header has the IDs of both devices, 16 bytes each. An ID is the start of a hash of the device's public keys.
+- The additional data is the header, then the public keys of both **accounts**, then those of both **devices**. If a device is said to belong to another account, the message does not open.
+- The first root key has a label of its own (`e2ee-chat/v4/ratchet/initial-root-key`), so no key ever belongs to both versions.
+- All copies of one message have the same message ID, for all devices of the recipient and of the sender. In groups, each member gets a different one, as in version 3.
+- The content has a field `list: { number, hash }`: the newest list of devices that the sender knows of itself.
+
+A version that an app does not know is **not** thrown away. The app confirms the message, keeps it encrypted, shows "needs a newer version", and tries again after an update. Apps from before part 4D do throw it away,
+which is why version 4 never goes to an account without a list.
 
 ## Session reference
 
@@ -55,6 +72,12 @@ decryption fails.
 
 ## Content
 
+**Padding.** The app adds spaces after the JSON, until the content has 512, 1,024, 2,048, 4,096, 8,192, 16,384 or 32,256 bytes. They are encrypted and authenticated with it, and whoever reads JSON skips them.
+Receivers must not refuse a message without padding, or with another size: older versions do not pad, and the sizes may change. Padding that is not white space would need a new version. The reasons are in
+[MESSAGE_PADDING_DESIGN.md](MESSAGE_PADDING_DESIGN.md).
+
+Anything but white space around the JSON makes the content invalid. It is shown as something that this version cannot display, and the next message can still be read. A whole message has at most 32,768 bytes, and receivers refuse larger ones.
+
 The encrypted text is JSON, in one of these forms. IDs of messages are 32 hex digits:
 
 | Type         | Other fields                                      | Meaning                                                          |
@@ -72,6 +95,7 @@ The encrypted text is JSON, in one of these forms. IDs of messages are 32 hex di
 | `profile`    | `name`, `about`                                   | What someone calls themselves. At most 48 and 160 characters     |
 | `group-log`  | `group`, `changes`: up to 100 `{body, signature}` | Signed changes to a group, see [PROTOCOL.md](PROTOCOL.md#groups) |
 | `group-sync` | `group`                                           | Asks for all changes to a group                                  |
+| `own`        | `own`, see below                                  | One device of a user tells the others. Only in version 4         |
 
 `text`, `file`, `timer`, `receipt`, `read`, `edit`, `delete`, `reaction` and `pin` can also have `in: { group, head }`. Then they belong to that group and not to the private chat. `head` is the
 hash of the newest group change that the sender knew. A `text` or `file` in a group also has an `id`, because every member gets an encrypted copy
@@ -85,6 +109,20 @@ A forwarded message says that it was forwarded, and not who wrote it.
 Anything else is saved as a message that this version of the app cannot show, together with the new ratchet state. So a
 newer app can add types without losing messages in an older one. The server cannot see the type, but it may guess it from the size
 and timing.
+
+### What devices of one user tell each other
+
+A message with the type `own` counts only if it comes from a device in the user's **own** signed list. From anybody else it is shown as something unknown. `own` has a field `do`:
+
+| `do`      | Other fields                               | Meaning                                                                      |
+| --------- | ------------------------------------------ | ---------------------------------------------------------------------------- |
+| `sent`    | `chat`, `id`, `sentAt`, `content`          | This was sent to a chat, or changed there. It has the same ID as the message |
+| `passed`  | `from`, `id`, `sentAt`, `content`          | A contact with an old app wrote this to the first device                     |
+| `seen`    | `chat`, `ids`                              | These messages were read here                                                |
+| `person`  | name, relation, blocked or not             | What a contact is to the user                                                |
+| `keys`    | `username`, `keys`                         | The keys that were seen first for a contact. Never replaces known ones       |
+| `timer`   | `chat`, `by`, `expiresIn`, `at`            | How long new messages in a chat stay                                         |
+| `history` | `files`: `token`, `secret`, `hash`, `size` | Earlier chats, encrypted like a file. Only after the user chose it           |
 
 ### Files
 

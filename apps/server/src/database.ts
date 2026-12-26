@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { deviceIdOf } from './device-list.ts';
 
 /**
  * Steps that bring a database up to date, in order. PRAGMA user_version counts how many it has had.
@@ -102,6 +103,90 @@ export const MIGRATIONS = [
   CREATE INDEX files_by_owner ON files (owner_id, size);
   CREATE INDEX files_by_time ON files (uploaded_at);
 `,
+  `
+  -- An account can have several devices, each with its own keys, prekeys, logins and queue. The keys
+  -- in "users" stay the identity of the account. They are also the keys of its first device.
+  -- AUTOINCREMENT matters: a slow request must never reach the device of a later account.
+  CREATE TABLE devices (
+    id                       INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id                  INTEGER NOT NULL REFERENCES users (id),
+    -- The name for everyone else. It follows from the keys, see device-list.ts.
+    public_id                BLOB    NOT NULL,
+    is_first                 INTEGER NOT NULL,
+    identity_key             BLOB    NOT NULL,
+    identity_key_signature   BLOB    NOT NULL,
+    signing_key              BLOB    NOT NULL,
+    -- Null until a new device has logged in and uploaded one.
+    signed_prekey_id         INTEGER,
+    signed_prekey            BLOB,
+    signed_prekey_signature  BLOB,
+    signed_prekey_created_at INTEGER,
+    -- Removed devices stay here, so that they can never be added again.
+    removed_at               INTEGER,
+    UNIQUE (user_id, public_id)
+  ) STRICT;
+  CREATE UNIQUE INDEX devices_first ON devices (user_id) WHERE is_first = 1;
+  INSERT INTO devices (id, user_id, public_id, is_first, identity_key, identity_key_signature,
+      signing_key, signed_prekey_id, signed_prekey, signed_prekey_signature,
+      signed_prekey_created_at)
+    SELECT id, id, device_id(identity_key, signing_key), 1, identity_key, identity_key_signature,
+      signing_key, signed_prekey_id, signed_prekey, signed_prekey_signature,
+      signed_prekey_created_at
+    FROM users;
+  ALTER TABLE users DROP COLUMN signed_prekey_id;
+  ALTER TABLE users DROP COLUMN signed_prekey;
+  ALTER TABLE users DROP COLUMN signed_prekey_signature;
+  ALTER TABLE users DROP COLUMN signed_prekey_created_at;
+
+  -- Signed by the first device. The server passes them on and cannot make one.
+  CREATE TABLE device_lists (
+    user_id   INTEGER NOT NULL REFERENCES users (id),
+    number    INTEGER NOT NULL,
+    body      TEXT    NOT NULL,
+    signature BLOB    NOT NULL,
+    PRIMARY KEY (user_id, number)
+  ) STRICT;
+
+  -- Issued prekeys stay here, marked as issued, so the same key can never be uploaded again.
+  ALTER TABLE one_time_prekeys RENAME TO old_prekeys;
+  CREATE TABLE one_time_prekeys (
+    device_id  INTEGER NOT NULL REFERENCES devices (id),
+    key_id     INTEGER NOT NULL,
+    public_key BLOB    NOT NULL,
+    issued     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (device_id, key_id),
+    UNIQUE (device_id, public_key)
+  ) STRICT;
+  INSERT INTO one_time_prekeys SELECT user_id, key_id, public_key, issued FROM old_prekeys;
+  DROP TABLE old_prekeys;
+
+  -- They live for a minute. An app that was just logging in tries again.
+  DROP TABLE login_challenges;
+  CREATE TABLE login_challenges (
+    challenge  BLOB    PRIMARY KEY,
+    device_id  INTEGER NOT NULL REFERENCES devices (id),
+    expires_at INTEGER NOT NULL
+  ) STRICT;
+
+  -- The IDs of users and their first devices are the same up to here, and only here.
+  ALTER TABLE sessions ADD COLUMN device_id INTEGER REFERENCES devices (id);
+  UPDATE sessions SET device_id = user_id;
+  ALTER TABLE messages ADD COLUMN device_id INTEGER REFERENCES devices (id);
+  UPDATE messages SET device_id = recipient_id;
+  CREATE INDEX messages_by_device ON messages (device_id, seq);
+  DROP INDEX messages_by_sender;
+  CREATE INDEX messages_by_sender ON messages (sender_id, device_id, length(payload));
+`,
+  `
+  -- An account that was moved to new keys, and the proof: its last list with a recovery key in it,
+  -- and what that key signed. Contacts check it themselves.
+  CREATE TABLE recoveries (
+    user_id        INTEGER PRIMARY KEY REFERENCES users (id),
+    list           TEXT    NOT NULL,
+    list_signature BLOB    NOT NULL,
+    signature      BLOB    NOT NULL
+  ) STRICT;
+`,
 ];
 
 /** Everything stops while this server waits for another process, so it must not wait for long. */
@@ -125,6 +210,9 @@ export function openDatabase(path: string): DatabaseSync {
   // By default SQLite leaves deleted rows readable in the file. These settings overwrite them
   // and avoid a write-ahead log, which would keep copies of deleted messages.
   db.exec('PRAGMA journal_mode = TRUNCATE; PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON;');
+  db.function('device_id', { deterministic: true }, (identityKey, signingKey) =>
+    deviceIdOf(identityKey as Uint8Array, signingKey as Uint8Array),
+  );
   try {
     migrate(db);
     db.exec(`PRAGMA busy_timeout = ${String(LOCK_TIMEOUT_MS)}`);

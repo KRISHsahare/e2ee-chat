@@ -1,3 +1,4 @@
+import type { LinkProblem } from '../client/linking.ts';
 import type { FileKind } from '../client/content.ts';
 import type {
   ChatEvent,
@@ -19,6 +20,8 @@ export function describeEvent(event: ChatEvent, us: string): string {
       return event.expiresIn === null
         ? `${who} turned off disappearing messages`
         : `${who} set new messages to disappear after ${describeTime(event.expiresIn)}`;
+    case 'call':
+      return describeCall(event, us);
     case 'contact-request':
       return by === us ? 'You asked to be contacts' : `${by} asked to be your contact`;
     case 'contact-accepted':
@@ -39,6 +42,34 @@ export function describeEvent(event: ChatEvent, us: string): string {
       return `${who} made ${whom} an administrator`;
     case 'not-admin':
       return `${who} removed ${whom} as administrator`;
+    case 'device-added':
+      return `${by} linked another device`;
+    case 'device-removed':
+      return `${by} removed a device`;
+  }
+}
+
+/** For example "Voice call, 12 minutes" or "Missed video call". */
+function describeCall(
+  { by, media, result, seconds = 0 }: Extract<ChatEvent, { kind: 'call' }>,
+  us: string,
+): string {
+  const call = `${media} call`;
+  const isOurs = by === us;
+  switch (result) {
+    case 'answered': {
+      const time =
+        seconds < 60 ? countOf(seconds, 'second') : countOf(Math.round(seconds / 60), 'minute');
+      return `${isOurs ? 'You called' : `${by} called`}: ${call}, ${time}`;
+    }
+    case 'missed':
+      return `Missed ${call} from ${by}`;
+    case 'unanswered':
+      return `Your ${call} was not answered`;
+    case 'declined':
+      return isOurs ? `Your ${call} was not taken` : `You declined a ${call} from ${by}`;
+    case 'failed':
+      return `The ${call} could not be connected`;
   }
 }
 
@@ -136,6 +167,51 @@ export function describeSecurityEvent({ kind, user = '', count = 1 }: SecurityEv
         title: `An old message in the name of ${user} was refused`,
         text: 'It belongs to a session that has ended. The server delivered it again.',
       };
+    case 'contact-device-added':
+      return {
+        title: `${user} linked ${count === 1 ? 'a device' : countOf(count, 'device')}`,
+        text: `What you write to ${user} goes there too. Their first device confirmed it, so the safety number stays the same. Ask them if you are not sure.`,
+      };
+    case 'contact-device-removed':
+      return {
+        title: `${user} removed ${count === 1 ? 'a device' : countOf(count, 'device')}`,
+        text: 'New messages no longer go there. It may still have the old ones.',
+      };
+    case 'contact-list-wrong':
+      return {
+        title: `The devices of ${user} could not be checked`,
+        text: 'The server offered an old or wrong list, or kept a newer one back. The last list that was right still counts.',
+      };
+    case 'call-refused':
+      return {
+        title: `A call with ${user} was ended for your safety`,
+        text: 'Whoever was at the other end did not have the keys of this contact. Nothing was heard or seen. Ask them in another way what happened.',
+      };
+    case 'history-sent':
+      return {
+        title: 'Your chats were sent to your new device',
+        text: 'They went through the server encrypted. The new device deletes them there after it has them.',
+      };
+    case 'history-received':
+      return {
+        title: 'Your earlier chats arrived',
+        text: `${countOf(count, 'message')} came from your first device. Photos and other files are not included.`,
+      };
+    case 'history-failed':
+      return {
+        title: 'Your earlier chats could not be copied',
+        text: 'New messages are not affected. To try again, remove the new device and link it again.',
+      };
+    case 'recovery-made':
+      return {
+        title: 'You made a recovery file',
+        text: 'With the file and its code, you can move this account to a new device. An older file no longer works.',
+      };
+    case 'account-recovered':
+      return {
+        title: 'You recovered this account',
+        text: 'It has new keys. Your contacts have to accept them and compare the safety number again.',
+      };
     case 'other-login':
       return {
         title: 'There is another login to your account',
@@ -145,6 +221,31 @@ export function describeSecurityEvent({ kind, user = '', count = 1 }: SecurityEv
       return {
         title: 'The server has other keys for your account',
         text: 'Whoever starts a chat with you may reach someone else. Warn your contacts outside this app, and do not use this account for anything private.',
+      };
+    case 'device-linked':
+      return {
+        title: 'You linked a device',
+        text: 'It answered with its own key, so it is ready. If this was not you, remove it under Security.',
+      };
+    case 'link-refused':
+      return {
+        title: 'A device was not linked',
+        text: 'The number did not fit. Check for a typing mistake. If there is none, someone else may have seen the code. That device got nothing.',
+      };
+    case 'device-added':
+      return {
+        title: `${countOf(count, 'device')} joined your account`,
+        text: 'Your first device approved this. If it was not you, remove it there, and check who can use that device.',
+      };
+    case 'device-removed':
+      return {
+        title: count === 1 ? 'A device was removed' : `${String(count)} devices were removed`,
+        text: 'It can no longer log in. What is stored on it stays there.',
+      };
+    case 'device-list-wrong':
+      return {
+        title: 'The server has a wrong list of your devices',
+        text: 'It is old, changed, or not signed by your first device, so it was ignored. Do not link devices on this server until you know why.',
       };
     case 'wrong-passphrase':
       return {
@@ -241,3 +342,28 @@ export function describeSize(bytes: number): string {
 
 export const countOf = (count: number, one: string) =>
   `${String(count)} ${count === 1 ? one : `${one}s`}`;
+
+/** Why a device was not linked, for both sides. */
+/** For what only the first device can sign. */
+export const GROUPS_ELSEWHERE =
+  'Groups are managed on your first device. Here you can read and write in them.';
+
+export const LINK_PROBLEMS: Record<LinkProblem, string> = {
+  wrong_code: 'That is not a linking code. It has 32 letters and digits.',
+  ended:
+    'The code no longer works. It ends after five minutes, when someone cancels, and when the server restarts. Show a new one on your first device.',
+  already_used:
+    'Another device has used this code already. If it was not yours, choose “It is different” on your first device, or cancel there.',
+  not_genuine:
+    'Something in the answer of the other device is not genuine, so nothing was accepted. Try again with a new code. If it happens again, do not use this server for linking.',
+  numbers_differ:
+    'The numbers were not the same. The other device got nothing. If it was no typing mistake, someone else may have seen the code.',
+  too_many_devices: 'This server allows no more devices for one account. Remove one first.',
+  server_full: 'The server has no room for this now. Try again later.',
+  already_here: 'This account is in this browser already, so there is nothing to link.',
+  removed: 'Your first device removed this one before it was ready.',
+  not_confirmed:
+    'The new device is on your list, but it never confirmed that it is ready. Remove it from the list, unless it says that it is linked.',
+  failed:
+    'Something unexpected went wrong. Look at your list of devices and remove any that you do not know. Then try again.',
+};

@@ -1,8 +1,17 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 
-const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
-/** For notices. Faster than their entrance, which is in layout.css. */
-const TIMING = { duration: 200, easing: EASE_OUT };
+/** From tokens.css. */
+const timing = (duration: '--normal' | '--enter') => {
+  const style = getComputedStyle(document.documentElement);
+  const time = style.getPropertyValue(duration);
+  return {
+    // The build turns 180ms into .18s.
+    duration: parseFloat(time) * (time.endsWith('ms') ? 1 : 1000),
+    easing: style.getPropertyValue('--ease-out'),
+  };
+};
+/** For notices that leave or make room. Faster than their entrance, which is in layout.css. */
+const NOTICE = '--enter';
 const isReduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
@@ -12,6 +21,7 @@ const isReduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 export function leaveOnRemoval(item: HTMLLIElement): () => void {
   return () => {
     const list = item.parentElement;
+    if (list?.hasAttribute('data-still')) return;
     const { transform, opacity, translate } = getComputedStyle(item);
     const { offsetTop } = item;
     queueMicrotask(() => {
@@ -34,7 +44,7 @@ export function leaveOnRemoval(item: HTMLLIElement): () => void {
           { transform, opacity },
           { transform: end, opacity: 0 },
         ],
-        { ...TIMING, fill: 'forwards' },
+        { ...timing(NOTICE), fill: 'forwards' },
       ).onfinish = () => {
         copy.remove();
       };
@@ -47,15 +57,17 @@ export function useClosingGaps(list: RefObject<HTMLUListElement | null>): void {
   const tops = useRef(new Map<Element, number>());
   useLayoutEffect(() => {
     const now = new Map<Element, number>();
+    const isStill = list.current?.hasAttribute('data-still') ?? false;
+    list.current?.removeAttribute('data-still'); // Only for the notice that has just left.
     for (const item of list.current?.querySelectorAll<HTMLElement>(':scope > :not([inert])') ??
       []) {
       if (!item.offsetParent) continue; // Hidden, as beside the list of chats on phones.
       now.set(item, item.offsetTop);
       const distance = (tops.current.get(item) ?? item.offsetTop) - item.offsetTop;
-      if (distance === 0 || isReduced()) continue;
+      if (distance === 0 || isStill || isReduced()) continue;
       // Added to a movement that is still running, so a second one does not make it jump.
       item.animate([{ translate: `0 ${String(distance)}px` }, { translate: '0 0' }], {
-        ...TIMING,
+        ...timing(NOTICE),
         composite: 'add',
       });
     }
@@ -88,7 +100,7 @@ export function useArrival(
         opacity: [0, 1],
         transform: [isReduced() ? 'none' : 'translateY(0.375rem)', 'none'],
       },
-      { duration: 180, easing: EASE_OUT },
+      timing('--normal'),
     );
   }, [isLoaded, seq, mayFade, scroller]);
 }
@@ -104,7 +116,7 @@ export function useNewReactions(list: RefObject<HTMLUListElement | null>): void 
       if (before.has(item) || item.querySelector('[aria-pressed="true"]')) continue;
       item.animate(
         { opacity: [0, 1], transform: [isReduced() ? 'none' : 'scale(0.95)', 'none'] },
-        { duration: 180, easing: EASE_OUT },
+        timing('--normal'),
       );
     }
   });
@@ -126,7 +138,7 @@ export function useVerifiedFade(
     last.current = { peer, isVerified };
     if (!isVerified || before?.peer !== peer || before.isVerified !== false) return;
     for (const part of target.current?.children ?? []) {
-      part.animate({ opacity: [0, 1] }, { duration: 180, easing: EASE_OUT });
+      part.animate({ opacity: [0, 1] }, timing('--normal'));
     }
   }, [target, peer, isVerified]);
 }
@@ -135,8 +147,9 @@ export function useVerifiedFade(
  * Lets the photo of a viewer grow out of its preview in the same message, if there is one. Not if it
  * is opened with the keyboard. That can only be seen before the viewer is shown and takes the focus.
  */
-export function useGrowth(viewer: RefObject<HTMLElement | null>): void {
+export function useGrowth(viewer: RefObject<HTMLElement | null>, mayGrow: boolean): void {
   useEffect(() => {
+    if (!mayGrow) return;
     const photo = viewer.current?.querySelector('img');
     const preview = viewer.current?.parentElement?.querySelector('.picture-frame img');
     if (!photo || !preview || isReduced() || document.querySelector(':focus-visible')) return;
@@ -158,7 +171,7 @@ export function useGrowth(viewer: RefObject<HTMLElement | null>): void {
           transform: [`translate(${String(x)}px, ${String(y)}px) scale(${String(scale)})`, 'none'],
           clipPath: [`inset(${String(cutY)}px ${String(cutX)}px)`, 'inset(0)'],
         },
-        { duration: 300, easing: EASE_OUT },
+        { ...timing('--normal'), duration: 300 },
       );
     };
     // Its size is not known before. Otherwise it could be seen at the end first.
@@ -168,5 +181,5 @@ export function useGrowth(viewer: RefObject<HTMLElement | null>): void {
       isCurrent = false;
       photo.style.opacity = '';
     };
-  }, [viewer]);
+  }, [viewer, mayGrow]);
 }

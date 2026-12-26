@@ -1,0 +1,8 @@
+# The proxy of compose.https.yaml, and a certificate for the relay. No access log, as there.
+{$DOMAIN} {
+	reverse_proxy chat:3001
+}
+
+relay.{$DOMAIN} {
+	respond 404
+}

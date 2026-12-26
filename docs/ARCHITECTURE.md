@@ -60,9 +60,15 @@ A message can arrive twice, for example after a broken connection. Its ID is use
 
 The server is one process and keeps connections and rate limits in memory.
 
+- An account has devices, each with its own keys, prekeys, logins and queue. `device-list.ts` checks the list that the first device signs. Only one device is accepted
+  until the design is reviewed. `link-mailbox.ts` passes on the encrypted messages while a device is linked. See [MULTIDEVICE_ARCHITECTURE.md](MULTIDEVICE_ARCHITECTURE.md).
+
 ## The web app
 
 - `chat-client.ts` is the only thing the screens talk to. It does one thing at a time for each contact, so that ratchet states cannot overwrite each other.
+- `linking.ts` has both sides of linking a device, and `devices.ts` signs and checks the lists of devices, our own and those of contacts. The first is only used where the server allows more than one device.
+- With several devices, one message becomes one encrypted copy for each device. `chat-client.ts` makes them and `key-store.ts` saves all of them with their sessions in one transaction. `incoming.ts` applies what our own other devices
+  say (`own` in [MESSAGE_FORMAT.md](MESSAGE_FORMAT.md#what-devices-of-one-user-tell-each-other)). In the browser's database, sessions are stored by user, device and ID.
 - `key-store.ts` is the only part that uses IndexedDB. Private keys are stored as non-extractable `CryptoKey` objects.
 - Only one tab uses an account. Others offer to take over.
 - The Security Lab is a page of its own, `lab.html`.

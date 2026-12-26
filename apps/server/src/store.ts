@@ -2,8 +2,10 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { type Config, LIMITS } from './config.ts';
 import { transaction } from './database.ts';
+import { deviceIdOf, deviceListHash } from './device-list.ts';
 import {
   CHALLENGE_BYTES,
+  type DeviceList,
   type OneTimePrekey,
   type Registration,
   type SignedPrekey,
@@ -18,36 +20,67 @@ const LAST_USE_MS = 60_000;
 export interface User {
   id: number;
   username: string;
+  /** Of the account. The first device has the same. */
+  identityKey: Bytes;
   signingKey: Bytes;
 }
+
+/** A device that can be used: it is in the newest list, or the only one of its account. */
+export interface Device {
+  id: number;
+  signingKey: Bytes;
+}
+
+export interface DeviceSummary {
+  id: number;
+  publicId: string;
+  isFirst: boolean;
+  /** Whether it has uploaded a prekey, without which nobody can write to it. */
+  isReady: boolean;
+  oneTimePrekeysRemaining: number;
+}
+
+export interface SignedDeviceList {
+  number: number;
+  body: string;
+  signature: Bytes;
+}
+
+export type DeviceListProblem =
+  'outdated_list' | 'device_removed' | 'too_many_devices' | 'server_full';
 
 export interface Session {
   id: string;
   tokenHash: string;
   userId: number;
   username: string;
+  deviceId: number;
+  isFirstDevice: boolean;
   expiresAt: number;
 }
 
 export interface SessionSummary {
   id: string;
   tokenHash: string;
+  /** The public ID of the device. */
+  deviceId: string;
   createdAt: number;
   lastUsedAt: number;
 }
 
-export interface PublicKeys {
-  userId: number;
-  username: string;
+export interface DeviceKeys {
+  deviceId: number;
+  publicId: string;
   identityKey: Bytes;
   identityKeySignature: Bytes;
   signingKey: Bytes;
-  signedPrekey: { keyId: number; createdAt: number | null; publicKey: Bytes; signature: Bytes };
-}
-
-export interface KeyBundle extends PublicKeys {
-  /** Null when the user has none left. */
-  oneTimePrekey: OneTimePrekey | null;
+  /** Null until a new device has uploaded one. */
+  signedPrekey: {
+    keyId: number;
+    createdAt: number | null;
+    publicKey: Bytes;
+    signature: Bytes;
+  } | null;
 }
 
 export interface QueuedMessage {
@@ -148,32 +181,157 @@ export class Store {
       );
       if (isRetired) return false;
       const row = this.#prepare(
-        `INSERT INTO users (username, identity_key, identity_key_signature, signing_key,
-             signed_prekey_id, signed_prekey, signed_prekey_signature,
-             signed_prekey_created_at, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO users (username, identity_key, identity_key_signature, signing_key, created_at)
+           VALUES (?, ?, ?, ?, ?)
            ON CONFLICT (username) DO NOTHING RETURNING id`,
-      ).get(
-        username,
-        identityKey,
-        identityKeySignature,
-        signingKey,
-        signedPrekey.keyId,
-        signedPrekey.publicKey,
-        signedPrekey.signature,
-        signedPrekey.createdAt ?? null,
-        Date.now(),
-      ) as { id: number } | undefined;
+      ).get(username, identityKey, identityKeySignature, signingKey, Date.now()) as
+        { id: number } | undefined;
       if (!row) return false;
-      this.#insertPrekeys(row.id, registration.oneTimePrekeys);
+      const deviceId = this.#insertDevice(row.id, registration, true);
+      this.replaceSignedPrekey(deviceId, signedPrekey);
+      this.#insertPrekeys(deviceId, registration.oneTimePrekeys);
       return true;
     });
   }
 
+  #insertDevice(
+    userId: number,
+    {
+      identityKey,
+      identityKeySignature,
+      signingKey,
+    }: Pick<DeviceKeys, 'identityKey' | 'identityKeySignature' | 'signingKey'>,
+    isFirst: boolean,
+  ): number {
+    const { lastInsertRowid } = this.#prepare(
+      `INSERT INTO devices (user_id, public_id, is_first, identity_key, identity_key_signature,
+           signing_key)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(
+      userId,
+      deviceIdOf(identityKey, signingKey),
+      Number(isFirst),
+      identityKey,
+      identityKeySignature,
+      signingKey,
+    );
+    return Number(lastInsertRowid);
+  }
+
   findUser(username: string): User | undefined {
     return this.#prepare(
-      'SELECT id, username, signing_key AS signingKey FROM users WHERE username = ?',
+      `SELECT id, username, identity_key AS identityKey, signing_key AS signingKey
+         FROM users WHERE username = ?`,
     ).get(username) as User | undefined;
+  }
+
+  /** One of a user's devices, or the first one if no ID is given. Never one that was removed. */
+  findDevice(userId: number, publicId?: Bytes): Device | undefined {
+    return this.#prepare(
+      `SELECT id, signing_key AS signingKey FROM devices
+         WHERE user_id = ?1 AND removed_at IS NULL
+           AND CASE WHEN ?2 IS NULL THEN is_first = 1 ELSE public_id = ?2 END`,
+    ).get(userId, publicId ?? null) as Device | undefined;
+  }
+
+  /** A user's devices, the first one first. */
+  devicesOf(userId: number): DeviceSummary[] {
+    const rows = this.#prepare(
+      `SELECT id, lower(hex(public_id)) AS publicId, is_first AS isFirst,
+           signed_prekey IS NOT NULL AS isReady
+         FROM devices WHERE user_id = ? AND removed_at IS NULL ORDER BY is_first DESC, id`,
+    ).all(userId) as unknown as {
+      id: number;
+      publicId: string;
+      isFirst: number;
+      isReady: number;
+    }[];
+    return rows.map((row) => ({
+      ...row,
+      isFirst: row.isFirst === 1,
+      isReady: row.isReady === 1,
+      oneTimePrekeysRemaining: this.countPrekeys(row.id),
+    }));
+  }
+
+  /** The newest signed list of a user, or the one with a number. */
+  deviceList(userId: number, number?: number): SignedDeviceList | undefined {
+    return this.#prepare(
+      `SELECT number, body, signature FROM device_lists
+         WHERE user_id = ?1 AND (?2 IS NULL OR number = ?2) ORDER BY number DESC LIMIT 1`,
+    ).get(userId, number ?? null) as SignedDeviceList | undefined;
+  }
+
+  /**
+   * Saves a list whose signatures were checked. Adds the devices that are new in it, and takes
+   * everything from those that are missing. Returns the IDs of both, or why it was refused.
+   *
+   * Numbers only go up. They may skip some, because after a restored backup the first device knows
+   * newer lists than the server.
+   */
+  saveDeviceList(
+    userId: number,
+    list: DeviceList,
+    { body, signature }: Pick<SignedDeviceList, 'body' | 'signature'>,
+    maxDevices: number,
+  ): { isNew: boolean; added: number; removed: number[] } | DeviceListProblem {
+    return transaction(this.#db, () => {
+      // The account may be gone since the signatures were checked, and its number given to another.
+      if (this.findUser(list.user)?.id !== userId) return 'outdated_list';
+      const last = this.deviceList(userId);
+      if (last?.body === body) return { isNew: false, added: 0, removed: [] };
+      if (list.number <= (last?.number ?? 0)) return 'outdated_list';
+      if (
+        last &&
+        list.number === last.number + 1 &&
+        (!list.prev || Buffer.compare(list.prev, deviceListHash(last.body)) !== 0)
+      ) {
+        return 'outdated_list';
+      }
+      const known = this.#prepare(
+        `SELECT id, lower(hex(public_id)) AS publicId, removed_at IS NOT NULL AS isRemoved
+           FROM devices WHERE user_id = ?`,
+      ).all(userId) as unknown as { id: number; publicId: string; isRemoved: number }[];
+      const listed = new Set(list.devices.map(({ id }) => Buffer.from(id).toString('hex')));
+      if (known.some((device) => device.isRemoved && listed.has(device.publicId))) {
+        return 'device_removed';
+      }
+      const knownIds = new Set(known.map(({ publicId }) => publicId));
+      const added = list.devices.filter(({ id }) => !knownIds.has(Buffer.from(id).toString('hex')));
+      // Only for new devices, so that removing one always works.
+      if (added.length > 0 && list.devices.length > maxDevices) return 'too_many_devices';
+      if (added.length > 0 && this.isFull) return 'server_full';
+
+      this.#prepare(
+        'INSERT INTO device_lists (user_id, number, body, signature) VALUES (?, ?, ?, ?)',
+      ).run(userId, list.number, body, signature);
+      this.#prepare(
+        `DELETE FROM device_lists WHERE user_id = ?1 AND number NOT IN (
+             SELECT number FROM device_lists WHERE user_id = ?1 ORDER BY number DESC LIMIT ?2)`,
+      ).run(userId, LIMITS.rememberedDeviceLists);
+      for (const device of added) this.#insertDevice(userId, device, false);
+      const removed = known
+        .filter((device) => !device.isRemoved && !listed.has(device.publicId))
+        .map(({ id }) => id);
+      for (const id of removed) this.#removeDevice(id);
+      return { isNew: true, added: added.length, removed };
+    });
+  }
+
+  /** Only the keys stay, so that the device can never be added again. */
+  #removeDevice(id: number): void {
+    for (const sql of [
+      'DELETE FROM messages WHERE device_id = ?',
+      'DELETE FROM sessions WHERE device_id = ?',
+      'DELETE FROM login_challenges WHERE device_id = ?',
+      'DELETE FROM one_time_prekeys WHERE device_id = ?',
+    ]) {
+      this.#prepare(sql).run(id);
+    }
+    this.#prepare(
+      `UPDATE devices SET removed_at = ?, signed_prekey_id = NULL, signed_prekey = NULL,
+           signed_prekey_signature = NULL, signed_prekey_created_at = NULL WHERE id = ?`,
+    ).run(Date.now(), id);
   }
 
   /**
@@ -187,8 +345,13 @@ export class Store {
       for (const sql of [
         'DELETE FROM messages WHERE sender_id = ?1 OR recipient_id = ?1',
         'DELETE FROM sessions WHERE user_id = ?1',
-        'DELETE FROM login_challenges WHERE user_id = ?1',
-        'DELETE FROM one_time_prekeys WHERE user_id = ?1',
+        `DELETE FROM login_challenges
+           WHERE device_id IN (SELECT id FROM devices WHERE user_id = ?1)`,
+        `DELETE FROM one_time_prekeys
+           WHERE device_id IN (SELECT id FROM devices WHERE user_id = ?1)`,
+        'DELETE FROM device_lists WHERE user_id = ?1',
+        'DELETE FROM recoveries WHERE user_id = ?1',
+        'DELETE FROM devices WHERE user_id = ?1',
         'DELETE FROM files WHERE owner_id = ?1',
         'DELETE FROM users WHERE id = ?1',
       ]) {
@@ -201,131 +364,182 @@ export class Store {
     });
   }
 
-  signedPrekeyId(userId: number): number | undefined {
-    const row = this.#prepare('SELECT signed_prekey_id AS id FROM users WHERE id = ?').get(
-      userId,
-    ) as { id: number } | undefined;
-    return row?.id;
+  /**
+   * Gives an account new keys and one new device, and takes everything from the old ones. "last" has
+   * to be the newest list still, because the proof was made for that one. Returns false if not.
+   */
+  recoverUser(
+    userId: number,
+    registration: Registration,
+    last: SignedDeviceList,
+    signature: Bytes,
+  ): boolean {
+    return transaction(this.#db, () => {
+      if (this.findUser(registration.username)?.id !== userId) return false;
+      if (this.deviceList(userId)?.body !== last.body) return false;
+      for (const { id } of this.devicesOf(userId)) this.#removeDevice(id);
+      const { identityKey, identityKeySignature, signingKey } = registration;
+      for (const [sql, ...values] of [
+        ['UPDATE devices SET is_first = 0 WHERE user_id = ?', userId],
+        ['DELETE FROM device_lists WHERE user_id = ?', userId],
+        ['DELETE FROM recoveries WHERE user_id = ?', userId],
+        [
+          'INSERT INTO recoveries (user_id, list, list_signature, signature) VALUES (?, ?, ?, ?)',
+          userId,
+          last.body,
+          last.signature,
+          signature,
+        ],
+        [
+          `UPDATE users SET identity_key = ?, identity_key_signature = ?, signing_key = ?
+             WHERE id = ?`,
+          identityKey,
+          identityKeySignature,
+          signingKey,
+          userId,
+        ],
+      ] as const) {
+        this.#prepare(sql).run(...values);
+      }
+      const deviceId = this.#insertDevice(userId, registration, true);
+      this.replaceSignedPrekey(deviceId, registration.signedPrekey);
+      this.#insertPrekeys(deviceId, registration.oneTimePrekeys);
+      return true;
+    });
+  }
+
+  /** How the account got its keys, if it was ever recovered. */
+  recovery(userId: number): { list: string; listSignature: Bytes; signature: Bytes } | undefined {
+    return this.#prepare(
+      `SELECT list, list_signature AS listSignature, signature FROM recoveries WHERE user_id = ?`,
+    ).get(userId) as { list: string; listSignature: Bytes; signature: Bytes } | undefined;
+  }
+
+  /** Null if a new device has not uploaded one yet. */
+  signedPrekeyId(deviceId: number): number | null {
+    const row = this.#prepare('SELECT signed_prekey_id AS id FROM devices WHERE id = ?').get(
+      deviceId,
+    ) as { id: number | null } | undefined;
+    return row?.id ?? null;
   }
 
   /** Returns false unless the ID is higher than the last, so an old prekey never comes back. */
   replaceSignedPrekey(
-    userId: number,
-    { keyId, createdAt, publicKey, signature }: SignedPrekey,
+    deviceId: number,
+    { keyId, createdAt, publicKey, signature }: Registration['signedPrekey'] | SignedPrekey,
   ): boolean {
     const { changes } = this.#prepare(
-      `UPDATE users SET signed_prekey_id = ?1, signed_prekey = ?2, signed_prekey_signature = ?3,
+      `UPDATE devices SET signed_prekey_id = ?1, signed_prekey = ?2, signed_prekey_signature = ?3,
            signed_prekey_created_at = ?4
-         WHERE id = ?5 AND signed_prekey_id < ?1`,
-    ).run(keyId, publicKey, signature, createdAt, userId);
+         WHERE id = ?5 AND removed_at IS NULL
+           AND (signed_prekey_id IS NULL OR signed_prekey_id < ?1)`,
+    ).run(keyId, publicKey, signature, createdAt ?? null, deviceId);
     return changes === 1;
   }
 
   /** Adds one-time prekeys. Throws PrekeyRejectedError and saves none if any is not allowed. */
-  addPrekeys(userId: number, prekeys: OneTimePrekey[]): void {
+  addPrekeys(deviceId: number, prekeys: OneTimePrekey[]): void {
     transaction(this.#db, () => {
-      this.#insertPrekeys(userId, prekeys);
-      if (this.countPrekeys(userId) > LIMITS.availablePrekeys) {
+      // It may have been removed while its keys were being checked.
+      const isThere = this.#prepare(
+        'SELECT 1 FROM devices WHERE id = ? AND removed_at IS NULL',
+      ).get(deviceId);
+      if (!isThere) throw new PrekeyRejectedError('The device was removed');
+      this.#insertPrekeys(deviceId, prekeys);
+      if (this.countPrekeys(deviceId) > LIMITS.availablePrekeys) {
         throw new PrekeyRejectedError('Too many prekeys');
       }
     });
   }
 
-  #insertPrekeys(userId: number, prekeys: OneTimePrekey[]): void {
+  #insertPrekeys(deviceId: number, prekeys: OneTimePrekey[]): void {
     const { last } = this.#prepare(
-      'SELECT coalesce(max(key_id), 0) AS last FROM one_time_prekeys WHERE user_id = ?',
-    ).get(userId) as { last: number };
+      'SELECT coalesce(max(key_id), 0) AS last FROM one_time_prekeys WHERE device_id = ?',
+    ).get(deviceId) as { last: number };
     if (prekeys.some(({ keyId }) => keyId <= last)) {
       throw new PrekeyRejectedError('Prekey IDs have to go up');
     }
     const insert = this.#prepare(
-      `INSERT INTO one_time_prekeys (user_id, key_id, public_key) VALUES (?, ?, ?)
+      `INSERT INTO one_time_prekeys (device_id, key_id, public_key) VALUES (?, ?, ?)
        ON CONFLICT DO NOTHING`,
     );
     for (const { keyId, publicKey } of prekeys) {
-      if (insert.run(userId, keyId, publicKey).changes === 0) {
+      if (insert.run(deviceId, keyId, publicKey).changes === 0) {
         throw new PrekeyRejectedError('Prekey was already uploaded');
       }
     }
     // The last one always stays, so an ID never comes back, however long ago it was used.
     this.#prepare(
-      `DELETE FROM one_time_prekeys WHERE user_id = ?1 AND issued = 1 AND key_id <= (
-           SELECT max(key_id) FROM one_time_prekeys WHERE user_id = ?1) - ?2`,
-    ).run(userId, LIMITS.rememberedPrekeys);
+      `DELETE FROM one_time_prekeys WHERE device_id = ?1 AND issued = 1 AND key_id <= (
+           SELECT max(key_id) FROM one_time_prekeys WHERE device_id = ?1) - ?2`,
+    ).run(deviceId, LIMITS.rememberedPrekeys);
   }
 
-  countPrekeys(userId: number): number {
+  countPrekeys(deviceId: number): number {
     const row = this.#prepare(
-      'SELECT count(*) AS n FROM one_time_prekeys WHERE user_id = ? AND issued = 0',
-    ).get(userId) as { n: number };
+      'SELECT count(*) AS n FROM one_time_prekeys WHERE device_id = ? AND issued = 0',
+    ).get(deviceId) as { n: number };
     return row.n;
   }
 
-  /**
-   * Reads a user's keys and, if asked to, uses up one of their one-time prekeys, in a single
-   * transaction.
-   */
-  takeKeyBundle(username: string, withOneTimePrekey: boolean): KeyBundle | undefined {
-    return transaction(this.#db, () => {
-      const keys = this.publicKeys(username);
-      if (!keys) return undefined;
-      const oneTimePrekey = withOneTimePrekey ? this.#takePrekey(keys.userId) : undefined;
-      return { ...keys, oneTimePrekey: oneTimePrekey ?? null };
+  /** The public keys of a user's devices, the first one first. */
+  deviceKeys(userId: number): DeviceKeys[] {
+    const rows = this.#prepare(
+      `SELECT id AS deviceId, lower(hex(public_id)) AS publicId, identity_key AS identityKey,
+           identity_key_signature AS identityKeySignature, signing_key AS signingKey,
+           signed_prekey_id AS keyId, signed_prekey AS publicKey,
+           signed_prekey_signature AS signature, signed_prekey_created_at AS createdAt
+         FROM devices WHERE user_id = ? AND removed_at IS NULL ORDER BY is_first DESC, id`,
+    ).all(userId) as unknown as (Omit<DeviceKeys, 'signedPrekey'> &
+      ({ keyId: null } | NonNullable<DeviceKeys['signedPrekey']>))[];
+    return rows.map((row) => {
+      const { deviceId, publicId, identityKey, identityKeySignature, signingKey } = row;
+      const identity = { deviceId, publicId, identityKey, identityKeySignature, signingKey };
+      if (row.keyId === null) return { ...identity, signedPrekey: null };
+      const { keyId, createdAt, publicKey, signature } = row;
+      return { ...identity, signedPrekey: { keyId, createdAt, publicKey, signature } };
     });
   }
 
-  /** The keys that stay the same for everyone who asks. */
-  publicKeys(username: string): PublicKeys | undefined {
-    const user = this.#prepare(
-      `SELECT id, identity_key AS identityKey, identity_key_signature AS identityKeySignature,
-           signing_key AS signingKey, signed_prekey_id AS keyId, signed_prekey AS publicKey,
-           signed_prekey_signature AS signature, signed_prekey_created_at AS createdAt
-         FROM users WHERE username = ?`,
-    ).get(username) as
-      (Omit<PublicKeys, 'userId' | 'signedPrekey'> & PublicKeys['signedPrekey'] & User) | undefined;
-    if (!user) return undefined;
-    const { identityKey, identityKeySignature, signingKey } = user;
-    const { keyId, createdAt, publicKey, signature } = user;
-    return {
-      userId: user.id,
-      username,
-      identityKey,
-      identityKeySignature,
-      signingKey,
-      signedPrekey: { keyId, createdAt, publicKey, signature },
-    };
-  }
-
-  #takePrekey(userId: number): OneTimePrekey | undefined {
-    return this.#prepare(
+  /** Uses up one of a device's one-time prekeys. Returns null when it has none left. */
+  takePrekey(deviceId: number): OneTimePrekey | null {
+    const prekey = this.#prepare(
       `UPDATE one_time_prekeys SET issued = 1
-         WHERE user_id = ?1 AND key_id = (
-           SELECT min(key_id) FROM one_time_prekeys WHERE user_id = ?1 AND issued = 0)
+         WHERE device_id = ?1 AND key_id = (
+           SELECT min(key_id) FROM one_time_prekeys WHERE device_id = ?1 AND issued = 0)
          RETURNING key_id AS keyId, public_key AS publicKey`,
-    ).get(userId) as OneTimePrekey | undefined;
+    ).get(deviceId) as OneTimePrekey | undefined;
+    return prekey ?? null;
   }
 
-  createChallenge(userId: number, lifetimeMs: number): { challenge: Bytes; expiresAt: number } {
+  createChallenge(deviceId: number, lifetimeMs: number): { challenge: Bytes; expiresAt: number } {
     const now = Date.now();
     const challenge = new Uint8Array(randomBytes(CHALLENGE_BYTES));
     const expiresAt = now + lifetimeMs;
     this.#prepare('DELETE FROM login_challenges WHERE expires_at <= ?').run(now);
     this.#prepare(
-      'INSERT INTO login_challenges (challenge, user_id, expires_at) VALUES (?, ?, ?)',
-    ).run(challenge, userId, expiresAt);
+      'INSERT INTO login_challenges (challenge, device_id, expires_at) VALUES (?, ?, ?)',
+    ).run(challenge, deviceId, expiresAt);
     return { challenge, expiresAt };
   }
 
   /** Deletes a challenge and returns whether it was valid. A second attempt always fails. */
-  useChallenge(userId: number, challenge: Bytes): boolean {
+  useChallenge(deviceId: number, challenge: Bytes): boolean {
     const row = this.#prepare(
-      'DELETE FROM login_challenges WHERE challenge = ? AND user_id = ? RETURNING expires_at',
-    ).get(challenge, userId) as { expires_at: number } | undefined;
+      'DELETE FROM login_challenges WHERE challenge = ? AND device_id = ? RETURNING expires_at',
+    ).get(challenge, deviceId) as { expires_at: number } | undefined;
     return row !== undefined && row.expires_at > Date.now();
   }
 
-  /** Creates a session and returns its token. The token itself is not stored. */
-  createSession(userId: number, lifetimeMs: number, idleMs: number): { id: string; token: string } {
+  /**
+   * Creates a session and returns its token. The token itself is not stored. Returns undefined if
+   * the device was removed while its signature was being checked.
+   */
+  createSession(
+    deviceId: number,
+    lifetimeMs: number,
+    idleMs: number,
+  ): { id: string; token: string } | undefined {
     const now = Date.now();
     const id = randomUUID();
     const token = randomBytes(SESSION_TOKEN_BYTES).toString('base64url');
@@ -333,11 +547,12 @@ export class Store {
       now,
       now - idleMs,
     );
-    this.#prepare(
-      `INSERT INTO sessions (token_hash, id, user_id, created_at, last_used_at, expires_at)
-         VALUES (?1, ?2, ?3, ?4, ?4, ?5)`,
-    ).run(hashToken(token), id, userId, now, now + lifetimeMs);
-    return { id, token };
+    const { changes } = this.#prepare(
+      `INSERT INTO sessions (token_hash, id, user_id, device_id, created_at, last_used_at,
+           expires_at)
+         SELECT ?1, ?2, user_id, id, ?4, ?4, ?5 FROM devices WHERE id = ?3 AND removed_at IS NULL`,
+    ).run(hashToken(token), id, deviceId, now, now + lifetimeMs);
+    return changes === 1 ? { id, token } : undefined;
   }
 
   /** Finds the session for a token, and records that it was used. */
@@ -345,12 +560,20 @@ export class Store {
     const tokenHash = hashToken(token);
     const now = Date.now();
     const row = this.#prepare(
-      `SELECT sessions.id AS id, user_id AS userId, username, expires_at AS expiresAt
-         FROM sessions JOIN users ON users.id = user_id
-         WHERE token_hash = ? AND expires_at > ? AND last_used_at > ?`,
-    ).get(tokenHash, now, now - idleMs) as Omit<Session, 'tokenHash'> | undefined;
+      `SELECT sessions.id AS id, sessions.user_id AS userId, username, device_id AS deviceId,
+           is_first AS isFirst, expires_at AS expiresAt
+         FROM sessions JOIN users ON users.id = sessions.user_id
+           JOIN devices ON devices.id = device_id
+         WHERE token_hash = ? AND expires_at > ? AND last_used_at > ? AND removed_at IS NULL`,
+    ).get(tokenHash, now, now - idleMs) as
+      (Omit<Session, 'tokenHash' | 'isFirstDevice'> & { isFirst: number }) | undefined;
     if (!row) return undefined;
-    const session = { ...row, tokenHash: tokenHash.toString('hex') };
+    const { isFirst, ...rest } = row;
+    const session = {
+      ...rest,
+      isFirstDevice: isFirst === 1,
+      tokenHash: tokenHash.toString('hex'),
+    };
     this.touchSession(session);
     return session;
   }
@@ -366,8 +589,10 @@ export class Store {
   sessionsOf(userId: number, idleMs: number): SessionSummary[] {
     const now = Date.now();
     const rows = this.#prepare(
-      `SELECT id, token_hash AS tokenHash, created_at AS createdAt, last_used_at AS lastUsedAt
-         FROM sessions WHERE user_id = ? AND expires_at > ? AND last_used_at > ?
+      `SELECT sessions.id AS id, token_hash AS tokenHash, lower(hex(public_id)) AS deviceId,
+           created_at AS createdAt, last_used_at AS lastUsedAt
+         FROM sessions JOIN devices ON devices.id = device_id
+         WHERE sessions.user_id = ? AND expires_at > ? AND last_used_at > ?
          ORDER BY created_at DESC`,
     ).all(userId, now, now - idleMs) as unknown as (Omit<SessionSummary, 'tokenHash'> & {
       tokenHash: Bytes;
@@ -415,18 +640,18 @@ export class Store {
     return row !== undefined;
   }
 
-  /** Queues a message, or returns undefined if the sender or everyone has too much waiting. */
+  /** Queues a message for one device, or returns undefined if the sender or everyone has too much waiting. */
   queueMessage(
     senderId: number,
-    recipientId: number,
+    deviceId: number,
     payload: Bytes,
   ): { id: string; expiresAt: number } | undefined {
     if (this.isFull) return undefined;
     const waiting = this.#prepare(
-      `SELECT count(*) AS toAll, total(recipient_id = ?2) AS toOne,
+      `SELECT count(*) AS toAll, total(device_id = ?2) AS toOne,
            total(length(payload)) AS bytes
          FROM messages WHERE sender_id = ?1`,
-    ).get(senderId, recipientId) as { toAll: number; toOne: number; bytes: number };
+    ).get(senderId, deviceId) as { toAll: number; toOne: number; bytes: number };
     if (
       waiting.toOne >= LIMITS.queuedPerPair ||
       waiting.toAll >= LIMITS.queuedPerSender ||
@@ -437,31 +662,31 @@ export class Store {
     const id = randomUUID();
     const now = Date.now();
     this.#prepare(
-      `INSERT INTO messages (id, sender_id, recipient_id, payload, queued_at)
-         VALUES (?, ?, ?, ?, ?)`,
-    ).run(id, senderId, recipientId, payload, now);
+      `INSERT INTO messages (id, sender_id, recipient_id, device_id, payload, queued_at)
+         SELECT ?, ?, user_id, id, ?, ? FROM devices WHERE id = ?`,
+    ).run(id, senderId, payload, now, deviceId);
     return { id, expiresAt: now + this.#config.messageLifetimeMs };
   }
 
-  /** Reads a user's waiting messages, oldest first, starting after a position. */
-  waitingMessages(recipientId: number, afterSeq: number, limit: number): QueuedMessage[] {
+  /** Reads a device's waiting messages, oldest first, starting after a position. */
+  waitingMessages(deviceId: number, afterSeq: number, limit: number): QueuedMessage[] {
     return this.#prepare(
       `SELECT seq, messages.id AS id, username AS "from", payload, queued_at AS queuedAt
          FROM messages JOIN users ON users.id = sender_id
-         WHERE recipient_id = ? AND seq > ? AND queued_at > ? ORDER BY seq LIMIT ?`,
+         WHERE device_id = ? AND seq > ? AND queued_at > ? ORDER BY seq LIMIT ?`,
     ).all(
-      recipientId,
+      deviceId,
       afterSeq,
       Date.now() - this.#config.messageLifetimeMs,
       limit,
     ) as unknown as QueuedMessage[];
   }
 
-  /** Deletes a delivered message and returns whether it existed. Only its recipient can do this. */
-  deleteMessage(recipientId: number, id: string): boolean {
-    const { changes } = this.#prepare('DELETE FROM messages WHERE id = ? AND recipient_id = ?').run(
+  /** Deletes a delivered message and returns whether it existed. Only the device it is for can do this. */
+  deleteMessage(deviceId: number, id: string): boolean {
+    const { changes } = this.#prepare('DELETE FROM messages WHERE id = ? AND device_id = ?').run(
       id,
-      recipientId,
+      deviceId,
     );
     return changes === 1;
   }

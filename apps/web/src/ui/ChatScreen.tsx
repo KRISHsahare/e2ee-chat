@@ -1,31 +1,65 @@
+import { FirstSteps } from './FirstSteps.tsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
-import type { ConversationSummary } from '../client/key-store.ts';
+import { type ConversationSummary, groupIdOf } from '../client/key-store.ts';
 import { useAutoLock } from './auto-lock.ts';
 import { type Attempt, AttemptContext } from './attempt.ts';
 import { APP_NAME } from './Brand.tsx';
 import { SendError } from '../client/errors.ts';
+import { CallView } from './Call.tsx';
+import { CallsContext, useCall, useCalls } from './calls.ts';
 import { Chat } from './Chat.tsx';
+import { isStillMuted } from './ChatOptions.tsx';
 import { forgetDraft } from './Composer.tsx';
+import { type Command, CommandPalette, PALETTE_KEYS, isPaletteKey } from './CommandPalette.tsx';
 import { Contacts } from './Contacts.tsx';
 import { CopyButton } from './CopyButton.tsx';
-import { Icon } from './Icon.tsx';
+import { Icon, type IconName } from './Icon.tsx';
 import { NewGroup } from './NewGroup.tsx';
 import { Notices } from './Notices.tsx';
 import { Security } from './Security.tsx';
 import { Settings } from './Settings.tsx';
+import { Shortcuts } from './Shortcuts.tsx';
 import { Sidebar } from './Sidebar.tsx';
+import { Tooltip } from './Tooltip.tsx';
 import { chatName, describeEvent, describeSecurityEvent } from './texts.ts';
 import {
+  BACKUP_LINK,
+  CONTACTS_LINK,
   HOME_LINK,
+  NEW_GROUP_LINK,
+  SECURITY_EVENTS_LINK,
   SECURITY_LINK,
+  SECURITY_REPORT_LINK,
+  PASSPHRASE_LINK,
+  PREFERENCES_LINK,
+  PRIVACY_LINK,
+  SETTINGS_LINK,
   isFocusLost,
   parseRoute,
+  peerLink,
   useConversations,
+  showSection,
   useHasPassphrase,
+  usePeople,
   useRoute,
   useSettings,
+  useStatus,
 } from './hooks.ts';
+
+const NARROW_KEY = 'e2ee-chat:narrow';
+const RESULT_MS = 4000;
+
+const PAGES: [name: string, hint: string, icon: IconName, link: string][] = [
+  ['New group', 'Invite contacts', 'group', NEW_GROUP_LINK],
+  ['Contacts', 'Requests and blocked people', 'people', CONTACTS_LINK],
+  ['Security', 'Warnings, logins and keys', 'shield', SECURITY_LINK],
+  ['Security events', 'What happened to your keys', 'clock', SECURITY_EVENTS_LINK],
+  ['Security report', 'Download', 'file', SECURITY_REPORT_LINK],
+  ['Settings', 'Username and profile', 'settings', SETTINGS_LINK],
+  ['Preferences', 'Theme and notifications', 'settings', PREFERENCES_LINK],
+  ['Privacy', 'What others and the server learn', 'eye', PRIVACY_LINK],
+];
 
 interface ChatScreenProps {
   client: ChatClient;
@@ -40,36 +74,100 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
   const conversations = useConversations(client);
   const unread = countUnread(conversations);
   const announcer = useRef<HTMLParagraphElement>(null);
-  const announce = (text: string) => {
+  const announce = useCallback((text: string) => {
     if (announcer.current) announcer.current.textContent = text;
-  };
+  }, []);
 
   const [failure, setFailure] = useState<string | null>(null);
-  const attempt = useCallback<Attempt>((task) => {
-    setFailure(null);
-    task.catch((error: unknown) => {
-      if (error instanceof SendError) {
-        setFailure(`${error.message}.`);
-        return;
-      }
-      console.error(error);
-      setFailure(
-        'That could not be saved in this browser. Check that the disk is not full, then try again.',
-      );
-    });
+  const status = useStatus(client);
+  /** What has worked and cannot be seen anywhere else. An object, so that the same text counts again. */
+  const [result, setResult] = useState<{ text: string } | null>(null);
+  useEffect(() => {
+    if (!result) return;
+    const timer = setTimeout(() => {
+      setResult(null);
+    }, RESULT_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [result]);
+  const attempt = useCallback<Attempt>(
+    (task, done) => {
+      setFailure(null);
+      setResult(null);
+      const tell = () => {
+        if (done === undefined) return;
+        setResult({ text: done });
+        announce(done);
+      };
+      task.then(tell).catch((error: unknown) => {
+        if (error instanceof SendError) {
+          setFailure(`${error.message}.`);
+          return;
+        }
+        console.error(error);
+        setFailure(
+          'That could not be saved in this browser. Check that the disk is not full, then try again.',
+        );
+      });
+    },
+    [announce],
+  );
+
+  const [isNarrow, setIsNarrow] = useState(() => localStorage.getItem(NARROW_KEY) === 'yes');
+  const toggleNarrow = () => {
+    localStorage.setItem(NARROW_KEY, isNarrow ? 'no' : 'yes');
+    setIsNarrow(!isNarrow);
+  };
+
+  // Open from the start for someone without chats. Decided once, so that it stays while they type.
+  const [finding, setFinding] = useState<{ isOpen: boolean; wasAsked: boolean }>();
+  if (!finding && conversations) {
+    setFinding({ isOpen: conversations.length === 0, wasAsked: false });
+  }
+
+  const people = usePeople(client);
+  const withoutChat =
+    people?.filter(
+      ({ username, relation, isBlocked }) =>
+        relation === 'accepted' &&
+        !isBlocked &&
+        conversations?.every(({ peer: other }) => other !== username),
+    ) ?? [];
+
+  const [showsShortcuts, setShowsShortcuts] = useState(false);
+  // Counted, so that the late news of closing one cannot close the next, opened in the meantime.
+  const [palette, setPalette] = useState({ count: 0, isOpen: false });
+  const openPalette = () => {
+    setPalette(({ count }) => ({ count: count + 1, isOpen: true }));
+  };
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => {
+      if (!isPaletteKey(event)) return;
+      event.preventDefault(); // Some browsers search the web with it.
+      if (!document.querySelector('dialog[open]')) openPalette();
+    };
+    addEventListener('keydown', press);
+    return () => {
+      removeEventListener('keydown', press);
+    };
   }, []);
 
   const hasPassphrase = useHasPassphrase(client);
   const lockAfter = useSettings(client)?.lockAfter ?? 0;
   const lock = useLatest(onLock);
-  useAutoLock(hasPassphrase ? lockAfter : 0, lock);
+  const calls = useCalls(client);
+  const call = useCall(calls);
+  // Somebody who talks uses the app. A call that rings must not keep it open.
+  const isTalking = call !== undefined && call.phase !== 'incoming' && call.phase !== 'ended';
+  useAutoLock(hasPassphrase && !isTalking ? lockAfter : 0, lock);
 
   useEffect(
     () =>
       client.onNotice(({ event }) => {
         if (event) announce(describeSecurityEvent(event).title);
       }),
-    [client],
+    [client, announce],
   );
 
   // Timers sleep with the computer, so check the connection as soon as someone is back.
@@ -128,7 +226,7 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
         ? describeEvent(event, client.username)
         : `New message ${updated.group ? 'in' : 'from'} ${chatName(updated)}`,
     );
-  }, [client, conversations, peer]);
+  }, [client, conversations, peer, announce]);
 
   // The link that had the focus disappears with a deleted chat.
   const deleted = useRef<string>(undefined);
@@ -140,87 +238,278 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
   }, [conversations, peer]);
 
   const deleteChat = async (chat: string, remove: Promise<void>) => {
-    const conversation = conversations?.find((other) => other.peer === chat);
-    const name = conversation ? chatName(conversation) : chat;
     await remove;
     forgetDraft(chat);
     deleted.current = chat;
     const current = parseRoute(location.hash);
     if (current.name === 'chat' && current.peer === chat) location.hash = HOME_LINK;
-    announce(`The chat with ${name} was deleted`);
   };
+
+  const findSomeone = () => {
+    if (isNarrow) toggleNarrow();
+    if (!document.querySelector('.sidebar')?.checkVisibility()) location.assign(HOME_LINK);
+    setFinding({ isOpen: true, wasAsked: true });
+    document.getElementById('find-user')?.focus();
+  };
+  const open = (link: string) => () => {
+    location.hash = link;
+  };
+  /** Also when its address is open already. */
+  const openSection = (link: string, name: string) => () => {
+    location.hash = link;
+    showSection(name);
+  };
+  const commands = (): Command[] => [
+    ...(conversations ?? []).map((conversation): Command => {
+      const isGroup = groupIdOf(conversation.peer) !== undefined;
+      return {
+        key: conversation.peer,
+        name: chatName(conversation),
+        hint: conversation.person?.name || (isGroup ? 'Group' : 'Chat'),
+        icon: isGroup ? 'group' : 'chat',
+        run: open(peerLink(conversation.peer)),
+      };
+    }),
+    ...withoutChat.map(({ username, name }): Command => ({
+      key: username,
+      name: username,
+      hint: name || 'Contact',
+      icon: 'chat',
+      run: open(peerLink(username)),
+    })),
+    {
+      key: '#new-chat',
+      name: 'New chat',
+      hint: 'Find someone by username',
+      icon: 'plus',
+      run: findSomeone,
+    },
+    ...PAGES.map(([name, hint, icon, link]) => ({
+      key: link,
+      name,
+      hint,
+      icon,
+      run: open(link),
+    })),
+    {
+      key: PASSPHRASE_LINK,
+      name: 'Passphrase',
+      hint: 'Set, change or remove it',
+      icon: 'lock',
+      run: openSection(PASSPHRASE_LINK, 'passphrase'),
+    },
+    {
+      key: BACKUP_LINK,
+      name: 'Backup',
+      hint: 'Make or restore one',
+      icon: 'archive',
+      run: openSection(BACKUP_LINK, 'backup'),
+    },
+    {
+      key: '#shortcuts',
+      name: 'Keyboard shortcuts',
+      hint: 'Help',
+      icon: 'command',
+      run: () => {
+        setShowsShortcuts(true);
+      },
+    },
+    {
+      key: '#narrow',
+      name: isNarrow ? 'Show the names of the chats' : 'Hide the names of the chats',
+      hint: 'Sidebar',
+      icon: 'panel',
+      run: toggleNarrow,
+    },
+    {
+      key: '#lab',
+      name: 'Security Lab',
+      hint: 'Attack the encryption yourself',
+      icon: 'shieldAlert',
+      run: () => {
+        location.assign('/lab.html');
+      },
+    },
+    ...(hasPassphrase
+      ? [
+          {
+            key: '#lock',
+            name: 'Lock',
+            hint: 'Ask for the passphrase',
+            icon: 'lock' as const,
+            run: onLock,
+          },
+        ]
+      : []),
+  ];
 
   const classes = [
     'chat',
+    isNarrow ? 'is-narrow' : '',
     route.name !== 'home' && (route.name !== 'chat' || peer !== null) ? 'has-page' : '',
     showsDetails ? 'shows-details' : '',
   ];
 
   return (
     <AttemptContext value={attempt}>
-      <div className={classes.join(' ')}>
-        <header className="visually-hidden">
-          <h1>{APP_NAME}</h1>
-        </header>
-        <Sidebar
-          client={client}
-          conversations={conversations}
-          openPeer={peer}
-          route={route.name}
-          onLock={hasPassphrase ? onLock : undefined}
-        />
-        {route.name === 'settings' ? (
-          <Settings client={client} onDeleteAccount={onDeleteAccount} />
-        ) : route.name === 'security' ? (
-          <Security client={client} view={route.view} onLock={onLock} />
-        ) : route.name === 'contacts' ? (
-          <Contacts client={client} />
-        ) : route.name === 'new-group' ? (
-          <NewGroup client={client} />
-        ) : peer === null ? (
-          <main className="empty">
-            <h2>{conversations?.length === 0 ? 'Start your first chat' : 'No chat is open'}</h2>
-            <p>
-              Enter a friend’s exact username, or give them yours:{' '}
-              <strong>{client.username}</strong>
-            </p>
-            <CopyButton text={client.username} label="Copy my username" />
-          </main>
-        ) : (
-          <Chat
-            key={peer}
+      <CallsContext value={calls?.canCall ? calls : null}>
+        <Tooltip />
+        <div className={classes.join(' ')}>
+          <header className="visually-hidden">
+            <h1>{APP_NAME}</h1>
+          </header>
+          <Sidebar
             client={client}
-            peer={peer}
-            showsDetails={showsDetails}
-            hasMessages={conversations?.some((conversation) => conversation.peer === peer) ?? false}
-            unreadElsewhere={countUnread(conversations?.filter((other) => other.peer !== peer))}
-            firstShown={route.name === 'chat' ? route.seq : undefined}
-            onDelete={() => {
-              attempt(deleteChat(peer, client.deleteConversation(peer)));
+            conversations={conversations}
+            withoutChat={withoutChat}
+            firstSteps={
+              conversations && (
+                <FirstSteps
+                  isFolding
+                  client={client}
+                  hasChats={conversations.length > 0}
+                  onFind={findSomeone}
+                />
+              )
+            }
+            openPeer={peer}
+            route={route.name}
+            onLock={hasPassphrase ? onLock : undefined}
+            isNarrow={isNarrow}
+            onToggleNarrow={toggleNarrow}
+            onOpenPalette={() => {
+              openPalette();
             }}
-            onDecline={() => {
-              attempt(deleteChat(peer, client.declineContact(peer)));
+            isFinding={finding?.isOpen ?? false}
+            wasAsked={finding?.wasAsked ?? false}
+            onFind={(isOpen) => {
+              setFinding({ isOpen, wasAsked: true });
             }}
           />
-        )}
-        <p ref={announcer} className="visually-hidden" aria-live="polite" />
-        <Notices client={client} openChat={route.name === 'security' ? SECURITY_LINK : peer} />
-        {failure && (
-          <div className="failure" role="alert">
-            <p>{failure}</p>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => {
-                setFailure(null);
+          {route.name === 'settings' ? (
+            <Settings client={client} view={route.view} onDeleteAccount={onDeleteAccount} />
+          ) : route.name === 'security' ? (
+            <Security client={client} view={route.view} section={route.section} onLock={onLock} />
+          ) : route.name === 'contacts' ? (
+            <Contacts client={client} onFind={findSomeone} />
+          ) : route.name === 'new-group' ? (
+            <NewGroup client={client} onFind={findSomeone} />
+          ) : peer === null ? (
+            <main className="empty">
+              <h2>{conversations?.length === 0 ? 'Start your first chat' : 'No chat is open'}</h2>
+              <p>
+                Enter a friend’s exact username, or give them yours:{' '}
+                <strong>{client.username}</strong>
+              </p>
+              <CopyButton text={client.username} label="Copy my username" />
+              <FirstSteps
+                client={client}
+                hasChats={(conversations?.length ?? 0) > 0}
+                onFind={findSomeone}
+              />
+              <p className="hint keys">
+                <kbd>{PALETTE_KEYS}</kbd> goes to any chat, page or action.
+              </p>
+            </main>
+          ) : (
+            <Chat
+              key={peer}
+              client={client}
+              peer={peer}
+              showsDetails={showsDetails}
+              hasMessages={
+                conversations?.some((conversation) => conversation.peer === peer) ?? false
+              }
+              unreadElsewhere={countUnread(conversations?.filter((other) => other.peer !== peer))}
+              firstUnread={firstUnread(conversations?.find((other) => other.peer === peer))}
+              firstShown={route.name === 'chat' ? route.seq : undefined}
+              onDelete={() => {
+                const name = conversations?.find((other) => other.peer === peer);
+                attempt(
+                  deleteChat(peer, client.deleteConversation(peer)),
+                  `The chat with ${name ? chatName(name) : peer} was deleted`,
+                );
               }}
-            >
-              <Icon name="close" />
-              <span className="visually-hidden">Dismiss</span>
-            </button>
-          </div>
-        )}
-      </div>
+              onDecline={() => {
+                attempt(
+                  deleteChat(peer, client.declineContact(peer)),
+                  `The request from ${peer} was declined`,
+                );
+              }}
+            />
+          )}
+          {palette.isOpen && (
+            <CommandPalette
+              key={palette.count}
+              commands={commands()}
+              onClose={() => {
+                setPalette((now) =>
+                  now.count === palette.count ? { ...now, isOpen: false } : now,
+                );
+              }}
+            />
+          )}
+          {showsShortcuts && (
+            <Shortcuts
+              onClose={() => {
+                setShowsShortcuts(false);
+              }}
+            />
+          )}
+          <p ref={announcer} className="visually-hidden" aria-live="polite" />
+          <Notices client={client} openChat={route.name === 'security' ? SECURITY_LINK : peer} />
+          {status === 'outdated' && (
+            <div className="failure" role="alert">
+              <p>
+                There is a new version of the app. Reload to send and receive again. Waiting
+                messages are kept, unsent text is not.
+              </p>
+              <button
+                type="button"
+                className="button"
+                onClick={() => {
+                  location.reload();
+                }}
+              >
+                Reload
+              </button>
+            </div>
+          )}
+          {/* Screen readers hear it from the paragraph above. */}
+          {result && (
+            <p className="result" aria-hidden>
+              <Icon name="check" />
+              {result.text}
+            </p>
+          )}
+          {failure && (
+            <div className="failure" role="alert">
+              <p>{failure}</p>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => {
+                  setFailure(null);
+                }}
+              >
+                <Icon name="close" />
+                <span className="visually-hidden">Dismiss</span>
+              </button>
+            </div>
+          )}
+          {calls && call && (
+            <CallView
+              key={call.id}
+              client={client}
+              calls={calls}
+              call={call}
+              isSilent={isStillMuted(
+                conversations?.find((other) => other.peer === call.peer)?.mutedUntil,
+              )}
+            />
+          )}
+        </div>
+      </CallsContext>
     </AttemptContext>
   );
 }
@@ -238,3 +527,6 @@ function useLatest(callback: () => void): () => void {
 
 const countUnread = (conversations: ConversationSummary[] = []) =>
   conversations.reduce((total, { unread }) => total + unread, 0);
+
+const firstUnread = (conversation: ConversationSummary | undefined) =>
+  conversation && conversation.unread > 0 ? conversation.firstUnread : undefined;

@@ -14,6 +14,7 @@ interface SendFilesProps {
   /** What was already written becomes the text of the first file. */
   text: string;
   onSend: (files: NewFile[], text: string) => void;
+  /** When it has left. */
   onClose: () => void;
 }
 
@@ -67,7 +68,15 @@ export function SendFiles({ files, text: before, onSend, onClose }: SendFilesPro
   };
 
   return (
-    <dialog ref={dialog} className="send-files" aria-labelledby="files-title" onClose={onClose}>
+    <dialog
+      ref={dialog}
+      className="send-files"
+      aria-labelledby="files-title"
+      onClose={({ currentTarget }) => {
+        const leaving = currentTarget.getAnimations().map(({ finished }) => finished);
+        void Promise.allSettled(leaving).then(onClose);
+      }}
+    >
       <h2 id="files-title">Send {countOf(files.length, 'file')}</h2>
       <form className="form" onSubmit={submit}>
         <ul className="chosen-files" aria-busy={isWaiting}>

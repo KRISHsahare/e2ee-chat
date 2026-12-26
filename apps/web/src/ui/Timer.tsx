@@ -1,4 +1,4 @@
-import { type SubmitEvent, useRef, useState } from 'react';
+import { type SubmitEvent, useId, useRef, useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
 import { isLifetime } from '../client/content.ts';
 import { useAttempt } from './attempt.ts';
@@ -20,7 +20,7 @@ interface TimerProps {
 /** For the details of a chat. */
 export function TimerSection({ client, chat, canChange }: TimerProps) {
   const timer = useTimer(client, chat);
-  const [isOpen, setIsOpen] = useState(false);
+  const [opened, setOpened] = useState(0);
   if (timer === undefined) return null;
   return (
     <section>
@@ -35,23 +35,14 @@ export function TimerSection({ client, chat, canChange }: TimerProps) {
           type="button"
           className="button is-quiet"
           onClick={() => {
-            setIsOpen(true);
+            setOpened(opened + 1);
           }}
         >
           <Icon name="timer" />
           Set timer
         </button>
       )}
-      {isOpen && (
-        <TimerDialog
-          client={client}
-          chat={chat}
-          timer={timer}
-          onClose={() => {
-            setIsOpen(false);
-          }}
-        />
-      )}
+      {opened > 0 && <TimerDialog key={opened} client={client} chat={chat} timer={timer} />}
     </section>
   );
 }
@@ -59,7 +50,7 @@ export function TimerSection({ client, chat, canChange }: TimerProps) {
 /** For the top of a chat. On narrow screens it only appears once a timer is set. */
 export function TimerButton({ client, chat, canChange }: TimerProps) {
   const timer = useTimer(client, chat);
-  const [isOpen, setIsOpen] = useState(false);
+  const [opened, setOpened] = useState(0);
   if (timer === undefined || (timer === null && !canChange)) return null;
   const text =
     timer === null ? 'Set a timer for messages' : `Messages disappear after ${describeTime(timer)}`;
@@ -68,40 +59,30 @@ export function TimerButton({ client, chat, canChange }: TimerProps) {
       <button
         type="button"
         className={timer === null ? 'icon-button timer-button' : 'icon-button timer-button is-set'}
-        title={text}
         disabled={!canChange}
         onClick={() => {
-          setIsOpen(true);
+          setOpened(opened + 1);
         }}
       >
         <Icon name="timer" />
         <span className="visually-hidden">{text}</span>
       </button>
-      {isOpen && (
-        <TimerDialog
-          client={client}
-          chat={chat}
-          timer={timer}
-          onClose={() => {
-            setIsOpen(false);
-          }}
-        />
-      )}
+      {opened > 0 && <TimerDialog key={opened} client={client} chat={chat} timer={timer} />}
     </>
   );
 }
 
+/** Stays when it is closed, so that it can fade out. A new key opens a new one. */
 function TimerDialog({
   client,
   chat,
   timer,
-  onClose,
 }: {
   client: ChatClient;
   chat: string;
   timer: number | null;
-  onClose: () => void;
 }) {
+  const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const attempt = useAttempt();
   useShown(dialog);
@@ -123,8 +104,8 @@ function TimerDialog({
   };
 
   return (
-    <dialog ref={dialog} aria-labelledby="timer-title" onClose={onClose}>
-      <h2 id="timer-title">Set timer</h2>
+    <dialog ref={dialog} aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`}>Set timer</h2>
       <p>
         New messages disappear for everyone in this chat. For the sender, the time starts when a
         message is sent. For everyone else, it starts when they read it.
@@ -159,25 +140,25 @@ function TimerDialog({
         </fieldset>
         {choice === 'other' && (
           <div className="other-time">
-            <label htmlFor="timer-count" className="visually-hidden">
+            <label htmlFor={`${id}-count`} className="visually-hidden">
               How many
             </label>
             <input
-              id="timer-count"
+              id={`${id}-count`}
               type="number"
               inputMode="numeric"
               min={1}
               value={amount.count}
-              aria-describedby="timer-error"
+              aria-describedby={`${id}-error`}
               onChange={({ target }) => {
                 setAmount({ ...amount, count: target.value });
               }}
             />
-            <label htmlFor="timer-unit" className="visually-hidden">
+            <label htmlFor={`${id}-unit`} className="visually-hidden">
               Unit
             </label>
             <select
-              id="timer-unit"
+              id={`${id}-unit`}
               value={amount.unit}
               onChange={({ target }) => {
                 setAmount({ ...amount, unit: Number(target.value) });
@@ -191,7 +172,7 @@ function TimerDialog({
             </select>
           </div>
         )}
-        <p id="timer-error" className="error" role="alert">
+        <p id={`${id}-error`} className="error" role="alert">
           {error}
         </p>
         <p className="hint">

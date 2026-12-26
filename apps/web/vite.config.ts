@@ -30,7 +30,7 @@ export default defineConfig(({ command }) => ({
   server: {
     port: 5173,
     strictPort: true,
-    headers: securityHeaders(DEVELOPMENT_NONCE),
+    headers: securityHeaders(DEVELOPMENT_NONCE, { camera: true }),
     proxy: {
       '/health': `http://${server}`,
       '/api': `http://${server}`,

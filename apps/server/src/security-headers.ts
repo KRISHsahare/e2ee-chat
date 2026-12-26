@@ -25,14 +25,18 @@ export function contentSecurityPolicy(developmentNonce?: string): string {
   return directives.join('; ');
 }
 
-export function securityHeaders(developmentNonce?: string): Record<string, string> {
+/** The camera is for video calls and the QR code when a device is linked, and off without both. */
+export function securityHeaders(
+  developmentNonce?: string,
+  { camera = false } = {},
+): Record<string, string> {
   return {
     'Content-Security-Policy': contentSecurityPolicy(developmentNonce),
     'Cross-Origin-Opener-Policy': 'same-origin',
     // Browsers ignore this over plain HTTP, so it does not affect development.
     'Strict-Transport-Security': 'max-age=31536000',
-    // The microphone is for voice messages, and the browser still asks the user.
-    'Permissions-Policy': 'camera=(), display-capture=(), geolocation=(), microphone=(self)',
+    // The microphone is for voice messages and calls, and the browser still asks the user.
+    'Permissions-Policy': `camera=(${camera ? 'self' : ''}), display-capture=(), geolocation=(), microphone=(self)`,
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
   };

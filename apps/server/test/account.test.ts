@@ -60,7 +60,7 @@ describe('logins', () => {
     expect(text).not.toContain(alice.cookie.split('=')[1]);
     expect(
       Object.keys((JSON.parse(text) as { sessions: Login[] }).sessions[0] ?? {}).sort(),
-    ).toEqual(['createdAt', 'id', 'isConnected', 'isCurrent', 'lastUsedAt']);
+    ).toEqual(['createdAt', 'deviceId', 'id', 'isConnected', 'isCurrent', 'lastUsedAt']);
     expect(await logins(alice)).toMatchObject([{ isCurrent: true, isConnected: true }]);
   });
 
@@ -173,7 +173,7 @@ describe('a new signed prekey', () => {
     }
     const noCookie = { Cookie: '' };
     expect(await status(alice.request('PUT', '/api/signed-prekey', prekey, noCookie))).toBe(401);
-    expect(rows('users')).toMatchObject([{ signed_prekey_id: 1 }, { signed_prekey_id: 1 }]);
+    expect(rows('devices')).toMatchObject([{ signed_prekey_id: 1 }, { signed_prekey_id: 1 }]);
   });
 });
 

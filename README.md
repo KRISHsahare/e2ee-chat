@@ -15,9 +15,9 @@ _A simulated attack in the [Security Lab](#security-lab). The pauses are shorter
 
 ![A conversation between two people, with a delivery state beside each message](docs/images/chat-light.png)
 
-| Sign-up                                                                           | Dark theme                                                  | Settings                                                                                              | Security                                                                                                          | Phone                                                    |
-| --------------------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| ![Sign-up page with a warning about losing browser data](docs/images/sign-up.png) | ![The same conversation in dark](docs/images/chat-dark.png) | ![Settings with the username, a link to the security page, and the profile](docs/images/settings.png) | ![Security page with the passphrase, contacts whose keys were not compared, and logins](docs/images/security.png) | ![A conversation on a phone](docs/images/phone-dark.png) |
+| Sign-up                                                                           | Dark theme                                                  | Settings                                                                             | Security                                                                                                          | Phone                                                    |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| ![Sign-up page with a warning about losing browser data](docs/images/sign-up.png) | ![The same conversation in dark](docs/images/chat-dark.png) | ![Settings with three pages, the username and the profile](docs/images/settings.png) | ![Security page with the passphrase, contacts whose keys were not compared, and logins](docs/images/security.png) | ![A conversation on a phone](docs/images/phone-dark.png) |
 
 ## Features
 
@@ -57,10 +57,12 @@ users, and touches no accounts or conversations.
 - **Replay:** deliver an old message again, and it is rejected
 - **Man in the middle:** swapped keys defeat plain Diffie-Hellman, but the safety numbers expose them
 - **Key ratchet:** watch the keys change with every message
-- **Eight attacks, step by step,** with the views of sender, attacker and receiver, with and without the protection. Some
-  still succeed, and the lab says which
-- **How it works:** key agreement, sessions, encryption, the ratchet, key rotation, verification and groups. Linking devices is shown as a
-  plan only, because AEGIS does not have it
+- **Eight attacks, step by step,** with the views of sender, attacker and receiver, with and without the protection, and a
+  short summary of what the attacker saw. Some still succeed, and the lab says which
+- **Key log, a simulation:** ten scenarios show how a log of keys that only grows can expose a lying server, and when it cannot.
+  AEGIS itself has no such log ([more](docs/KEY_TRANSPARENCY_LAB.md))
+- **How it works:** key agreement, sessions, encryption, the ratchet, forward secrecy, key rotation, verification and groups. Linking devices is shown as a
+  plan only, because AEGIS has it switched off
 
 ## Quick start
 
@@ -180,7 +182,7 @@ The details are in [PROTOCOL.md](docs/PROTOCOL.md), including every
 ## Security limits
 
 - **It has not been audited.** The review of this code was done by its own authors.
-- **The server sees metadata:** who writes to whom, when, how often, how long each message is, and who blocked whom. It can guess who
+- **The server sees metadata:** who writes to whom, when, how often, roughly how long each message is, and who blocked whom. It can guess who
   is in a group.
 - **You have to trust the page.** The server delivers the JavaScript, so a hacked server could send code that leaks
   messages.
@@ -191,7 +193,9 @@ The details are in [PROTOCOL.md](docs/PROTOCOL.md), including every
 - **Messages that disappear can be copied first.** No app can prevent that, or screenshots.
 - **Files show their rough size** and who fetches them to the server.
 - **It is not post-quantum secure.**
-- **One device per user**, with no way to move an account.
+- **Calls** between two contacts are built but switched off, until someone independent has reviewed them ([report](docs/CALLING_IMPLEMENTATION_REPORT.md))
+- **One device per user**, with no way to move an account. Several browsers for one account, and recovery, are built but switched off, until
+  someone independent has reviewed them ([report](docs/MULTIDEVICE_SYNC_REPORT.md)).
 
 [THREAT_MODEL.md](docs/THREAT_MODEL.md) has the full list, including known weaknesses that are still open. To
 report a new one, see [SECURITY.md](SECURITY.md).
@@ -249,19 +253,22 @@ each message is written safely before it is confirmed. A real network will give 
 
 ## Documents
 
-| Document                                          | About                                                     |
-| ------------------------------------------------- | --------------------------------------------------------- |
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md)           | The parts, what each may do, and why it is built this way |
-| [PROTOCOL.md](docs/PROTOCOL.md)                   | Keys, handshake, ratchet, groups and files                |
-| [MESSAGE_FORMAT.md](docs/MESSAGE_FORMAT.md)       | Every byte of a message                                   |
-| [API.md](docs/API.md)                             | The server's endpoints and limits                         |
-| [THREAT_MODEL.md](docs/THREAT_MODEL.md)           | What is protected, what is not, and known weaknesses      |
-| [SECURITY.md](SECURITY.md)                        | How to report a problem                                   |
-| [DEPLOYMENT.md](docs/DEPLOYMENT.md)               | Running, backing up, updating and watching a server       |
-| [TESTING.md](docs/TESTING.md)                     | What is tested, and how                                   |
-| [CONTRIBUTING.md](CONTRIBUTING.md)                | How to help                                               |
-| [CHANGELOG.md](CHANGELOG.md)                      | What changed                                              |
-| [AEGIS_FINAL_AUDIT.md](docs/AEGIS_FINAL_AUDIT.md) | The state of the project, with open risks                 |
+| Document                                                          | About                                                      |
+| ----------------------------------------------------------------- | ---------------------------------------------------------- |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md)                           | The parts, what each may do, and why it is built this way  |
+| [PROTOCOL.md](docs/PROTOCOL.md)                                   | Keys, handshake, ratchet, groups and files                 |
+| [MESSAGE_FORMAT.md](docs/MESSAGE_FORMAT.md)                       | Every byte of a message                                    |
+| [API.md](docs/API.md)                                             | The server's endpoints and limits                          |
+| [THREAT_MODEL.md](docs/THREAT_MODEL.md)                           | What is protected, what is not, and known weaknesses       |
+| [SECURITY.md](SECURITY.md)                                        | How to report a problem                                    |
+| [DEPLOYMENT.md](docs/DEPLOYMENT.md)                               | Running, backing up, updating and watching a server        |
+| [CALLING_REVIEW_PACKAGE.md](docs/CALLING_REVIEW_PACKAGE.md)       | For someone outside who checks the security of the calls   |
+| [TEST_SERVER_GUIDE.md](docs/TEST_SERVER_GUIDE.md)                 | A rented server for some days, to try calls on real phones |
+| [TESTING.md](docs/TESTING.md)                                     | What is tested, and how                                    |
+| [AEGIS_USER_JOURNEY_REPORT.md](docs/AEGIS_USER_JOURNEY_REPORT.md) | Twenty journeys through the app, and what each shows       |
+| [CONTRIBUTING.md](CONTRIBUTING.md)                                | How to help                                                |
+| [CHANGELOG.md](CHANGELOG.md)                                      | What changed                                               |
+| [AEGIS_FINAL_AUDIT.md](docs/AEGIS_FINAL_AUDIT.md)                 | The state of the project, with open risks                  |
 
 ## Credits
 

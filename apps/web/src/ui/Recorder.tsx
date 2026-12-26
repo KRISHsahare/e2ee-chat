@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { NewFile } from '../client/chat-client.ts';
 import { WAVEFORM_MAX } from '../client/content.ts';
 import { MAX_RECORDING_MS, VoiceRecorder } from '../media/recorder.ts';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { Icon } from './Icon.tsx';
 import { Waveform } from './Player.tsx';
 import { formatDuration } from './format.ts';
@@ -9,6 +10,8 @@ import { formatDuration } from './format.ts';
 const SHOWN_LEVELS = 40;
 /** Shorter ones are almost always a mistake. */
 const MIN_RECORDING_MS = 500;
+/** From here on, throwing it away needs a second answer. Nobody wants to say it all again. */
+const LONG_RECORDING_MS = 10_000;
 
 interface RecorderProps {
   onSend: (file: NewFile) => void;
@@ -22,6 +25,7 @@ export function Recorder({ onSend, onCancel }: RecorderProps) {
   const [, redraw] = useState(0);
   const [isSending, setIsSending] = useState(false);
   const cancelButton = useRef<HTMLButtonElement>(null);
+  const question = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     cancelButton.current?.focus();
@@ -54,10 +58,19 @@ export function Recorder({ onSend, onCancel }: RecorderProps) {
   };
 
   const elapsed = recorder?.elapsed ?? 0;
+  const cancel = () => {
+    if (!recorder || elapsed < LONG_RECORDING_MS) {
+      onCancel();
+      return;
+    }
+    if (recorder.isRecording) recorder.pause();
+    redraw((count) => count + 1);
+    question.current?.showModal();
+  };
   const isFull = elapsed >= MAX_RECORDING_MS;
   return (
     <div className="recorder" role="group" aria-label="Voice message">
-      <button ref={cancelButton} type="button" className="icon-button" onClick={onCancel}>
+      <button ref={cancelButton} type="button" className="icon-button" onClick={cancel}>
         <Icon name={recorder ? 'trash' : 'close'} />
         <span className="visually-hidden">{recorder ? 'Delete recording' : 'Cancel'}</span>
       </button>
@@ -107,6 +120,15 @@ export function Recorder({ onSend, onCancel }: RecorderProps) {
           Recording stopped at the limit of 10 minutes. You can still send it.
         </p>
       )}
+      <ConfirmDialog
+        dialog={question}
+        title="Delete this recording?"
+        cancel="Keep it"
+        confirm="Delete recording"
+        onConfirm={onCancel}
+      >
+        <p>It is {formatDuration(elapsed)} long, and was not sent. It cannot be undone.</p>
+      </ConfirmDialog>
     </div>
   );
 }

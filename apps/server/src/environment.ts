@@ -6,6 +6,7 @@ type Environment = Partial<Record<string, string>>;
 
 const DAY_MS = 24 * 60 * 60_000;
 const MEGABYTE = 1024 * 1024;
+const MIN_SECRET_LENGTH = 32;
 
 /** Reads the settings that can be given from outside. Throws if one makes no sense. */
 export function readEnvironment(env: Environment) {
@@ -25,6 +26,7 @@ export function readEnvironment(env: Environment) {
     messageLifetimeMs: numberFrom(env, 'MESSAGE_DAYS', 30, 1, LIMITS.messageDays) * DAY_MS,
     maxDatabaseBytes: numberFrom(env, 'MAX_DATABASE_MB', 1024, 1, 1024 * 1024) * MEGABYTE,
     maxFilesBytes: numberFrom(env, 'MAX_FILES_MB', 4096, 1, 1024 * 1024) * MEGABYTE,
+    relay: relayFrom(env, list('RELAY_URLS') ?? []),
   };
   const databasePath =
     env['DATABASE_PATH'] ?? fileURLToPath(new URL('../data/chat.db', import.meta.url));
@@ -37,6 +39,20 @@ export function readEnvironment(env: Environment) {
     metricsHost: env['METRICS_HOST'] ?? '127.0.0.1',
     config,
   };
+}
+
+function relayFrom(env: Environment, urls: string[]): Config['relay'] {
+  const calls = env['CALLS'] || 'off';
+  if (calls !== 'on' && calls !== 'off') throw new Error('CALLS must be on or off');
+  if (calls === 'off') return null;
+  if (urls.length === 0 || !urls.every((url) => /^turns?:[^\s/]+$/.test(url))) {
+    throw new Error('CALLS need RELAY_URLS, such as turn:relay.example:3478');
+  }
+  const secret = env['RELAY_SECRET'] ?? '';
+  if (secret.length < MIN_SECRET_LENGTH) {
+    throw new Error(`RELAY_SECRET must have at least ${String(MIN_SECRET_LENGTH)} characters`);
+  }
+  return { urls, secret };
 }
 
 function numberFrom(

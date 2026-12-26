@@ -5,6 +5,8 @@ import type {
   OwnIdentity,
   PublicIdentity,
   RatchetState,
+  SignedDeviceList,
+  SignedIdentity,
   SignedPrekey,
   WrappedVaultKey,
 } from '@e2ee-chat/crypto';
@@ -18,8 +20,10 @@ import type {
   StoreNames,
   StoreValue,
 } from 'idb';
+import type { CallMedia, CallResult } from './call-content.ts';
 import type { Content, FileKind, FileReference, GroupContext, MessageChange } from './content.ts';
 import type { Change, MemberKeys } from './groups.ts';
+import type { PendingLink } from './linking.ts';
 
 export interface Account extends OwnIdentity {
   signingPrivateKey: CryptoKey;
@@ -27,9 +31,29 @@ export interface Account extends OwnIdentity {
   /** Messages for these may still be on their way. */
   previousPrekeys: (OwnPrekey & { retiredAt: number })[];
   nextPrekeyId: number;
-  /** False until the server has confirmed the registration. */
+  /** False until the server has confirmed the registration, or linking is complete. */
   isRegistered: boolean;
+  /** Only on a linked device: the identity of the account, which is that of its first device. */
+  linkedTo?: SignedIdentity;
+  /** Only while this browser is being linked. */
+  pendingLink?: PendingLink;
+  /** The newest list of devices that we signed or checked. Missing if the server allows only one. */
+  deviceList?: SignedDeviceList;
+  /** The highest signed prekey ID of each other device of this account. */
+  prekeyIds?: Record<string, number>;
+  /**
+   * Until the server has taken it: the old recovery key says that these new keys take over the
+   * account.
+   */
+  recoveryProof?: Bytes;
+  /** Linked devices that still have to get the chats from here. */
+  historyFor?: string[];
+  /** Files with chats from the first device, which were not added here yet. */
+  historyFrom?: HistoryFile[];
 }
+
+/** One part of the chats that a new device gets. Lies encrypted on the server for a short time. */
+export type HistoryFile = Pick<FileReference, 'token' | 'secret' | 'hash' | 'size'>;
 
 export type OwnPrekey = SignedPrekey & { privateKey: CryptoKey };
 
@@ -53,12 +77,22 @@ export interface Contact {
   newIdentity?: PublicIdentity;
   /** With new keys: the old ones had been compared. */
   wasVerified?: boolean;
+  /** The new keys are signed with the recovery key that the old ones had announced. */
+  isRecovered?: boolean;
   /** The highest ID among their signed prekeys with a date. An older one must not come back. */
   prekeyId?: number;
+  /** The same for each of their devices. */
+  prekeyIds?: Record<string, number>;
+  /** The newest list of their devices that we checked. From then on they always have one. */
+  deviceList?: SignedDeviceList;
+  /** When we first saw one. */
+  listSince?: number;
 }
 
 export interface Session {
   peer: string;
+  /** Their device, or empty in sessions for message format 3, where users have only one. */
+  device: string;
   /** Hex, so that sessions sort the same way on both devices. */
   id: string;
   /** Changes with every message. Always saved together with the message that changed it. */
@@ -82,7 +116,9 @@ export type Problem =
   /** Our files on the server take up all the space we may use. */
   | 'file_quota'
   /** The server does not take the file, for example because it is full. */
-  | 'file_refused';
+  | 'file_refused'
+  /** Their app is too old to hear from a linked device. The first device can write to them. */
+  | 'old_app';
 
 export type MessageStatus =
   /** Ours, and not yet confirmed by the server. It is sent again after reconnecting. */
@@ -111,8 +147,12 @@ export type Delivery = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
 
 export type ChatEvent =
   | { kind: 'contact-request' | 'contact-accepted'; by: string }
+  /** The list of someone's devices has changed. */
+  | { kind: 'device-added' | 'device-removed'; by: string }
   /** Null if messages stay from now on. */
   | { kind: 'timer'; by: string; expiresIn: number | null }
+  /** On this device only. By whoever called. */
+  | { kind: 'call'; by: string; media: CallMedia; result: CallResult; seconds?: number }
   | {
       kind: 'created' | 'invited' | 'joined' | 'left' | 'removed' | 'info' | 'admin' | 'not-admin';
       by: string;
@@ -179,13 +219,20 @@ export interface ShownMessage extends ChatMessage {
 /** Something to send. It stays here until the server confirms it. */
 export interface OutboxEntry {
   seq: number;
+  /** Our own name for what our other devices have to know. */
   peer: string;
   content: Content;
   /**
-   * The encrypted message. It is saved so that sending again repeats exactly the same message,
-   * with the same ID, and the recipient can recognise it.
+   * The encrypted message in format 3. It is saved so that sending again repeats exactly the same
+   * message, with the same ID, and the recipient can recognise it.
    */
   payload: Bytes | null;
+  /** The same in format 4, once for each device that has one. Null when the server has it. */
+  copies?: { device: string; payload: Bytes | null }[];
+  /** Hex. All copies have it. Missing where nobody has to recognise the message. */
+  messageId?: string;
+  /** Only for this device. */
+  device?: string;
   /** The chat message this belongs to. Null for receipts. */
   messageSeq: number | null;
   /** In groups, the keys that the group knows for this member. Nothing is sent to other keys. */
@@ -339,7 +386,29 @@ export type SecurityEventKind =
   /** The user ended other logins, and the server confirmed it. */
   | 'login-ended'
   /** The server says that this account does not exist. */
-  | 'login-refused';
+  | 'login-refused'
+  /** The user linked a device from here, and it answered. */
+  | 'device-linked'
+  /** The numbers were different, so a device was not linked. */
+  | 'link-refused'
+  /** The first device added one, and this one heard of it. */
+  | 'device-added'
+  | 'device-removed'
+  /** The server has a list of our devices that is old, changed or not signed by us. */
+  | 'device-list-wrong'
+  /** The same for a contact. */
+  | 'contact-device-added'
+  | 'contact-device-removed'
+  | 'contact-list-wrong'
+  /** Whoever answered a call did not have the keys of the contact. */
+  | 'call-refused'
+  /** Our chats went to a device that the user linked, or came from the first one. */
+  | 'history-sent'
+  | 'history-received'
+  | 'history-failed'
+  | 'recovery-made'
+  /** This account was moved here with its recovery key. */
+  | 'account-recovered';
 
 /** Something that concerns security. Kept on this device only. */
 export interface SecurityEvent {
@@ -384,6 +453,20 @@ export const EVENT_FACTS: Record<
   'prekey-renewed': { severity: 'info', topic: 'keys', source: 'checked' },
   'login-ended': { severity: 'info', topic: 'logins', source: 'user' },
   'login-refused': { severity: 'warning', topic: 'logins', source: 'server' },
+  'device-linked': { severity: 'info', topic: 'logins', source: 'user' },
+  'link-refused': { severity: 'warning', topic: 'logins', source: 'user' },
+  'device-added': { severity: 'alert', topic: 'logins', source: 'checked' },
+  'device-removed': { severity: 'info', topic: 'logins', source: 'checked' },
+  'device-list-wrong': { severity: 'alert', topic: 'logins', source: 'checked' },
+  'contact-device-added': { severity: 'info', topic: 'keys', source: 'checked' },
+  'contact-device-removed': { severity: 'info', topic: 'keys', source: 'checked' },
+  'contact-list-wrong': { severity: 'alert', topic: 'keys', source: 'checked' },
+  'call-refused': { severity: 'alert', topic: 'keys', source: 'checked' },
+  'history-sent': { severity: 'info', topic: 'logins', source: 'user' },
+  'history-received': { severity: 'info', topic: 'logins', source: 'checked' },
+  'history-failed': { severity: 'warning', topic: 'logins', source: 'checked' },
+  'recovery-made': { severity: 'info', topic: 'keys', source: 'user' },
+  'account-recovered': { severity: 'info', topic: 'keys', source: 'user' },
 };
 
 /** The user is told about these at once. */
@@ -423,6 +506,8 @@ export const groupIdOf = (chat: string): string | undefined =>
 /** A decrypted message, ready to be saved. */
 export interface ReceivedMessage {
   peer: string;
+  /** Which device sent it. Missing in format 3. */
+  device?: string;
   id: string;
   sentAt: number;
   content: Content;
@@ -437,13 +522,33 @@ export interface EarlyChange {
   id: string;
   from: string;
   sentAt: number;
-  change: MessageChange;
+  /** The last two are about our own messages and those that we read on another device. */
+  change: MessageChange | ReadingMark;
+}
+
+export interface ReadingMark {
+  type: 'read' | 'seen';
+  id: string;
+}
+
+export const isReadingMark = (change: EarlyChange['change']): change is ReadingMark =>
+  change.type === 'read' || change.type === 'seen';
+
+/** A message in a format that a newer version may be able to read. */
+export interface LaterMessage {
+  seq: number;
+  peer: string;
+  /** Of the row in the chat that stands for it. */
+  id: string;
+  /** Base64, exactly as it arrived. */
+  payload: string;
 }
 
 export interface HeldMessage {
   seq: number;
   group: string;
   from: string;
+  device?: string;
   sentAt: number;
   content: Extract<Content, { in?: GroupContext }>;
 }
@@ -461,7 +566,11 @@ export interface Schema extends DBSchema {
   account: { key: string; value: Account };
   oneTimePrekeys: { key: number; value: OneTimePrekey };
   contacts: { key: string; value: Contact };
-  sessions: { key: [string, string]; value: Session; indexes: { byPeer: string } };
+  sessions: {
+    key: [string, string, string];
+    value: Session;
+    indexes: { byPeer: string; byDevice: [string, string] };
+  };
   messages: {
     key: number;
     value: ChatMessage;
@@ -470,7 +579,10 @@ export interface Schema extends DBSchema {
   conversations: { key: string; value: Conversation };
   outbox: { key: number; value: OutboxEntry };
   /** Received messages that we have not yet told the sender about. */
-  receipts: { key: [string, string]; value: { peer: string; id: string; in?: GroupContext } };
+  receipts: {
+    key: [string, string];
+    value: { peer: string; id: string; device?: string; in?: GroupContext };
+  };
   /**
    * Receipts that others sent us, and messages the user deleted. Other messages are recognised by
    * their ID in `messages`.
@@ -507,6 +619,7 @@ export interface Schema extends DBSchema {
   timers: { key: string; value: Timer };
   /** When messages have to be deleted. Only numbers, so that it can be read quickly. */
   disappearing: { key: number; value: { seq: number; at: number }; indexes: { byTime: number } };
+  later: { key: number; value: LaterMessage };
 }
 
 export const STORES = [
@@ -534,6 +647,7 @@ export const STORES = [
   'removals',
   'timers',
   'disappearing',
+  'later',
 ] as const;
 export type StoreName = (typeof STORES)[number];
 
@@ -559,6 +673,7 @@ export const UPGRADES: ((db: IDBPDatabase<Schema>, tx: UpgradeTransaction) => un
     db.createObjectStore('timers', { keyPath: 'chat' });
     db.createObjectStore('disappearing', { keyPath: 'seq' }).createIndex('byTime', 'at');
   },
+  addDevices,
 ];
 
 type Methods = 'get' | 'getAll' | 'getKey' | 'getAllKeys' | 'count' | 'openKeyCursor';
@@ -640,6 +755,17 @@ async function addSecurityStores(db: IDBPDatabase<Schema>, tx: UpgradeTransactio
     const signedPrekey = { ...account.signedPrekey, createdAt: null };
     await accounts.put({ ...account, signedPrekey, previousPrekeys: [] }, key);
   }
+}
+
+/** Until now every user had one device, so all sessions go on as sessions of format 3. */
+async function addDevices(db: IDBPDatabase<Schema>, tx: UpgradeTransaction): Promise<void> {
+  db.createObjectStore('later', { keyPath: 'seq', autoIncrement: true });
+  const old = await tx.objectStore('sessions').getAll();
+  db.deleteObjectStore('sessions');
+  const sessions = db.createObjectStore('sessions', { keyPath: ['peer', 'device', 'id'] });
+  sessions.createIndex('byPeer', 'peer');
+  sessions.createIndex('byDevice', ['peer', 'device']);
+  for (const session of old) await sessions.put({ ...session, device: '' });
 }
 
 export const newPerson = (username: string, relation: Relation): Person => ({

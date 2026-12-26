@@ -57,7 +57,9 @@ export function ForwardForm({ client, message, onDone }: ForwardFormProps) {
           disabled={picked.length === 0}
           onClick={() => {
             onDone();
-            attempt(forward());
+            const [only] = choices.filter(({ key }) => picked.includes(key));
+            const to = picked.length === 1 && only ? only.name : countOf(picked.length, 'chat');
+            attempt(forward(), `Forwarded to ${to}`);
           }}
         >
           Forward

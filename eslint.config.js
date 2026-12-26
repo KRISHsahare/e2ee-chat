@@ -69,6 +69,7 @@ export default defineConfig([
     rules: {
       'no-restricted-globals': [
         'error',
+        'RTCPeerConnection',
         'fetch',
         'WebSocket',
         'XMLHttpRequest',
@@ -85,6 +86,30 @@ export default defineConfig([
             {
               regex: '^(idb$|\\.\\./(?!client/(content|encoding|groups)\\.ts$|index\\.css$))',
               message: 'The lab must stay isolated from real accounts and conversations.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // One place makes connections past the server, so that only one has to be checked.
+    files: ['apps/web/src/**/*.{ts,tsx}'],
+    ignores: ['apps/web/src/calls/**', 'apps/web/src/lab/**'],
+    rules: { 'no-restricted-globals': ['error', 'RTCPeerConnection'] },
+  },
+  {
+    // Calls get no keys. The chat client encrypts what they send and says who a contact is.
+    files: ['apps/web/src/calls/**/*.ts'],
+    rules: {
+      'no-restricted-globals': ['error', 'fetch', 'WebSocket', 'localStorage', 'indexedDB'],
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^(@e2ee-chat/|idb$|\\.\\./(?!client/call-content\\.ts$))',
+              message: 'Calls must not touch keys, messages or the network by themselves.',
             },
           ],
         },

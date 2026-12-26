@@ -14,6 +14,11 @@ export function DeleteAccount({ client, dialog, onDelete }: DeleteAccountProps) 
   const [state, setState] = useState<'asking' | 'deleting' | 'failed'>('asking');
 
   const deleteAll = async () => {
+    // A linked browser cannot delete the account, and does not have to ask the server.
+    if (client.isLinked) {
+      onDelete();
+      return;
+    }
     setState('deleting');
     try {
       await client.deleteAccount();
@@ -33,12 +38,22 @@ export function DeleteAccount({ client, dialog, onDelete }: DeleteAccountProps) 
         setState('asking');
       }}
     >
-      <h2 id={titleId}>Delete {client.username}?</h2>
-      <p>
-        This deletes the account’s keys and all its messages from this browser, and its public keys
-        and waiting messages from the server. It cannot be undone. The username stays taken, so that
-        nobody can pretend to be you. Your friends keep what you wrote to them.
-      </p>
+      <h2 id={titleId}>
+        {client.isLinked ? 'Delete everything in this browser?' : `Delete ${client.username}?`}
+      </h2>
+      {client.isLinked ? (
+        <p>
+          This deletes the keys and messages that are in this browser. It cannot be undone. Your
+          account and your other devices keep what they have. Also remove this device from the list
+          on your first device, if it is still there.
+        </p>
+      ) : (
+        <p>
+          This deletes the account’s keys and all its messages from this browser, and its public
+          keys and waiting messages from the server. It cannot be undone. The username stays taken,
+          so that nobody can pretend to be you. Your friends keep what you wrote to them.
+        </p>
+      )}
       {state === 'failed' && (
         <p className="error" role="alert">
           The server did not confirm the deletion, so your data is still in this browser. You can
@@ -48,7 +63,7 @@ export function DeleteAccount({ client, dialog, onDelete }: DeleteAccountProps) 
       )}
       <div className="dialog-actions">
         <button type="button" className="button is-quiet" onClick={() => dialog.current?.close()}>
-          Keep account
+          {client.isLinked ? 'Keep them' : 'Keep account'}
         </button>
         {state === 'failed' && (
           <button type="button" className="button is-danger" onClick={onDelete}>

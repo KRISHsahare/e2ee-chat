@@ -33,7 +33,7 @@ import {
 } from '../client/groups.ts';
 import { attackThisApp } from './man-in-the-middle.ts';
 import { SampleChat, type SampleUser, createSampleUser } from './sample-chat.ts';
-import { type Item, type Step, type Walkthrough, item } from './walkthrough.ts';
+import { type Item, type Move, type Step, type Walkthrough, item, must } from './walkthrough.ts';
 
 const NO_AAD = new Uint8Array();
 const utf8 = (text: string): Bytes => new TextEncoder().encode(text);
@@ -49,7 +49,7 @@ const newUsers = (first: string, second: string, third = 'nobody') =>
   Promise.all([createSampleUser(first), createSampleUser(second), createSampleUser(third)]);
 
 /** The result of trying to decrypt. Null if it was refused. */
-async function attempt<T>(work: Promise<T>): Promise<T | null> {
+export async function attempt<T>(work: Promise<T>): Promise<T | null> {
   try {
     return await work;
   } catch (error) {
@@ -58,8 +58,16 @@ async function attempt<T>(work: Promise<T>): Promise<T | null> {
   }
 }
 
+/** What the server always learns, read from a real message as the server would do it. */
+function envelopeOf(message: Bytes): string {
+  const { senderId, recipientId } = readUnverifiedHeader(message);
+  return `From ${senderId} to ${recipientId}, and when. The size: ${String(message.length)} bytes.`;
+}
+
+const quote = (text: string) => `“${text}”`;
+
 /** Says what an attempt really gave, so that the page can never claim something else. */
-const readOr = (label: string, text: string | null, isBad: boolean): Item =>
+export const readOr = (label: string, text: string | null, isBad: boolean): Item =>
   text === null
     ? item(label, 'Refused', 'good')
     : item(label, `“${text}”`, isBad ? 'bad' : undefined);
@@ -75,8 +83,9 @@ async function fixedKey(): Promise<CryptoKey> {
 
 async function manInTheMiddle(isProtected: boolean): Promise<Step[]> {
   const { serverRead, bobRead, aliceNumber, bobNumber } = await attackThisApp(true);
+  must(serverRead !== null && aliceNumber !== bobNumber);
   const start = (number: string) => `${number.slice(0, 5)} ${number.slice(5, 10)} …`;
-  const read = [item('Reads', `“${serverRead ?? ''}”`, 'bad')];
+  const read = [item('Reads', `“${serverRead}”`, 'bad')];
   const steps: Step[] = [
     {
       title: 'Alice asks for Bob’s keys',
@@ -116,8 +125,17 @@ async function manInTheMiddle(isProtected: boolean): Promise<Step[]> {
     middle: read,
     right: [item('Safety number', start(bobNumber), isProtected ? 'bad' : undefined)],
   };
+  const data = {
+    visible: [quote(serverRead), 'Who writes to whom, and when.'],
+    safe: [
+      'The private keys of Alice and Bob, but the server does not need them.',
+      isProtected
+        ? 'Everything they write after they noticed, if they stop using this chat.'
+        : 'Nothing that they write in this chat.',
+    ],
+  };
   steps.push(
-    isProtected && aliceNumber !== bobNumber
+    isProtected
       ? {
           title: 'They compare safety numbers on a call',
           text: 'Each number is made from both identity keys. Alice’s contains a key of the server, and Bob’s another one.',
@@ -127,6 +145,7 @@ async function manInTheMiddle(isProtected: boolean): Promise<Step[]> {
             title: 'The numbers differ, so the attack is exposed',
             text: 'The first message was already read. Compare before you write anything private.',
           },
+          data,
         }
       : {
           title: 'Nobody compares',
@@ -137,6 +156,7 @@ async function manInTheMiddle(isProtected: boolean): Promise<Step[]> {
             title: 'The attack works, and stays unnoticed',
             text: 'The server can read and change everything, for as long as it keeps passing messages on.',
           },
+          data,
         },
   );
   return steps;
@@ -196,6 +216,10 @@ async function replay(isProtected: boolean): Promise<Step[]> {
               title: 'Bob gets the message twice',
               text: 'He may pay twice, although Alice wrote only once.',
             },
+      data: {
+        visible: [envelopeOf(message)],
+        safe: [`The text ${quote(text)}. The server can repeat it, but not read it.`],
+      },
     },
   ];
 }
@@ -207,6 +231,7 @@ async function tampering(isProtected: boolean): Promise<Step[]> {
   const change = '2'.charCodeAt(0) ^ '9'.charCodeAt(0);
   let read: string | null;
   let size: number;
+  let visible: string;
   if (isProtected) {
     const [alice, bob] = await newUsers('alice', 'bob');
     const chat = await SampleChat.start(alice, bob);
@@ -217,6 +242,7 @@ async function tampering(isProtected: boolean): Promise<Step[]> {
     changed[at] = (changed[at] ?? 0) ^ change;
     read = await attempt(chat.receive(changed));
     size = message.length;
+    visible = envelopeOf(message);
   } else {
     const key = await crypto.subtle.generateKey({ name: 'AES-CTR', length: 256 }, false, [
       'encrypt',
@@ -228,6 +254,7 @@ async function tampering(isProtected: boolean): Promise<Step[]> {
     changed[target] = (changed[target] ?? 0) ^ change;
     read = fromUtf8(new Uint8Array(await crypto.subtle.decrypt(algorithm, key, changed)));
     size = changed.length;
+    visible = `The exact length of the text: ${String(size)} characters.`;
   }
   const wrote = [item('Wrote', `“${text}”`)];
   return [
@@ -269,6 +296,12 @@ async function tampering(isProtected: boolean): Promise<Step[]> {
               title: 'The amount changed, and nobody noticed',
               text: 'The attacker never knew the key. Encryption alone does not protect against changes.',
             },
+      data: {
+        visible: [visible],
+        safe: [
+          `The text ${quote(text)}. The server never reads it${read === null ? '' : ', but it could change it'}.`,
+        ],
+      },
     },
   ];
 }
@@ -285,6 +318,10 @@ async function suppression(isProtected: boolean): Promise<Step[]> {
   const shown = read.map((text, index) => item(`Message ${String(index * 2 + 1)}`, `“${text}”`));
   const wrote = (count: number) =>
     texts.slice(0, count).map((text, index) => item(`Message ${String(index + 1)}`, `“${text}”`));
+  const data = {
+    visible: [envelopeOf(first), 'How many messages there are.'],
+    safe: [`The text of every message, such as ${quote(texts[1] ?? '')}.`],
+  };
   const steps: Step[] = [
     {
       title: 'Alice sends three messages',
@@ -315,6 +352,7 @@ async function suppression(isProtected: boolean): Promise<Step[]> {
         title: 'Bob comes at six, and nobody noticed',
         text: 'A single missing message can turn the meaning around.',
       },
+      data,
     });
     return steps;
   }
@@ -342,6 +380,7 @@ async function suppression(isProtected: boolean): Promise<Step[]> {
         title: 'This gap stays invisible for Bob',
         text: 'Until the next message arrives, only Alice sees that hers was not confirmed. No app can force a server to deliver.',
       },
+      data,
     },
   );
   return steps;
@@ -419,6 +458,19 @@ async function prekeyExhaustion(isProtected: boolean): Promise<Step[]> {
               title: 'The old message is open',
               text: 'Without a one-time key, first messages are only as safe as the key of the week.',
             },
+      data: {
+        visible: [
+          'All keys that were on Bob’s device at the time of the theft.',
+          stolen === null
+            ? 'The encrypted bytes of the first message.'
+            : `The first message: ${quote(stolen)}`,
+        ],
+        safe: [
+          stolen === null
+            ? `The first message: ${quote(text)}`
+            : 'Messages after Bob’s first answers, unless the thief copies his keys again.',
+        ],
+      },
     },
   ];
 }
@@ -446,66 +498,188 @@ async function openWithStolenKeys(
 }
 
 async function deviceCompromise(isProtected: boolean): Promise<Step[]> {
-  const texts = ['Old: my address', 'Next: see you at six', 'Then: bring cake', 'Later: a secret'];
-  let stolen: (string | null)[];
+  const old = ['Old: my address', 'Old: my number'];
+  const texts = ['Next: see you at six', 'Then: bring cake', 'Later: a secret'];
+  const answers = ['Good idea', 'I love cake'];
+  /** What the thief makes of the messages, in the order of the texts above. */
+  let past: (string | null)[];
+  const stolen: (string | null)[] = [];
+  /** What Alice read of Bob's answers, and whether the thief had the key pair they came from. */
+  const answered: { text: string; hasStolenKey: boolean }[] = [];
+  /** What a thief reads who copies the keys again after the chat has healed. */
+  const again: (string | null)[] = [];
+  let isOldKeyGone = false;
+  /** All that the server had in its hands, in this order. */
+  const passed: { route: string; bytes: number }[] = [];
+  const pass = (message: Bytes) => {
+    const { senderId, recipientId } = readUnverifiedHeader(message);
+    passed.push({ route: `${senderId} to ${recipientId}`, bytes: message.length });
+  };
+
   if (isProtected) {
     const [alice, bob] = await newUsers('alice', 'bob');
     const chat = await SampleChat.start(alice, bob);
-    const send = async (text: string) => (await chat.send('alice', text)).message;
-    const answer = async () => chat.receive((await chat.send('bob', 'Ok')).message);
-    const old = await send(texts[0] ?? '');
-    await chat.receive(old);
+    const send = async (from: 'alice' | 'bob', text: string) => {
+      const { message } = await chat.send(from, text);
+      pass(message);
+      return message;
+    };
+    const recorded: Bytes[] = [];
+    for (const text of old) {
+      const message = await send('alice', text);
+      await chat.receive(message);
+      recorded.push(message);
+    }
+    const reopened = await Promise.all(recorded.map((message) => attempt(chat.read(message))));
+    isOldKeyGone = reopened.every((text) => text === null);
     const thief = chat.copy();
-    stolen = [await attempt(thief.receive(old))];
-    for (const text of texts.slice(1)) {
-      const message = await send(text);
+    const { ownKey: stolenKey } = await thief.stateOf('bob');
+    past = await Promise.all(recorded.map((message) => attempt(thief.read(message))));
+    for (const [index, text] of texts.entries()) {
+      const message = await send('alice', text);
       stolen.push(await attempt(thief.receive(message)));
       await chat.receive(message);
-      await answer();
+      const answer = answers[index];
+      if (answer === undefined) break;
+      const { ownKey } = await chat.stateOf('bob');
+      const read = await chat.receive(await send('bob', answer));
+      answered.push({ text: read, hasStolenKey: ownKey === stolenKey });
+    }
+    for (const text of ['Later: the new door code', 'Later: my holiday']) {
+      // Two changes of direction, after which an old copy is worthless. So the thief makes a new one.
+      for (let turn = 0; turn < 2; turn++) {
+        await chat.receive(await send('bob', 'Yes'));
+        await chat.receive(await send('alice', 'Good'));
+      }
+      const copy = chat.copy();
+      const message = await send('alice', text);
+      again.push(await attempt(copy.receive(message)));
+      await chat.receive(message);
     }
   } else {
     const key = await fixedKey();
-    stolen = await Promise.all(
-      texts.map(async (text) =>
-        attempt(encrypt(key, utf8(text), NO_AAD).then((sent) => decrypt(key, sent, NO_AAD))).then(
-          (bytes) => bytes && fromUtf8(bytes),
-        ),
-      ),
-    );
+    const deliver = async (route: string, text: string) => {
+      const sent = await encrypt(key, utf8(text), NO_AAD);
+      passed.push({ route, bytes: sent.ciphertext.length });
+      return fromUtf8(await decrypt(key, sent, NO_AAD));
+    };
+    past = [];
+    for (const text of old) past.push(await deliver('alice to bob', text));
+    for (const [index, text] of texts.entries()) {
+      stolen.push(await deliver('alice to bob', text));
+      const answer = answers[index];
+      if (answer !== undefined)
+        answered.push({ text: await deliver('bob to alice', answer), hasStolenKey: true });
+    }
   }
-  const names = ['Old message', 'Next message', 'After an answer', 'After two answers'];
-  const seen = (count: number) =>
-    stolen.slice(0, count).map((text, index) => readOr(names[index] ?? '', text, true));
+
+  /** The server passes everything on. It learns the same in both cases, and nothing of the theft. */
+  const server = (count: number): Item[] => {
+    const last = passed[count - 1];
+    return [
+      item('Passed on', `${String(count)} messages`),
+      item('Sees', last ? `${last.route}, ${String(last.bytes)} bytes` : 'Nothing'),
+      item('Knows of the theft', 'Nothing'),
+    ];
+  };
+  const isPastSafe = past.every((text) => text === null);
+  const pastItem = isPastSafe
+    ? item('Old messages', 'Refused', 'good')
+    : item('Old messages', past.map((text) => quote(text ?? '')).join(', '), 'bad');
+  const names = ['Next message', 'After an answer', 'After two answers'];
+  const seen = (count: number) => [
+    pastItem,
+    ...stolen.slice(0, count).map((text, index) => readOr(names[index] ?? '', text, true)),
+  ];
   const last = stolen.at(-1) ?? null;
-  const wrote = (index: number) => [item('Wrote', `“${texts[index] ?? ''}”`)];
-  return [
+  const wrote = (index: number) => [item('Wrote', quote(texts[index] ?? ''))];
+  const oldKeys = isOldKeyGone
+    ? item('Keys of both', 'Deleted', 'gone')
+    : item('Key of all messages', 'Kept');
+  /** Bob answers, and only then does Alice write again. */
+  const afterAnswer = (count: number) => {
+    const { text = '', hasStolenKey = true } = answered[count - 1] ?? {};
+    const answer: Move = {
+      from: 'right',
+      to: 'left',
+      label: hasStolenKey ? 'Answer, stolen key' : 'Answer, new key',
+    };
+    return {
+      move: [answer, { from: 'left', to: 'right', label: 'Encrypted message' } as const],
+      left: [item('Reads', quote(text)), ...wrote(count)],
+      middle: seen(count + 1),
+      right: [
+        item('Answers', quote(text)),
+        { ...item('Reads', quote(texts[count] ?? '')), after: 2 },
+      ],
+      below: server(old.length + 1 + 2 * count),
+    };
+  };
+  const readTexts = [...past, ...stolen, ...again].filter((text) => text !== null);
+  const refused = [...old, ...texts].filter((text) => !readTexts.includes(text));
+  const data = {
+    visible: [
+      `Messages: ${readTexts.map(quote).join(', ')}`,
+      'The encrypted bytes of all messages that the thief records.',
+    ],
+    safe: [
+      refused.length > 0
+        ? `Messages: ${refused.map(quote).join(', ')}`
+        : 'Nothing in this chat, for as long as the key stays the same.',
+    ],
+  };
+  const encrypted = { from: 'left', to: 'right', label: 'Encrypted message' } as const;
+  const steps: Step[] = [
+    {
+      title: isOldKeyGone
+        ? 'Bob reads two messages, and their keys are deleted'
+        : 'Bob reads two messages',
+      text: isOldKeyGone
+        ? 'Every message has a key of its own. The thief only records the encrypted messages as they pass, and waits.'
+        : 'One key opens every message, so Bob’s app has to keep it. The thief only records the encrypted messages as they pass, and waits.',
+      move: [encrypted, encrypted],
+      left: old.map((text, index) => ({
+        ...item(index === 0 ? 'Wrote first' : 'Wrote then', quote(text)),
+        ...(index > 0 && { after: index }),
+      })),
+      middle: [item('Recorded', 'Two encrypted messages')],
+      right: [
+        ...old.map((text, index) => ({
+          ...item(index === 0 ? 'Reads first' : 'Reads then', quote(text)),
+          after: index + 1,
+        })),
+        oldKeys,
+      ],
+      below: server(old.length),
+    },
     {
       title: 'The thief copies Bob’s keys',
-      text: 'For one moment, someone has everything that Bob’s app needs to decrypt. They also have old encrypted messages.',
+      text: 'For one moment, someone has everything that Bob’s app needs to decrypt. They also have the messages that they recorded.',
       move: { from: 'right', to: 'middle', label: 'All keys of this chat' },
-      left: wrote(0),
-      middle: seen(1),
-      right: [item('Keys', 'Copied', 'bad')],
-      outcome:
-        stolen[0] === null
-          ? {
-              attack: 'blocked',
-              title: 'Old messages cannot be decrypted',
-              text: 'Their keys were deleted after use. But whoever can open Bob’s app can read the history there.',
-            }
-          : {
-              attack: 'succeeded',
-              title: 'All old messages are open',
-              text: 'This app uses one key for everything, so whoever has it can read the past.',
-            },
+      left: [],
+      middle: seen(0),
+      right: [item('Keys', 'Copied', 'bad'), oldKeys],
+      below: server(old.length),
+      outcome: isPastSafe
+        ? {
+            attack: 'blocked',
+            title: 'Old messages cannot be decrypted',
+            text: 'Their keys were deleted before the thief came. This is called forward secrecy. But whoever can open Bob’s app can read the history there.',
+          }
+        : {
+            attack: 'succeeded',
+            title: 'All old messages are open',
+            text: 'This app uses one key for everything, so whoever has it can read the past.',
+          },
     },
     {
       title: 'Alice writes the next message',
       text: 'The stolen keys are still the newest ones.',
-      move: { from: 'left', to: 'right', label: 'Encrypted message' },
-      left: wrote(1),
-      middle: seen(2),
-      right: [item('Reads', `“${texts[1] ?? ''}”`)],
+      move: encrypted,
+      left: wrote(0),
+      middle: seen(1),
+      right: [item('Reads', quote(texts[0] ?? ''))],
+      below: server(old.length + 1),
       outcome: {
         attack: 'succeeded',
         title: 'The thief can read it',
@@ -515,22 +689,16 @@ async function deviceCompromise(isProtected: boolean): Promise<Step[]> {
     {
       title: 'Bob answers, and they go on',
       text: isProtected
-        ? 'Every answer mixes in new random keys. Alice’s next message still uses one that was already on Bob’s device when it was copied.'
+        ? 'This answer still carries a key that was on Bob’s device when it was copied. So the thief can read what Alice writes next.'
         : 'The key stays the same, whatever they write.',
-      move: { from: 'left', to: 'right', label: 'Encrypted message' },
-      left: wrote(2),
-      middle: seen(3),
-      right: [item('Reads', `“${texts[2] ?? ''}”`)],
+      ...afterAnswer(1),
     },
     {
       title: 'Bob answers again',
       text: isProtected
-        ? 'Now the secret is made from keys that were created after the theft.'
+        ? 'His app has made a new key since the theft. This answer carries it, and Alice’s next message uses it.'
         : 'Still the same key.',
-      move: { from: 'left', to: 'right', label: 'Encrypted message' },
-      left: wrote(3),
-      middle: seen(4),
-      right: [item('Reads', `“${texts[3] ?? ''}”`)],
+      ...afterAnswer(2),
       outcome:
         last === null
           ? {
@@ -543,8 +711,39 @@ async function deviceCompromise(isProtected: boolean): Promise<Step[]> {
               title: 'The thief reads everything, for ever',
               text: 'With one fixed key, a theft is never over.',
             },
+      ...(!isProtected && { data }),
     },
   ];
+  if (!isProtected) return steps;
+  must(stolen[0] !== null && again.every((text) => text !== null));
+  steps.push(
+    {
+      title: 'The thief comes back, again and again',
+      text: 'This time it is not a single moment: a program stays on Bob’s device, and copies the new keys each time. Between these two messages, Bob answered more than once.',
+      move: { from: 'right', to: 'middle', label: 'The new keys, each time' },
+      left: again.map((text, index) => item(index === 0 ? 'Wrote' : 'Wrote later', quote(text))),
+      middle: again.map((text, index) =>
+        readOr(index === 0 ? 'After a new copy' : 'After another copy', text, true),
+      ),
+      right: [item('Keys', 'Copied every time', 'bad')],
+      below: server(passed.length),
+      outcome: {
+        attack: 'succeeded',
+        title: 'No encryption helps against this',
+        text: 'New keys lock out only a thief who has left. Someone who controls the device sees what Bob sees.',
+      },
+    },
+    {
+      title: 'What Bob can do now',
+      text: 'He can end all other logins on the security page. But the thief can log in again with the stolen keys, so only a new account on a clean device is a real end. His contacts have to add it, and compare safety numbers again.',
+      left: [item('Adds', 'Bob’s new account', 'new')],
+      middle: [item('Keeps', 'All that was copied', 'bad')],
+      right: [item('Old account', 'Given up', 'gone'), item('New account', 'New keys', 'new')],
+      below: [item('Learns', 'That there is a new account')],
+      data,
+    },
+  );
+  return steps;
 }
 
 const keysOf = ({ identity }: SampleUser) => ({
@@ -705,6 +904,19 @@ async function groupAttack(isProtected: boolean): Promise<Step[]> {
             title: 'Mallory reads along',
             text: 'The messages are encrypted correctly, but for one person too many.',
           },
+    data: {
+      visible: [
+        'Everything from the time as a member.',
+        malloryRead === null
+          ? 'With the server’s help: that Alice writes to Bob, and when.'
+          : `The new message: ${quote(malloryRead)}`,
+      ],
+      safe: [
+        malloryRead === null
+          ? `The new message: ${quote(text)}`
+          : 'Nothing new in this group, for as long as the server keeps Mallory on the list.',
+      ],
+    },
   });
   return steps;
 }
@@ -756,6 +968,10 @@ async function maliciousServer(isProtected: boolean): Promise<Step[]> {
           title: 'The server reads the message',
           text: 'An unsigned key is worth as much as the word of whoever delivers it.',
         },
+        data: {
+          visible: [`The message: ${quote(read)}`, 'Who writes to whom, and when.'],
+          safe: ['The private keys of Alice and Bob, but the server does not need them.'],
+        },
       },
     );
     return steps;
@@ -765,7 +981,8 @@ async function maliciousServer(isProtected: boolean): Promise<Step[]> {
     startHandshake(alice, { identity: bob.identity, signedPrekey: swapped, oneTimePrekey: null }),
   );
   const chat = await SampleChat.start(alice, bob);
-  await chat.receive((await chat.send('alice', 'Hello')).message);
+  const hello = (await chat.send('alice', 'Hello')).message;
+  await chat.receive(hello);
   const forgery = await SampleChat.start({ ...server, name: 'alice' }, bob);
   const forged = await attempt(
     chat.receive((await forgery.send('alice', 'Send me the code')).message),
@@ -819,6 +1036,13 @@ async function maliciousServer(isProtected: boolean): Promise<Step[]> {
         title: 'It can delay, delete and watch',
         text: 'It also delivers the code of this app. A changed version could send away every message before it is encrypted.',
       },
+      data: {
+        visible: [envelopeOf(hello), 'Who is online, and who looks for whom.'],
+        safe: [
+          `The text of messages, such as ${quote('Hello')}, as long as the app is the real one.`,
+          'Private keys and passphrases.',
+        ],
+      },
     },
   );
   return steps;
@@ -831,6 +1055,11 @@ export const ATTACKS: Walkthrough[] = [
     scenario: [
       'Alice and Bob get each other’s public keys from the server. A dishonest server can hand out its own instead, and sit between them.',
     ],
+    attack: {
+      goal: 'Read and change what Alice and Bob write, without either of them noticing.',
+      action: 'The server answers with its own public keys, and encrypts every message again.',
+      defense: 'Both apps show a safety number. If Alice and Bob compare it, the numbers differ.',
+    },
     people: people('The server'),
     options: { protected: 'They compare safety numbers', unprotected: 'Nobody compares' },
     steps: manInTheMiddle,
@@ -848,6 +1077,12 @@ export const ATTACKS: Walkthrough[] = [
     scenario: [
       'The server keeps a copy of a genuine message and delivers it a second time. Nothing in it was changed.',
     ],
+    attack: {
+      goal: 'Make a genuine message count twice.',
+      action: 'The server delivers a copy of a message that already arrived.',
+      defense:
+        'The key of each message is deleted after its first use, so a copy cannot be opened.',
+    },
     people: people('The server'),
     options: { protected: 'Like AEGIS', unprotected: 'With keys that are kept' },
     steps: replay,
@@ -865,6 +1100,11 @@ export const ATTACKS: Walkthrough[] = [
     scenario: [
       'The server cannot read a message, but it can change its bytes. With some kinds of encryption, that changes the text in a way the attacker can predict.',
     ],
+    attack: {
+      goal: 'Change what a message says, without being able to read it.',
+      action: 'The server flips bits at the place where it expects an amount.',
+      defense: 'A tag seals every byte. If one bit is different, nothing is decrypted.',
+    },
     people: people('The server'),
     options: { protected: 'Like AEGIS', unprotected: 'Encryption without a seal' },
     steps: tampering,
@@ -882,6 +1122,11 @@ export const ATTACKS: Walkthrough[] = [
     scenario: [
       'The server does not deliver some of the messages. Every message that does arrive is genuine.',
     ],
+    attack: {
+      goal: 'Hide a message, so that the others mean something else.',
+      action: 'The server deletes some messages and delivers the rest.',
+      defense: 'Messages are numbered under the seal, so the next one that arrives shows the gap.',
+    },
     people: people('The server'),
     options: { protected: 'Like AEGIS', unprotected: 'Without counting' },
     steps: suppression,
@@ -899,6 +1144,11 @@ export const ATTACKS: Walkthrough[] = [
     scenario: [
       'Bob leaves one-time keys on the server, so others can start a chat while he is offline. An attacker with an ordinary account uses them all up.',
     ],
+    attack: {
+      goal: 'Weaken the first message of a new chat, to open it later with stolen keys.',
+      action: 'An ordinary account asks for Bob’s one-time keys until none are left.',
+      defense: 'The server gives one user only a few of them in an hour.',
+    },
     people: people('Mallory'),
     options: { protected: 'With a limit, like AEGIS', unprotected: 'Without a limit' },
     steps: prekeyExhaustion,
@@ -916,16 +1166,22 @@ export const ATTACKS: Walkthrough[] = [
     scenario: [
       'For one moment, a thief can copy the keys from Bob’s device. Then Bob goes on using it as before.',
     ],
-    people: people('A thief'),
+    attack: {
+      goal: 'Read messages from before and after a theft.',
+      action: 'A thief records encrypted messages, and copies the keys from Bob’s device.',
+      defense:
+        'Old keys are already deleted, and new random keys lock out a thief who has only a copy.',
+    },
+    people: { ...people('A thief'), below: { name: 'Server', role: 'Passes everything on' } },
     options: { protected: 'Like AEGIS', unprotected: 'With one fixed key' },
     steps: deviceCompromise,
     explanation: [
-      'Used keys are deleted, so a thief cannot decrypt messages from before.',
+      'Used keys are deleted, so a thief cannot decrypt messages from before (forward secrecy).',
       'Both sides keep mixing in new random keys. After Bob has answered twice, the copied keys are worthless.',
       'In the browser, private keys cannot be exported by a script. A passphrase also encrypts the messages and contacts that are stored.',
     ],
     limits:
-      'A thief who stays on the device, or who logs in with the stolen keys, is not locked out. Other logins are listed on the security page, and can be ended there.',
+      'A thief who stays on the device, or who logs in with the stolen keys, is not locked out. Today an account works on one device, so there is no single device to remove. “How it works” shows what that would look like, under “Removing a device”.',
   },
   {
     id: 'group-membership',
@@ -933,6 +1189,11 @@ export const ATTACKS: Walkthrough[] = [
     scenario: [
       'Mallory was removed from a group and wants to come back without asking. The server helps.',
     ],
+    attack: {
+      goal: 'Read along in a group after being removed.',
+      action: 'Mallory forges invitations, and the dishonest server delivers them.',
+      defense: 'Every app checks who signed a change, and whether this person may do it.',
+    },
     people: {
       left: { name: 'Alice', role: 'Sender and administrator' },
       middle: { name: 'Mallory', role: 'Attacker, with the server' },
@@ -954,6 +1215,11 @@ export const ATTACKS: Walkthrough[] = [
     scenario: [
       'Someone has taken over the whole server. They try to give out false keys, and to write in the name of others.',
     ],
+    attack: {
+      goal: 'Read messages, or write in the name of someone else.',
+      action: 'The server gives out a key of its own, and forges a first message from Alice.',
+      defense: 'Keys are signed by their owner, and the secret of a chat needs both identity keys.',
+    },
     people: people('The server'),
     options: { protected: 'Like AEGIS', unprotected: 'Without signed keys' },
     steps: maliciousServer,

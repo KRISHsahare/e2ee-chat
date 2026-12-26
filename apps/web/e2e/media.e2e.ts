@@ -135,6 +135,8 @@ test('a photo grows out of its preview', async ({ browser }) => {
 
   // Holds the movement at its start.
   const start = await open.evaluate(async (button: HTMLElement) => {
+    // A real press takes the focus from the message box, where it would mean that someone types.
+    (document.activeElement as HTMLElement | null)?.blur();
     button.click();
     let photo: Element | null = null;
     let movement: Animation | undefined;
@@ -368,7 +370,7 @@ test('privacy: hidden previews and being online', async ({ browser }) => {
   const list = ned.getByRole('navigation', { name: 'Conversations' });
   await expect(list).toContainText('Only for you');
   for (const page of [mia, ned]) {
-    await page.goto('/#settings');
+    await page.goto('/#settings-privacy');
     await page.getByLabel(/^Show contacts when I am online/).click();
     await expect(page.getByLabel(/^Show contacts when I am online/)).toBeChecked();
   }

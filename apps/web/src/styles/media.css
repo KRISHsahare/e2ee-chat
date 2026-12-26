@@ -31,7 +31,7 @@
   inline-size: 100%;
   overflow: hidden;
   border-radius: var(--radius-md);
-  background: light-dark(rgb(20 40 32 / 12%), rgb(0 0 0 / 30%));
+  background: var(--inset);
 }
 
 .picture-frame img {
@@ -62,9 +62,10 @@
   gap: var(--space-3);
   min-block-size: var(--target);
   max-inline-size: 100%;
-  padding: var(--space-1) 0;
+  padding: var(--space-2) var(--space-3);
   border: 0;
-  background: none;
+  border-radius: var(--radius-sm);
+  background: var(--inset);
   color: inherit;
   text-align: start;
   cursor: pointer;
@@ -204,7 +205,7 @@
   background: none;
   color: inherit;
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
   cursor: pointer;
 }
 
@@ -297,6 +298,10 @@
   border-radius: var(--radius-sm);
 }
 
+.is-next > .icon {
+  transform: scaleX(-1);
+}
+
 /* What is about to be sent */
 
 .send-files {
@@ -356,7 +361,7 @@
 .other-time select {
   min-block-size: var(--target);
   padding-inline: var(--space-3);
-  border: 1px solid var(--control-line);
+  border: var(--border-control);
   border-radius: var(--radius-sm);
   background: var(--field);
 }

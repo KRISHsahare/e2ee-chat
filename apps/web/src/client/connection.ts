@@ -3,6 +3,13 @@ import { toBase64 } from './encoding.ts';
 import { ConnectionLostError, RefusedError } from './errors.ts';
 import { isUsername } from './username.ts';
 
+/**
+ * Goes up by one when a page of the version before could no longer handle what others send. The
+ * server can then ask old pages to reload, see "oldestApp" in its config.
+ */
+export const APP_VERSION = 1;
+/** The server closes with it if this page is too old. */
+const CLOSE_OUTDATED = 4002;
 const PING_INTERVAL_MS = 25_000;
 const REPLY_TIMEOUT_MS = 10_000;
 
@@ -20,6 +27,7 @@ type ServerMessage =
   | { type: 'online'; from: string; isAsking: boolean }
   | { type: 'prekeys'; remaining: number }
   | { type: 'login' }
+  | { type: 'devices' }
   | { type: 'error'; ref?: string; error: string };
 
 export interface ConnectionHandlers {
@@ -31,6 +39,8 @@ export interface ConnectionHandlers {
   onOnline: (from: string, isAsking: boolean) => void;
   /** Someone logged in to this account. */
   onLogin: () => void;
+  /** The list of our own devices has changed. */
+  onDevices: () => void;
   onError: (error: Error) => void;
 }
 
@@ -51,6 +61,7 @@ export class Connection {
   readonly #pending = new Map<string, PendingSend>();
   #resolveClosed: () => void = () => undefined;
   #isOpen = false;
+  #isOutdated = false;
   #pingTimer: ReturnType<typeof setInterval> | undefined;
   #replyTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -64,7 +75,8 @@ export class Connection {
       if (message) this.#receive(message);
       else handlers.onError(new InvalidMessageError('The server sent something invalid'));
     });
-    socket.addEventListener('close', () => {
+    socket.addEventListener('close', ({ code }) => {
+      this.#isOutdated = code === CLOSE_OUTDATED;
       this.close();
     });
   }
@@ -101,11 +113,21 @@ export class Connection {
     return this.#isOpen;
   }
 
+  /** Whether it ended because the server has a newer app than this page. */
+  get isOutdated(): boolean {
+    return this.#isOutdated;
+  }
+
   /**
    * Sends encrypted bytes and resolves once the server has saved them, with the time until which it
    * keeps them. If this throws ConnectionLostError, the server may or may not have them.
    */
-  async send(to: string, payload: Bytes): Promise<number | undefined> {
+  async send(
+    to: string,
+    payload: Bytes,
+    /** Which device it is for, and the number of the list that names it. */
+    device?: { id: string; list: number },
+  ): Promise<number | undefined> {
     if (!this.#isOpen) throw new ConnectionLostError('Not connected');
     const ref = crypto.randomUUID();
     const timer = setTimeout(() => {
@@ -114,7 +136,7 @@ export class Connection {
     try {
       return await new Promise((resolve, reject) => {
         this.#pending.set(ref, { resolve, reject });
-        this.#write({ type: 'send', ref, to, payload: toBase64(payload) });
+        this.#write({ type: 'send', ref, to, payload: toBase64(payload), device });
       });
     } finally {
       clearTimeout(timer);
@@ -187,6 +209,9 @@ export class Connection {
       case 'login':
         this.#handlers.onLogin();
         break;
+      case 'devices':
+        this.#handlers.onDevices();
+        break;
       case 'error': {
         const error = new RefusedError(message.error);
         const pending = message.ref === undefined ? undefined : this.#pending.get(message.ref);
@@ -221,6 +246,7 @@ export function parseServerMessage(data: unknown): ServerMessage | undefined {
       return typeof expiresAt === 'number' ? { type, ref, expiresAt } : { type, ref };
     case 'pong':
     case 'login':
+    case 'devices':
       return { type };
     case 'typing':
       return typeof from === 'string' && isUsername(from) ? { type, from } : undefined;

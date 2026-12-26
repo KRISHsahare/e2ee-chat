@@ -1,4 +1,5 @@
-import { type SubmitEvent, useState } from 'react';
+import { type SubmitEvent, useContext, useState } from 'react';
+import { CallsContext } from './calls.ts';
 import type { ChatClient } from '../client/chat-client.ts';
 import { LIMITS } from '../client/content.ts';
 import type { Settings } from '../client/key-store.ts';
@@ -69,6 +70,7 @@ export function ProfileSettings({ client, settings }: SectionProps) {
 }
 
 export function PrivacySettings(props: SectionProps) {
+  const canCall = useContext(CallsContext) !== null;
   return (
     <section className="panel">
       <h3>Privacy</h3>
@@ -82,6 +84,13 @@ export function PrivacySettings(props: SectionProps) {
       <Toggle {...props} name="showsOnline" label="Show contacts when I am online">
         You only see who is online if you show it too. The server learns whose chat you have open.
       </Toggle>
+      {canCall && (
+        <p className="hint">
+          Calls are encrypted from your browser to theirs and never recorded by the app. They go
+          through a relay, so your contact does not see your network address. The relay sees both
+          addresses, and when and how much you talk. The line about a call stays on this device.
+        </p>
+      )}
       <p className="hint">
         The app always confirms that a message arrived. You cannot turn this off.
       </p>
@@ -104,6 +113,7 @@ export function NotificationSettings(props: SectionProps) {
     <section>
       <h3>Notifications</h3>
       <p className="hint">Only while this page is open. There is no push service.</p>
+      <h4>Tell me about</h4>
       <Toggle {...props} name="notifiesMessages" label="Direct messages" />
       <Toggle {...props} name="notifiesGroups" label="Groups and invitations" />
       <Toggle {...props} name="notifiesRequests" label="Contact requests" />
@@ -126,6 +136,7 @@ export function NotificationSettings(props: SectionProps) {
           </span>
         </label>
       )}
+      <h4>What a notification shows</h4>
       <Toggle {...props} name="showsName" label="Show who wrote">
         Without this, a notification only says that there is something new.
       </Toggle>

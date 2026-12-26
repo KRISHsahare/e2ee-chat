@@ -48,7 +48,8 @@ it('finds a secret in a file, even after it was deleted', () => {
   const { status, problems } = check();
   expect(status).toBe(1);
   expect(problems).toContain('notes.txt: contains an AWS key');
-});
+  // Starts git many times, which is slow while other tests run.
+}, 20_000);
 
 it('finds a secret in a commit message', () => {
   commit(`Use ${SECRET}`);

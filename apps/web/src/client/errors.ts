@@ -59,6 +59,11 @@ export class IdentityChangedError extends Error {
   }
 }
 
+/** The other user's app knows no linked devices, so only the first one can write to them. */
+export class OldAppError extends Error {
+  override name = 'OldAppError';
+}
+
 /** The keys we know for a member of a group are not the ones that the group knows. */
 export class MemberKeysError extends Error {
   override name = 'MemberKeysError';

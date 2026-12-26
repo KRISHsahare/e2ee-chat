@@ -101,8 +101,9 @@ test('HTML in a message is shown as text, and the page blocks injected scripts',
 test('works with the keyboard alone', async ({ browser }) => {
   const [grace] = await Promise.all([signUp(browser, 'grace'), signUp(browser, 'heidi')]);
   await grace.keyboard.press('Tab');
-  await expect(grace.getByRole('link', { name: 'Security' })).toBeFocused();
-  await grace.keyboard.press('Tab');
+  await expect(grace.getByRole('button', { name: /^Go to/ })).toBeFocused();
+  // Contacts, Security, the width of the column, the search, and the button for a new chat.
+  for (let step = 0; step < 6; step += 1) await grace.keyboard.press('Tab');
   await expect(grace.getByLabel('Find someone by username')).toBeFocused();
   await grace.keyboard.type('nobody_here');
   await grace.keyboard.press('Enter');

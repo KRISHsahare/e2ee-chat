@@ -215,7 +215,11 @@ describe('signed prekeys', () => {
     expect(second.signedPrekey.keyId).toBe(first.signedPrekey.keyId + 1);
     expect(second.previousPrekeys.map(({ keyId }) => keyId)).toEqual([first.signedPrekey.keyId]);
     expect(
-      db.prepare("SELECT signed_prekey_id AS id FROM users WHERE username = 'alice'").get(),
+      db
+        .prepare(
+          `SELECT signed_prekey_id AS id FROM devices WHERE user_id = (SELECT id FROM users WHERE username = 'alice')`,
+        )
+        .get(),
     ).toEqual({ id: second.signedPrekey.keyId });
     expect(aliceAgain.errors).toEqual([]);
     await aliceAgain.client.close();
@@ -240,9 +244,9 @@ describe('signed prekeys', () => {
     await alice.client.close();
     // As if the page had closed between saving and uploading.
     const account = await accountOf('alice');
-    db.exec('UPDATE users SET signed_prekey_id = 0');
+    db.exec('UPDATE devices SET signed_prekey_id = 0');
     const again = await connect(await open('alice'));
-    expect(db.prepare('SELECT signed_prekey_id AS id FROM users').get()).toEqual({
+    expect(db.prepare('SELECT signed_prekey_id AS id FROM devices').get()).toEqual({
       id: account.signedPrekey.keyId,
     });
     expect(again.errors).toEqual([]);
@@ -254,9 +258,9 @@ describe('signed prekeys', () => {
     const account = await accountOf('alice');
     const { publicKey } = account.signedPrekey;
     const signature = await sign(account.signingPrivateKey, 'signedPrekey', publicKey);
-    db.prepare('UPDATE users SET signed_prekey_signature = ?, signed_prekey_created_at = NULL').run(
-      signature,
-    );
+    db.prepare(
+      'UPDATE devices SET signed_prekey_signature = ?, signed_prekey_created_at = NULL',
+    ).run(signature);
     await raw('alice', (store) =>
       store.put(
         'account',
@@ -275,21 +279,26 @@ describe('signed prekeys', () => {
 
   it('that are old or older than before are refused, and messages wait for a new one', async () => {
     const [alice, bob] = await chat();
-    const old = db.prepare("SELECT * FROM users WHERE username = 'bob'").get() as Record<
-      string,
-      string | number | Uint8Array | null
-    >;
+    const old = db
+      .prepare(
+        `SELECT * FROM devices WHERE user_id = (SELECT id FROM users WHERE username = 'bob')`,
+      )
+      .get() as Record<string, string | number | Uint8Array | null>;
     const offer = (id: unknown, key: unknown, signature: unknown, at: unknown) =>
       db
         .prepare(
-          `UPDATE users SET signed_prekey_id = ?, signed_prekey = ?, signed_prekey_signature = ?,
-           signed_prekey_created_at = ? WHERE username = 'bob'`,
+          `UPDATE devices SET signed_prekey_id = ?, signed_prekey = ?, signed_prekey_signature = ?,
+           signed_prekey_created_at = ? WHERE user_id = (SELECT id FROM users WHERE username = 'bob')`,
         )
         .run(id as number, key as Uint8Array, signature as Uint8Array, at as number | null);
     await bob.client.close();
     later(8 * DAY);
     const bobAgain = await connect(await open('bob'));
-    const current = db.prepare("SELECT * FROM users WHERE username = 'bob'").get() as typeof old;
+    const current = db
+      .prepare(
+        `SELECT * FROM devices WHERE user_id = (SELECT id FROM users WHERE username = 'bob')`,
+      )
+      .get() as typeof old;
     expect(current['signed_prekey_id']).toBe(2);
     await bobAgain.client.close();
     let user = await reopen(alice);
@@ -401,9 +410,19 @@ describe('our own keys on the server', () => {
   const importantOf = async (user: TestUser) =>
     (await user.client.securityEvents()).filter(isImportant).map(({ kind }) => kind);
   const column = (name: string) =>
-    (db.prepare(`SELECT ${name} AS v FROM users WHERE username = 'alice'`).get() as { v: never }).v;
+    (
+      db
+        .prepare(
+          `SELECT ${name} AS v FROM devices WHERE user_id = (SELECT id FROM users WHERE username = 'alice')`,
+        )
+        .get() as { v: never }
+    ).v;
   const set = (name: string, value: unknown) =>
-    db.prepare(`UPDATE users SET ${name} = ? WHERE username = 'alice'`).run(value as Uint8Array);
+    db
+      .prepare(
+        `UPDATE devices SET ${name} = ? WHERE user_id = (SELECT id FROM users WHERE username = 'alice')`,
+      )
+      .run(value as Uint8Array);
 
   it('are compared at every login, and any difference is reported', async () => {
     let alice = await online('alice');
@@ -440,7 +459,9 @@ describe('our own keys on the server', () => {
     await alice.client.close();
     const genuine = column('signing_key');
     const [{ v }] = db
-      .prepare("SELECT signing_key AS v FROM users WHERE username = 'bob'")
+      .prepare(
+        `SELECT signing_key AS v FROM devices WHERE user_id = (SELECT id FROM users WHERE username = 'bob')`,
+      )
       .all() as [{ v: Uint8Array }];
     set('signing_key', v);
     const swapped = await open('alice');
@@ -468,7 +489,7 @@ describe('our own keys on the server', () => {
     const alice = await online('alice');
     await alice.client.close();
     later(8 * DAY);
-    db.exec(`CREATE TRIGGER refuse BEFORE UPDATE OF signed_prekey ON users
+    db.exec(`CREATE TRIGGER refuse BEFORE UPDATE OF signed_prekey ON devices
       BEGIN SELECT RAISE(ABORT, 'no'); END`);
     const again = await connect(await open('alice'));
     expect((await accountOf('alice')).signedPrekey.keyId).toBe(2);
@@ -723,7 +744,9 @@ describe('a backup', () => {
     const carol = await online('carol');
     await carol.client.restoreBackup(file, code);
     const own = await exportPublicKey((await generateEcdhKeyPair()).publicKey);
-    db.prepare("UPDATE users SET identity_key = ? WHERE username = 'bob'").run(own);
+    db.prepare(
+      `UPDATE devices SET identity_key = ? WHERE user_id = (SELECT id FROM users WHERE username = 'bob')`,
+    ).run(own);
     await carol.client.send('bob', 'Secret');
     await eventually(async () => {
       expect((await messagesOf(carol, 'bob')).at(-1)?.status).toBe('failed');
@@ -796,7 +819,7 @@ it('the log keeps the newest events, and repeats only what the user has seen', a
 
 it('data from phase 2 gets the new stores, and the account goes on', async () => {
   const added = UPGRADES.length;
-  expect(added).toBe(5);
+  expect(added).toBe(6);
   const alice = await online('alice');
   await alice.client.close();
   const account = await accountOf('alice');

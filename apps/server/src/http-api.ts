@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import express, { type ErrorRequestHandler, type Express, type Request } from 'express';
@@ -5,7 +6,9 @@ import type { z } from 'zod';
 import { addressKey } from './address-key.ts';
 import { type Config, LIMITS } from './config.ts';
 import { isBusy } from './database.ts';
+import { isRecovery, readDeviceList } from './device-list.ts';
 import type { FileStore, UploadProblem } from './file-store.ts';
+import { LinkMailbox } from './link-mailbox.ts';
 import { type Log, errorFields } from './log.ts';
 import type { Metrics } from './metrics.ts';
 import {
@@ -19,8 +22,9 @@ import type { Relay } from './relay.ts';
 import { securityHeaders } from './security-headers.ts';
 import { readSession, sessionCookieName, sessionCookieOptions } from './session-cookie.ts';
 import {
+  type DeviceKeys,
+  type DeviceListProblem,
   PrekeyRejectedError,
-  type PublicKeys,
   type Session,
   type Store,
   type User,
@@ -29,10 +33,17 @@ import { UserDirectory } from './user-directory.ts';
 import {
   accountDeletionSchema,
   challengeRequestSchema,
+  deviceListSchema,
   fileIdSchema,
   fileTokenSchema,
+  linkIdSchema,
+  linkMessageSchema,
+  linkPartSchema,
+  listNumberSchema,
   loginSchema,
+  newLinkSchema,
   prekeyUploadSchema,
+  recoverySchema,
   registrationSchema,
   sessionIdSchema,
   signedPrekeySchema,
@@ -80,11 +91,16 @@ export function createHttpApi(options: HttpApiOptions): Express {
     bundle: new RateLimiter(config.rateLimits.bundle),
     oneTimePrekey: new RateLimiter(config.rateLimits.oneTimePrekey),
     prekeyUpload: new RateLimiter(config.rateLimits.prekeyUpload),
+    deviceList: new RateLimiter(config.rateLimits.deviceList),
+    link: new RateLimiter(config.rateLimits.link),
+    relay: new RateLimiter(config.rateLimits.relay),
     sessions: new RateLimiter(config.rateLimits.sessions),
     block: new RateLimiter(config.rateLimits.block),
     upload: new RateLimiter(config.rateLimits.upload),
     download: new RateLimiter(config.rateLimits.download),
   };
+  const isLinkingOn = config.devicesPerUser > 1;
+  const links = new LinkMailbox(config.linkLifetimeMs);
   /** For those who are not logged in, and are only known by their address. */
   const directoryForStrangers = new UserDirectory(store, config.rateLimits.unknownName);
   const limit = (name: keyof typeof limiters, key: string | number) => {
@@ -111,7 +127,9 @@ export function createHttpApi(options: HttpApiOptions): Express {
     relay.closeSession(userId, session.tokenHash);
   };
 
-  const headers = new Headers(securityHeaders());
+  const headers = new Headers(
+    securityHeaders(undefined, { camera: isLinkingOn || config.relay !== null }),
+  );
   app.use((req, res, next) => {
     const start = performance.now();
     res.on('finish', () => {
@@ -155,30 +173,66 @@ export function createHttpApi(options: HttpApiOptions): Express {
     res.status(201).json({ username: registration.username });
   });
 
-  app.post('/api/login/challenge', limitByIp('login'), json, (req, res) => {
-    const { username } = parse(challengeRequestSchema, req.body);
+  // Whoever recovers an account has no login, only a file. What they get here is public anyway.
+  app.get('/api/recovery/:username', limitByIp('login'), (req, res) => {
+    const user = findUser(addressKey(req.ip), req.params['username'], directoryForStrangers);
+    const list = store.deviceList(user.id);
+    if (!list) throw new ApiError(404, 'unknown_list');
+    res.json({ number: list.number, list: list.body, signature: toBase64(list.signature) });
+  });
+
+  app.post('/api/recovery', limitByIp('login'), json, async (req, res) => {
+    const { registration, signature } = parse(recoverySchema, req.body);
+    const { username, signingKey, identityKey } = registration;
     const user = findUser(addressKey(req.ip), username, directoryForStrangers);
-    const { challenge, expiresAt } = store.createChallenge(user.id, config.challengeLifetimeMs);
+    if (!(await isValidRegistration(registration))) throw new ApiError(400, 'invalid_keys');
+    // The answer to an earlier attempt was lost.
+    const isDone =
+      Buffer.compare(user.signingKey, signingKey) === 0 &&
+      Buffer.compare(user.identityKey, identityKey) === 0;
+    if (!isDone) {
+      const last = store.deviceList(user.id);
+      const isRight = last && (await isRecovery(last.body, registration, signature));
+      if (!isRight || !store.recoverUser(user.id, registration, last, signature)) {
+        log('recovery_refused');
+        throw new ApiError(403, 'recovery_refused');
+      }
+      relay.closeSession(user.id);
+      links.endOf(user.id);
+      log('account_recovered');
+    }
+    res.json({ username });
+  });
+
+  app.post('/api/login/challenge', limitByIp('login'), json, (req, res) => {
+    const { username, deviceId } = parse(challengeRequestSchema, req.body);
+    const user = findUser(addressKey(req.ip), username, directoryForStrangers);
+    const device = store.findDevice(user.id, deviceId);
+    if (!device) throw new ApiError(404, 'unknown_device');
+    const { challenge, expiresAt } = store.createChallenge(device.id, config.challengeLifetimeMs);
     res.json({ challenge: toBase64(challenge), expiresAt });
   });
 
   app.post('/api/login', limitByIp('login'), json, async (req, res) => {
-    const { username, challenge, signature } = parse(loginSchema, req.body);
+    const { username, deviceId, challenge, signature } = parse(loginSchema, req.body);
     const user = store.findUser(username);
+    const device = user && store.findDevice(user.id, deviceId);
     // The challenge is used up before the signature is checked, so it only ever gets one try.
     if (
-      !user ||
-      !store.useChallenge(user.id, challenge) ||
-      !(await verifySignature(user.signingKey, 'loginChallenge', signature, challenge))
+      !device ||
+      !store.useChallenge(device.id, challenge) ||
+      !(await verifySignature(device.signingKey, 'loginChallenge', signature, challenge))
     ) {
       log('login_failed');
       throw new ApiError(401, 'login_failed');
     }
+    const { sessionLifetimeMs, sessionIdleMs } = config;
+    const created = store.createSession(device.id, sessionLifetimeMs, sessionIdleMs);
+    if (!created) throw new ApiError(401, 'login_failed');
+    const { id, token } = created;
     // The login before in the same browser is of no more use, except to someone who stole it.
     const before = readSession(req, store, config);
     if (before?.userId === user.id) endSession(user.id, before);
-    const { sessionLifetimeMs, sessionIdleMs } = config;
-    const { id, token } = store.createSession(user.id, sessionLifetimeMs, sessionIdleMs);
     relay.reportLogin(user.id, id);
     log('login_succeeded');
     res
@@ -189,8 +243,9 @@ export function createHttpApi(options: HttpApiOptions): Express {
       .json({
         username,
         sessionId: id,
-        signedPrekeyId: store.signedPrekeyId(user.id),
-        oneTimePrekeysRemaining: store.countPrekeys(user.id),
+        deviceId: store.devicesOf(user.id).find((one) => one.id === device.id)?.publicId,
+        signedPrekeyId: store.signedPrekeyId(device.id),
+        oneTimePrekeysRemaining: store.countPrekeys(device.id),
       });
   });
 
@@ -206,6 +261,7 @@ export function createHttpApi(options: HttpApiOptions): Express {
     limit('sessions', userId);
     const sessions = store.sessionsOf(userId, config.sessionIdleMs).map((session) => ({
       id: session.id,
+      deviceId: session.deviceId,
       createdAt: session.createdAt,
       lastUsedAt: session.lastUsedAt,
       isCurrent: session.id === current,
@@ -239,12 +295,13 @@ export function createHttpApi(options: HttpApiOptions): Express {
 
   // The cookie alone is not enough, because it may be stolen. The keys have to agree too.
   app.delete('/api/account', limitByIp('login'), json, async (req, res) => {
-    const { username } = requireSession(req);
+    const { username, deviceId } = requireSession(req);
     const { challenge, signature } = parse(accountDeletionSchema, req.body);
     const user = store.findUser(username);
     if (
       !user ||
-      !store.useChallenge(user.id, challenge) ||
+      !store.useChallenge(deviceId, challenge) ||
+      // The key of the account, which only the first device has.
       !(await verifySignature(user.signingKey, 'accountDeletion', signature, challenge))
     ) {
       log('account_deletion_refused');
@@ -252,20 +309,128 @@ export function createHttpApi(options: HttpApiOptions): Express {
     }
     const fileIds = store.deleteUser(user);
     relay.closeSession(user.id);
+    links.endOf(user.id);
     log('account_deleted');
     await files?.deleteContents(fileIds);
     res.clearCookie(sessionCookieName(config), sessionCookieOptions(config)).status(204).end();
+  });
+
+  app.get('/api/devices', (req, res) => {
+    const { userId, deviceId } = requireSession(req);
+    limit('sessions', userId);
+    res.json({
+      number: store.deviceList(userId)?.number ?? 0,
+      limit: config.devicesPerUser,
+      devices: store.devicesOf(userId).map(({ id, publicId, ...device }) => ({
+        id: publicId,
+        ...device,
+        isCurrent: id === deviceId,
+        isConnected: relay.isDeviceConnected(userId, id),
+      })),
+    });
+  });
+
+  // Adds and removes devices. There is no other way to do either, because it needs the signature.
+  app.put('/api/devices', json, async (req, res) => {
+    const { userId, username, isFirstDevice } = requireSession(req);
+    limit('deviceList', userId);
+    if (!isFirstDevice) throw new ApiError(403, 'not_first_device');
+    const { list: body, signature } = parse(deviceListSchema, req.body);
+    const user = store.findUser(username);
+    const list = user && (await readDeviceList(body, signature, user));
+    if (!list) {
+      log('device_list_refused', { reason: 'invalid_list' });
+      throw new ApiError(400, 'invalid_list');
+    }
+    const saved = store.saveDeviceList(userId, list, { body, signature }, config.devicesPerUser);
+    if (typeof saved === 'string') {
+      log('device_list_refused', { reason: saved });
+      if (saved !== 'outdated_list') throw new ApiError(DEVICE_LIST_STATUS[saved], saved);
+      const number = store.deviceList(userId)?.number ?? 0;
+      res.status(DEVICE_LIST_STATUS[saved]).json({ error: saved, number });
+      return;
+    }
+    if (saved.isNew) {
+      relay.closeDevices(userId, saved.removed);
+      relay.reportDevices(userId, list.number);
+      log('device_list_saved', { added: saved.added, removed: saved.removed.length });
+    }
+    res.json({ number: list.number });
+  });
+
+  // The new device has no account yet, so the page has to know this before anyone logs in.
+  app.get('/api/links', limitByIp('link'), (_req, res) => {
+    res.json({ isOn: isLinkingOn });
+  });
+
+  app.post('/api/links', limitByIp('link'), json, (req, res) => {
+    const { userId, isFirstDevice } = requireSession(req);
+    if (!isLinkingOn) throw new ApiError(403, 'linking_off');
+    if (!isFirstDevice) throw new ApiError(403, 'not_first_device');
+    const { id, offer } = parse(newLinkSchema, req.body);
+    const created = links.create(userId, id, offer);
+    if (typeof created === 'string') {
+      throw new ApiError(created === 'server_full' ? 503 : 409, created);
+    }
+    log('link_started');
+    res.status(201).json({ expiresAt: created });
+  });
+
+  // Whoever knows the ID may read, because it comes from the code. So does what opens the message.
+  app.get('/api/links/:id/:part', limitByIp('link'), (req, res) => {
+    const link = links.find(parse(linkIdSchema, req.params.id));
+    const part = parse(linkPartSchema, req.params.part);
+    if (!link) throw new ApiError(404, 'unknown_link');
+    const message = link.messages[part];
+    res.json({ message: message ? toBase64(message) : null, expiresAt: link.expiresAt });
+  });
+
+  app.put('/api/links/:id/:part', limitByIp('link'), json, (req, res) => {
+    const id = parse(linkIdSchema, req.params.id);
+    const part = parse(linkPartSchema.exclude(['offer']), req.params.part);
+    const { message } = parse(linkMessageSchema, req.body);
+    if (part === 'answer' && requireSession(req).userId !== links.find(id)?.userId) {
+      throw new ApiError(404, 'unknown_link');
+    }
+    const result = links.put(id, part, message);
+    if (result !== 'saved') throw new ApiError(result === 'unknown_link' ? 404 : 409, result);
+    res.status(204).end();
+  });
+
+  app.delete('/api/links/:id', limitByIp('link'), (req, res) => {
+    if (links.end(parse(linkIdSchema, req.params.id))) log('link_ended');
+    res.status(204).end();
+  });
+
+  app.get('/api/calls', (_req, res) => {
+    res.json({ isOn: config.relay !== null });
+  });
+
+  app.post('/api/calls/relay', (req, res) => {
+    const { userId } = requireSession(req);
+    if (!config.relay) throw new ApiError(403, 'calls_off');
+    limit('relay', userId);
+    const { urls, secret } = config.relay;
+    // The form that coturn expects with "use-auth-secret". It does not say who asked.
+    const end = Math.floor((Date.now() + config.relayLoginMs) / 1000);
+    const username = `${String(end)}:${randomBytes(8).toString('hex')}`;
+    const credential = createHmac('sha1', secret).update(username).digest('base64');
+    log('relay_login');
+    res.json({ urls, username, credential });
   });
 
   app.put('/api/signed-prekey', json, async (req, res) => {
     const session = requireSession(req);
     limit('prekeyUpload', session.userId);
     const prekey = parse(signedPrekeySchema, req.body);
-    const user = store.findUser(session.username);
-    if (!user || !(await isValidSignedPrekey(user.signingKey, prekey))) {
+    const device = store
+      .deviceKeys(session.userId)
+      .find((one) => one.deviceId === session.deviceId);
+    if (!device || !(await isValidSignedPrekey(device.signingKey, prekey))) {
       throw new ApiError(400, 'invalid_keys');
     }
-    if (!store.replaceSignedPrekey(user.id, prekey)) throw new ApiError(409, 'prekeys_rejected');
+    if (!store.replaceSignedPrekey(session.deviceId, prekey))
+      throw new ApiError(409, 'prekeys_rejected');
     res.status(204).end();
   });
 
@@ -276,8 +441,8 @@ export function createHttpApi(options: HttpApiOptions): Express {
     if (!(await areValidPublicKeys(oneTimePrekeys.map((prekey) => prekey.publicKey)))) {
       throw new ApiError(400, 'invalid_keys');
     }
-    store.addPrekeys(session.userId, oneTimePrekeys);
-    res.status(201).json({ oneTimePrekeysRemaining: store.countPrekeys(session.userId) });
+    store.addPrekeys(session.deviceId, oneTimePrekeys);
+    res.status(201).json({ oneTimePrekeysRemaining: store.countPrekeys(session.deviceId) });
   });
 
   // Only exact names, so nobody can list all users.
@@ -288,35 +453,86 @@ export function createHttpApi(options: HttpApiOptions): Express {
     res.json({ username: user.username });
   });
 
-  // Uses up no prekey. Apps ask for their own keys, to see what others are given.
-  app.get('/api/users/:username/identity', (req, res) => {
+  /** Another user or the asking one, unless one of them blocked the other. */
+  const findContact = (req: Request<{ username: string }>, limiter: 'lookup' | 'bundle') => {
     const session = requireSession(req);
-    limit('lookup', session.userId);
-    const keys = store.publicKeys(findUser(session.userId, req.params.username).username);
-    if (!keys) throw new ApiError(404, 'unknown_user');
-    if (store.isBlockedBetween(session.userId, keys.userId)) throw new ApiError(403, 'blocked');
-    res.json(encodeKeys(keys));
+    limit(limiter, session.userId);
+    const user = findUser(session.userId, req.params.username);
+    if (store.isBlockedBetween(session.userId, user.id)) throw new ApiError(403, 'blocked');
+    return { session, user };
+  };
+
+  /**
+   * Beyond this limit keys are still useful without a one-time prekey, but one user cannot use up
+   * another's.
+   */
+  const mayTakePrekeys = (session: Session, { username }: User) =>
+    limiters.oneTimePrekey.allow(`${String(session.userId)}/${username}`);
+  const takePrekey = (userId: number, { deviceId, signedPrekey }: DeviceKeys) => {
+    // Of no use without a signed prekey.
+    if (!signedPrekey) return null;
+    const prekey = store.takePrekey(deviceId);
+    relay.reportPrekeys(userId, deviceId);
+    return prekey && { keyId: prekey.keyId, publicKey: toBase64(prekey.publicKey) };
+  };
+
+  // The keys of the first device, which are the identity of the account. Uses up no prekey. Apps ask
+  // for their own, to see what others are given.
+  app.get('/api/users/:username/identity', (req, res) => {
+    const { user } = findContact(req, 'lookup');
+    const [first] = store.deviceKeys(user.id);
+    if (!first) throw new ApiError(404, 'unknown_user');
+    res.json({ username: user.username, ...encodeKeys(first) });
   });
 
-  // POST, not GET, because every call uses up a one-time prekey.
+  // POST, not GET, because every call uses up a one-time prekey. Only the first device, for apps that
+  // know no others.
   app.post('/api/users/:username/bundle', (req, res) => {
-    const session = requireSession(req);
-    limit('bundle', session.userId);
-    const owner = findUser(session.userId, req.params.username);
-    const { username } = owner;
-    if (store.isBlockedBetween(session.userId, owner.id)) throw new ApiError(403, 'blocked');
-    // Beyond this limit a bundle is still useful, but one user cannot use up another's prekeys.
-    const withOneTimePrekey = limiters.oneTimePrekey.allow(`${String(session.userId)}/${username}`);
-    const bundle = store.takeKeyBundle(username, withOneTimePrekey);
-    if (!bundle) throw new ApiError(404, 'unknown_user');
-    const { oneTimePrekey } = bundle;
-    if (withOneTimePrekey) relay.reportPrekeys(bundle.userId);
+    const { session, user } = findContact(req, 'bundle');
+    const [first] = store.deviceKeys(user.id);
+    if (!first) throw new ApiError(404, 'unknown_user');
+    const oneTimePrekey = mayTakePrekeys(session, user) ? takePrekey(user.id, first) : null;
+    res.json({ username: user.username, ...encodeKeys(first), oneTimePrekey });
+  });
+
+  // The same for all devices, except the one that asks.
+  app.post('/api/users/:username/bundles', (req, res) => {
+    const { session, user } = findContact(req, 'bundle');
+    const mayTake = mayTakePrekeys(session, user);
     res.json({
-      ...encodeKeys(bundle),
-      oneTimePrekey: oneTimePrekey && {
-        keyId: oneTimePrekey.keyId,
-        publicKey: toBase64(oneTimePrekey.publicKey),
-      },
+      username: user.username,
+      number: store.deviceList(user.id)?.number ?? 0,
+      devices: store
+        .deviceKeys(user.id)
+        .filter(({ deviceId }) => deviceId !== session.deviceId)
+        .map((device) => ({
+          id: device.publicId,
+          ...encodeKeys(device),
+          oneTimePrekey: mayTake ? takePrekey(user.id, device) : null,
+        })),
+    });
+  });
+
+  // The server cannot vouch for a list. Apps check the signature.
+  app.get('/api/users/:username/devices{/:number}', (req, res) => {
+    const { user } = findContact(req, 'lookup');
+    const { number } = req.params;
+    const wanted = number === undefined ? undefined : parse(listNumberSchema, number);
+    const list = store.deviceList(user.id, wanted);
+    if (!list) throw new ApiError(404, 'unknown_list');
+    res.json({ number: list.number, list: list.body, signature: toBase64(list.signature) });
+  });
+
+  // For contacts who see new keys. It says that the old account had announced this way.
+  app.get('/api/users/:username/recovery', (req, res) => {
+    const { user } = findContact(req, 'lookup');
+    const recovery = store.recovery(user.id);
+    if (!recovery) throw new ApiError(404, 'not_recovered');
+    const { list, listSignature, signature } = recovery;
+    res.json({
+      list,
+      listSignature: toBase64(listSignature),
+      signature: toBase64(signature),
     });
   });
 
@@ -437,6 +653,13 @@ function listCompressed(webRoot: string): string[] {
     .map((name) => `/assets/${name.slice(0, -3)}`);
 }
 
+const DEVICE_LIST_STATUS: Record<DeviceListProblem, number> = {
+  outdated_list: 409,
+  device_removed: 409,
+  too_many_devices: 409,
+  server_full: 503,
+};
+
 const UPLOAD_STATUS: Record<UploadProblem, number> = {
   too_many_uploads: 429,
   quota_exceeded: 409,
@@ -466,13 +689,12 @@ function toBase64(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString('base64');
 }
 
-function encodeKeys({ username, signedPrekey, ...identity }: PublicKeys) {
+function encodeKeys({ identityKey, identityKeySignature, signingKey, signedPrekey }: DeviceKeys) {
   return {
-    username,
-    identityKey: toBase64(identity.identityKey),
-    identityKeySignature: toBase64(identity.identityKeySignature),
-    signingKey: toBase64(identity.signingKey),
-    signedPrekey: {
+    identityKey: toBase64(identityKey),
+    identityKeySignature: toBase64(identityKeySignature),
+    signingKey: toBase64(signingKey),
+    signedPrekey: signedPrekey && {
       keyId: signedPrekey.keyId,
       createdAt: signedPrekey.createdAt,
       publicKey: toBase64(signedPrekey.publicKey),

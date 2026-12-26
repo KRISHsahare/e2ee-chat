@@ -69,16 +69,17 @@ export function LockScreen({ client, onUnlock, onDeleteAccount }: LockScreenProp
       <details className="forgotten">
         <summary>I forgot the passphrase</summary>
         <p>
-          Nobody can recover it, and without it nobody can open the messages in this browser. You
-          can delete the account, create a new one, and restore your chats there if you made a
-          backup.
+          Nobody can recover it, and without it nobody can open the messages in this browser.{' '}
+          {client.isLinked
+            ? 'You can delete what is here, and link this browser again. Your account and your other devices are not affected.'
+            : 'You can delete the account, create a new one, and restore your chats there if you made a backup.'}
         </p>
         <button
           type="button"
           className="button is-danger"
           onClick={() => deleteDialog.current?.showModal()}
         >
-          Delete account
+          {client.isLinked ? 'Delete everything here' : 'Delete account'}
         </button>
       </details>
       <DeleteAccount client={client} dialog={deleteDialog} onDelete={onDeleteAccount} />

@@ -7,6 +7,7 @@ import {
   isIncoming,
 } from '../client/key-store.ts';
 import { Attachment, type OpenFile } from './Attachment.tsx';
+import { Avatar } from './Avatar.tsx';
 import { Icon, type IconName } from './Icon.tsx';
 import { formatMoment, formatTime } from './format.ts';
 import { useNewReactions } from './motion.ts';
@@ -79,9 +80,14 @@ export const Message = memo(
 
     return (
       <article id={`message-${String(seq)}`} className={classes.join(' ')} tabIndex={-1} {...swipe}>
-        <h4 className={from && isTheirs && startsGroup ? 'message-author' : 'visually-hidden'}>
-          {author}
-        </h4>
+        {from && isTheirs && startsGroup ? (
+          <h4 className="message-author">
+            <Avatar name={author} isSmall />
+            {author}
+          </h4>
+        ) : (
+          <h4 className="visually-hidden">{author}</h4>
+        )}
         <div className="message-row">
           {canReply && (
             <span className="swipe-icon">
@@ -314,6 +320,8 @@ function explain(problem: Problem, peer: string): string {
       return 'Your files have used up your space on the server. Delete some for everyone, or wait until the server deletes old ones.';
     case 'file_refused':
       return 'The server refused this file. It may be full.';
+    case 'old_app':
+      return `The app of ${peer} is too old to receive messages from a linked device. Write to them from your first device.`;
     case 'unreadable':
       return `A message arrived from ${peer}, but it could not be decrypted. Ask them to send it again.`;
   }

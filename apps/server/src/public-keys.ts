@@ -13,6 +13,9 @@ const SIGNATURE_LABELS = {
   datedPrekey: 'e2ee-chat/v2/signature/signed-prekey',
   loginChallenge: 'e2ee-chat/v1/signature/login-challenge',
   accountDeletion: 'e2ee-chat/v1/signature/account-deletion',
+  deviceList: 'e2ee-chat/v1/signature/device-list',
+  deviceProof: 'e2ee-chat/v1/signature/device-proof',
+  recovery: 'e2ee-chat/v1/signature/recovery',
 } as const;
 
 const P256_ECDSA = { name: 'ECDSA', namedCurve: 'P-256' } as const;

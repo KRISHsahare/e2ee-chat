@@ -1,7 +1,9 @@
-import { type SubmitEvent, useId, useRef, useState } from 'react';
+import { type SubmitEvent, useEffect, useId, useRef, useState } from 'react';
 import { ApiError } from '../client/errors.ts';
 import { isUsername } from '../client/username.ts';
 import { Brand } from './Brand.tsx';
+import { LinkForm } from './LinkBrowser.tsx';
+import { RecoverAccount } from './RecoverAccount.tsx';
 import { USERNAME_RULE, cleanUsername } from './usernames.ts';
 
 /** The example text, encrypted once by the Security Lab with keys that no longer exist. */
@@ -11,15 +13,43 @@ const EXAMPLE_CIPHERTEXT =
 interface SignUpScreenProps {
   lostUsername: string | null;
   onSignUp: (username: string) => Promise<void>;
+  isLinkingOn: () => Promise<boolean>;
+  /** With the code that another device shows. */
+  onLink: (code: string) => void;
+  /** With a file that the lost device made, and its code. */
+  onRecover: (file: Uint8Array<ArrayBuffer>, code: string) => Promise<void>;
 }
 
-export function SignUpScreen({ lostUsername, onSignUp }: SignUpScreenProps) {
+export function SignUpScreen({
+  lostUsername,
+  onSignUp,
+  isLinkingOn,
+  onLink,
+  onRecover,
+}: SignUpScreenProps) {
+  const [canLink, setCanLink] = useState(false);
+  const [form, setForm] = useState<'new' | 'link' | 'recover'>('new');
+  useEffect(() => {
+    let isCurrent = true;
+    // Without an answer the button stays away.
+    void isLinkingOn().then(
+      (isOn) => {
+        if (isCurrent) setCanLink(isOn);
+      },
+      () => undefined,
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [isLinkingOn]);
   const [username, setUsername] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const hintId = useId();
   const errorId = useId();
+
+  const fits = isUsername(cleanUsername(username));
 
   const fail = (message: string) => {
     setError(message);
@@ -55,53 +85,93 @@ export function SignUpScreen({ lostUsername, onSignUp }: SignUpScreenProps) {
         </p>
       </div>
 
-      <form className="sign-up-form" onSubmit={(event) => void submit(event)} noValidate>
-        {lostUsername !== null && (
-          <p className="warning" role="alert">
-            The keys for {lostUsername} are no longer in this browser, so that account cannot be
-            opened. Create a new one to continue.
-          </p>
-        )}
-        <label htmlFor="username">Choose a username</label>
-        <input
-          ref={input}
-          id="username"
-          name="username"
-          value={username}
-          onChange={(event) => {
-            setUsername(event.target.value);
+      {form === 'link' ? (
+        <LinkForm
+          onLink={onLink}
+          onBack={() => {
+            setForm('new');
           }}
-          autoComplete="off"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          autoFocus
-          aria-describedby={`${hintId} ${errorId}`}
-          aria-invalid={error !== null}
         />
-        <p id={hintId} className="hint">
-          {USERNAME_RULE}.
-        </p>
-        <p id={errorId} className="error" role="alert">
-          {error}
-        </p>
-
-        <div className="only-copy">
-          <h2>This browser holds your only copy</h2>
-          <p>
-            If you clear this browser’s data, you lose your account and all your messages. Private
-            windows delete them when you close them. After signing up you can set a passphrase and
-            make backups of your chats, under Security.
+      ) : form === 'recover' ? (
+        <RecoverAccount
+          onRecover={onRecover}
+          onBack={() => {
+            setForm('new');
+          }}
+        />
+      ) : (
+        <form className="sign-up-form" onSubmit={(event) => void submit(event)} noValidate>
+          {lostUsername !== null && (
+            <p className="warning" role="alert">
+              The keys for {lostUsername} are no longer in this browser, so that account cannot be
+              opened. {canLink && 'If you made a recovery file, use it below. Otherwise create'}
+              {!canLink && 'Create'} a new one to continue.
+            </p>
+          )}
+          <label htmlFor="username">Choose a username</label>
+          <input
+            ref={input}
+            id="username"
+            name="username"
+            value={username}
+            onChange={(event) => {
+              setUsername(event.target.value);
+              setError(null);
+            }}
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            autoFocus
+            aria-describedby={`${hintId} ${errorId}`}
+            aria-invalid={error !== null}
+          />
+          <p id={hintId} className="hint">
+            {USERNAME_RULE}.{fits && ' Yours fits.'}
           </p>
-        </div>
+          <p id={errorId} className="error" role="alert">
+            {error}
+          </p>
 
-        <button type="submit" className="button" aria-disabled={isBusy}>
-          {isBusy ? 'Creating your keys' : 'Create account'}
-        </button>
-        <p className="hint">
-          This is an educational project and has not been audited. Do not use it for real secrets.
-        </p>
-      </form>
+          <div className="only-copy">
+            <h2>This browser holds your only copy</h2>
+            <p>
+              If you clear this browser’s data, you lose your account and all your messages. Private
+              windows delete them when you close them. After signing up you can set a passphrase and
+              make backups of your chats, under Security.
+            </p>
+          </div>
+
+          <button type="submit" className="button" aria-disabled={isBusy}>
+            {isBusy ? 'Creating your keys' : 'Create account'}
+          </button>
+          <p className="hint">
+            This is an educational project and has not been audited. Do not use it for real secrets.
+          </p>
+          {canLink && (
+            <>
+              <button
+                type="button"
+                className="button is-quiet"
+                onClick={() => {
+                  setForm('link');
+                }}
+              >
+                Link this browser to an account you have
+              </button>
+              <button
+                type="button"
+                className="button is-quiet"
+                onClick={() => {
+                  setForm('recover');
+                }}
+              >
+                Recover an account with a file
+              </button>
+            </>
+          )}
+        </form>
+      )}
 
       <figure className="sign-up-example">
         <div>

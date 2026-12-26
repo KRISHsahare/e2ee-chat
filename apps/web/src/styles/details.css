@@ -1,6 +1,6 @@
 .details {
   overflow-y: auto;
-  border-inline-start: 1px solid var(--line);
+  border-inline-start: var(--border);
   background: var(--surface);
 }
 
@@ -29,7 +29,7 @@
   gap: var(--space-3);
   padding-block: var(--space-3) var(--space-5);
   font-size: var(--text-xl);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
   text-align: center;
 }
 
@@ -44,7 +44,7 @@
   gap: var(--space-3);
   max-inline-size: 34rem;
   padding-block: var(--space-5);
-  border-block-start: 1px solid var(--line);
+  border-block-start: var(--border);
 }
 
 .details h3 {
@@ -99,7 +99,7 @@
 .details-person .profile {
   color: var(--ink-soft);
   font-size: var(--text-sm);
-  font-weight: 400;
+  font-weight: var(--weight-normal);
 }
 
 .details-person .form,

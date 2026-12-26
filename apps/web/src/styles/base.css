@@ -1,6 +1,6 @@
 :root {
   font-family: var(--font);
-  line-height: 1.5;
+  line-height: var(--line-text);
   overflow-wrap: break-word; /* A username can be 32 letters without a break. */
   background: var(--page);
   color: var(--ink);
@@ -36,7 +36,8 @@ h2,
 h3,
 h4 {
   font-family: var(--font-display);
-  line-height: 1.2;
+  font-weight: var(--weight-strong);
+  line-height: var(--line-tight);
   text-wrap: balance;
 }
 
@@ -87,8 +88,8 @@ button,
 }
 
 :focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 /* Headings get the focus when a screen opens, only so that the keyboard continues there. */

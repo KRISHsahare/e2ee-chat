@@ -1,33 +1,44 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChatClient, KeyState, VerificationState } from '../client/chat-client.ts';
+import type { OwnDevices } from '../client/devices.ts';
 import type { SecurityEvent } from '../client/key-store.ts';
 import { Avatar } from './Avatar.tsx';
-import { Backup } from './Backup.tsx';
+import { Backup, RecoveryFile } from './Backup.tsx';
+import { Devices } from './Devices.tsx';
 import { Icon, type IconName } from './Icon.tsx';
+import { Loading } from './Loading.tsx';
+import { PageHeader } from './PageHeader.tsx';
 import { PassphraseSettings } from './PassphraseSettings.tsx';
 import { PrivacySettings } from './Preferences.tsx';
 import { EventList, SEVERITIES, SecurityEvents, useFreshEvents } from './SecurityEvents.tsx';
 import { SecurityReport } from './SecurityReport.tsx';
-import { formatMoment } from './format.ts';
+import { formatMoment, formatTime } from './format.ts';
 import {
-  HOME_LINK,
   SECURITY_EVENTS_LINK,
   SECURITY_LINK,
   SECURITY_REPORT_LINK,
-  SETTINGS_LINK,
+  PRIVACY_LINK,
+  type SecuritySection,
   type SecurityView,
   detailsLink,
   isFocusLost,
-  useFocusIfLost,
   useHasPassphrase,
   useKeyState,
   useLogins,
+  useOwnDevices,
   useSecurityEvents,
   useSettings,
   useStatus,
+  showSection,
   useVerificationStates,
 } from './hooks.ts';
-import { type Finding, type SecurityFacts, findingsOf, lastBackup } from './security-report.ts';
+import {
+  type Finding,
+  type SecurityFacts,
+  findingsOf,
+  lastBackup,
+  unknownLogins,
+} from './security-report.ts';
 import { countOf } from './texts.ts';
 
 const SHOWN_EVENTS = 5;
@@ -40,21 +51,13 @@ const VIEWS = [
 interface SecurityProps {
   client: ChatClient;
   view: SecurityView;
+  /** The part of the overview to go to. */
+  section: SecuritySection | undefined;
   onLock: () => void;
 }
 
 /** What the user can check and decide. It gives no score, because no number could be honest. */
-export function Security({ client, view, onLock }: SecurityProps) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useFocusIfLost(heading);
-  const page = useRef<HTMLElement>(null);
-  const lastView = useRef(view);
-  useEffect(() => {
-    if (lastView.current === view) return;
-    lastView.current = view;
-    page.current?.scrollTo(0, 0);
-    heading.current?.focus({ preventScroll: true });
-  }, [view]);
+export function Security({ client, view, section, onLock }: SecurityProps) {
   const now = useNow();
   const status = useStatus(client);
   const hasPassphrase = useHasPassphrase(client);
@@ -62,32 +65,23 @@ export function Security({ client, view, onLock }: SecurityProps) {
   const keys = useKeyState(client);
   const contacts = useVerificationStates(client);
   const events = useSecurityEvents(client);
-  const { logins, reload } = useLogins(client);
+  const { logins, ...reading } = useLogins(client);
+  const own = useOwnDevices(client);
+  const devices = own?.devices.length;
   const facts: SecurityFacts | null =
     settings && keys && contacts && events
-      ? { now, status, hasPassphrase, settings, keys, contacts, events, logins }
+      ? { now, status, hasPassphrase, settings, keys, contacts, events, logins, devices }
       : null;
+  const isLoaded = facts !== null;
+  useEffect(() => {
+    if (isLoaded && section) showSection(section);
+  }, [isLoaded, section]);
 
   return (
-    <main ref={page} className="settings security">
-      <header className="settings-header">
-        <a href={HOME_LINK} className="icon-button back">
-          <Icon name="back" />
-          <span className="visually-hidden">Back to the chats</span>
-        </a>
-        <h2 ref={heading} tabIndex={-1}>
-          Security
-        </h2>
-      </header>
-      <nav className="tabs" aria-label="Security pages">
-        {VIEWS.map(([name, label, link]) => (
-          <a key={name} href={link} aria-current={view === name ? 'page' : undefined}>
-            {label}
-          </a>
-        ))}
-      </nav>
+    <main className="settings security">
+      <PageHeader title="Security" views={VIEWS} view={view} />
       {!facts ? (
-        <p className="loading">Loading</p>
+        <Loading label="Loading" />
       ) : view === 'report' ? (
         <SecurityReport facts={facts} />
       ) : view === 'events' ? (
@@ -95,16 +89,23 @@ export function Security({ client, view, onLock }: SecurityProps) {
       ) : (
         <>
           <Findings findings={findingsOf(facts)} />
-          <Overview facts={facts} />
+          <Overview facts={facts} own={own} />
           <div className="panels">
             <div>
               <PassphraseSettings client={client} settings={facts.settings} onLock={onLock} />
-              <Logins client={client} logins={logins} reload={reload} />
+              {own && (own.canManage || client.isLinked) && <Devices client={client} own={own} />}
+              <Logins
+                client={client}
+                logins={logins}
+                {...reading}
+                canLink={own?.canManage === true || client.isLinked}
+              />
               <Verification contacts={facts.contacts} />
             </div>
             <div>
               <Keys keys={facts.keys} />
               <Backup client={client} />
+              {own?.canManage && <RecoveryFile client={client} />}
               <PrivacySettings client={client} settings={facts.settings} />
             </div>
           </div>
@@ -114,7 +115,7 @@ export function Security({ client, view, onLock }: SecurityProps) {
       )}
       <footer className="hint">
         This is an educational project and has not been audited. What the encryption cannot hide is
-        listed <a href={SETTINGS_LINK}>in the settings</a>. <a href="/lab.html">The Security Lab</a>{' '}
+        listed <a href={PRIVACY_LINK}>in the settings</a>. <a href="/lab.html">The Security Lab</a>{' '}
         shows attacks on sample users. Nothing from it appears here.
       </footer>
     </main>
@@ -174,7 +175,7 @@ function FindingList({ findings }: { findings: Finding[] }) {
     <ul className="finding-list">
       {findings.map(({ id, severity, title, text, user, section }) => (
         <li key={id} className={`is-${severity}`}>
-          <Icon name={severity === 'info' ? 'details' : SEVERITIES[severity].icon} />
+          <Icon name={severity === 'info' ? 'advice' : SEVERITIES[severity].icon} />
           <div>
             <p>
               <strong>{title}</strong>
@@ -191,10 +192,7 @@ function FindingList({ findings }: { findings: Finding[] }) {
                 type="button"
                 className="button is-quiet"
                 onClick={() => {
-                  // Not a link, because the address already says which page is open.
-                  const title = document.getElementById(`${section}-title`);
-                  title?.scrollIntoView({ block: 'start' });
-                  title?.focus({ preventScroll: true });
+                  showSection(section); // Not a link, which works only once in a row.
                 }}
               >
                 {SECTION_NAMES[section]}
@@ -210,11 +208,12 @@ function FindingList({ findings }: { findings: Finding[] }) {
 type Tone = 'good' | 'bad' | 'plain';
 
 /** The state of each part, as words. Green only for what the app or the user has checked. */
-function Overview({ facts }: { facts: SecurityFacts }) {
+function Overview({ facts, own }: { facts: SecurityFacts; own: OwnDevices | undefined }) {
   const { hasPassphrase, settings, keys, contacts, events, logins, status } = facts;
   const compared = contacts.filter(({ state }) => state === 'verified').length;
   const changed = contacts.some(({ state }) => state === 'changed');
-  const others = logins?.filter(({ isCurrent }) => !isCurrent).length ?? 0;
+  const others = unknownLogins(logins ?? []).length;
+  const devices = own?.devices.length ?? 1;
   const backup = lastBackup(events);
   const tiles: { icon: IconName; label: string; value: string; detail: string; tone: Tone }[] = [
     {
@@ -229,7 +228,7 @@ function Overview({ facts }: { facts: SecurityFacts }) {
       tone: hasPassphrase ? 'good' : 'plain',
     },
     {
-      icon: 'shield',
+      icon: 'key',
       label: 'Your keys on the server',
       value: keys.onServer === null ? 'Not checked' : keys.onServer.isOurs ? 'Yours' : 'Not yours',
       detail:
@@ -250,7 +249,7 @@ function Overview({ facts }: { facts: SecurityFacts }) {
           : 'plain',
     },
     {
-      icon: 'eye',
+      icon: 'login',
       label: 'Logins',
       value: logins ? String(logins.length) : 'Unknown',
       detail: !logins
@@ -259,18 +258,26 @@ function Overview({ facts }: { facts: SecurityFacts }) {
           : 'You are not connected'
         : others > 0
           ? `${String(others)} not from here`
-          : 'Only this browser, says the server',
+          : logins.length > 1
+            ? 'Only your devices, says the server'
+            : 'Only this browser, says the server',
       tone: others > 0 ? 'bad' : 'plain',
     },
     {
-      icon: 'details',
+      icon: 'device',
       label: 'Devices',
-      value: '1 browser',
-      detail: 'More devices cannot be linked',
+      value: devices === 1 ? '1 browser' : String(devices),
+      detail: own?.devices.some(({ isCurrent, isFirst }) => isCurrent && !isFirst)
+        ? 'Your first device manages them'
+        : !own?.canManage
+          ? 'This server allows no others'
+          : devices === 1
+            ? 'You can link more'
+            : 'On the list signed here',
       tone: 'plain',
     },
     {
-      icon: 'checks',
+      icon: 'chat',
       label: 'Encrypted sessions',
       value: String(keys.sessions),
       detail:
@@ -362,6 +369,12 @@ function Verification({ contacts }: { contacts: VerificationState[] }) {
                       <span className="hint">{formatMoment(verifiedAt)}</span>
                     )}
                   </p>
+                  {state !== 'verified' && (
+                    <a className="button is-quiet" href={detailsLink(username)}>
+                      {state === 'changed' ? 'Check' : 'Compare'}
+                      <span className="visually-hidden"> {username}</span>
+                    </a>
+                  )}
                 </li>
               ))}
             </ul>
@@ -398,7 +411,14 @@ function VerificationBar({ contacts }: { contacts: VerificationState[] }) {
   );
 }
 
-function Logins({ client, logins, reload }: { client: ChatClient } & ReturnType<typeof useLogins>) {
+function Logins({
+  client,
+  logins,
+  reload,
+  readAt,
+  isReading,
+  canLink,
+}: { client: ChatClient; canLink: boolean } & ReturnType<typeof useLogins>) {
   const status = useStatus(client);
   const title = useRef<HTMLHeadingElement>(null);
   const others = logins?.filter(({ isCurrent }) => !isCurrent) ?? [];
@@ -430,21 +450,29 @@ function Logins({ client, logins, reload }: { client: ChatClient } & ReturnType<
         Logins
       </h3>
       <p>
-        Your account lives only in this browser, so there should be one login. Another one can be
-        yours from before a crash. If it is connected now, someone may have copied your keys: then
-        end it, delete this account and create a new one.
+        {canLink
+          ? 'Each of your devices should have one login.'
+          : 'Your account lives only in this browser, so there should be one login.'}{' '}
+        Another one can be yours from before a crash. If it is connected now, someone may have
+        copied your keys: then end it, delete this account and create a new one.
       </p>
-      <p className="hint">
-        Linking a second device is not built yet, so there are no linked devices to show or remove.
-      </p>
+      {!canLink && (
+        <p className="hint">
+          Linking a second device is switched off on this server, so there are none to show or
+          remove.
+        </p>
+      )}
       {status !== 'online' && !logins && <p className="hint">You see them when you are online.</p>}
       {logins === null && <p className="error">The server did not answer.</p>}
       {logins && (
         <ul className="logins">
-          {logins.map(({ id, isCurrent, isConnected, createdAt, lastUsedAt }) => (
+          {logins.map(({ id, isCurrent, isLinkedDevice, isConnected, createdAt, lastUsedAt }) => (
             <li key={id}>
+              <Icon name={isCurrent || isLinkedDevice ? 'device' : 'login'} />
               <p>
-                <strong>{isCurrent ? 'This browser' : 'Another login'}</strong>
+                <strong>
+                  {isCurrent ? 'This browser' : isLinkedDevice ? 'Linked device' : 'Another login'}
+                </strong>
                 <span className="hint">
                   Since {formatMoment(createdAt)}.{' '}
                   {isConnected ? 'Connected now' : `Last used ${formatMoment(lastUsedAt)}`}
@@ -490,10 +518,14 @@ function Logins({ client, logins, reload }: { client: ChatClient } & ReturnType<
           type="button"
           className="button is-quiet"
           disabled={status !== 'online'}
-          onClick={reload}
+          aria-disabled={isReading}
+          onClick={() => {
+            if (!isReading) reload();
+          }}
         >
-          Check again
+          {isReading ? 'Checking' : 'Check again'}
         </button>
+        {readAt !== undefined && <span className="hint">Read at {formatTime(readAt)}</span>}
       </div>
       <p className="hint">The server makes this list. A dishonest one could leave something out.</p>
     </section>

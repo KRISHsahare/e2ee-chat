@@ -11,7 +11,7 @@ import { PickList } from './PickList.tsx';
 import { contactChoices } from './choices.ts';
 import { TimerSection } from './Timer.tsx';
 import { peerLink, useFocusIfLost, usePeople, useVerificationStates } from './hooks.ts';
-import { countOf } from './texts.ts';
+import { GROUPS_ELSEWHERE, countOf } from './texts.ts';
 
 interface GroupDetailsProps {
   client: ChatClient;
@@ -28,7 +28,23 @@ export function GroupDetails({ client, group, isShown, onDelete }: GroupDetailsP
   const [isEditing, setIsEditing] = useState(false);
   useFocusIfLost(heading, isShown);
   const isIn = group.status === 'joined';
+  const isManager = group.isAdmin && !client.isLinked;
   const checks = useVerificationStates(client);
+  const joined = group.members.filter(({ hasJoined }) => hasJoined);
+  const invited = group.members.filter(({ hasJoined }) => !hasJoined);
+  const members = (shown: GroupMember[]) => (
+    <ul className="members">
+      {shown.map((member) => (
+        <Member
+          key={member.username}
+          client={client}
+          group={group}
+          member={member}
+          check={checks?.find((one) => one.username === member.username)}
+        />
+      ))}
+    </ul>
+  );
 
   return (
     <aside className="details" aria-labelledby="details-title">
@@ -44,7 +60,7 @@ export function GroupDetails({ client, group, isShown, onDelete }: GroupDetailsP
       </header>
 
       <div className="details-person">
-        <Avatar name={group.name} isLarge />
+        <Avatar name={group.name} isLarge isGroup />
         {isEditing ? (
           <DescribeForm
             client={client}
@@ -57,7 +73,7 @@ export function GroupDetails({ client, group, isShown, onDelete }: GroupDetailsP
           <>
             <p>{group.name}</p>
             {group.about && <p className="profile">{group.about}</p>}
-            {group.isAdmin && (
+            {isManager && (
               <button
                 type="button"
                 className="button is-quiet"
@@ -75,31 +91,29 @@ export function GroupDetails({ client, group, isShown, onDelete }: GroupDetailsP
 
       <section>
         <h3>{countOf(group.members.length, 'member')}</h3>
-        <ul className="members">
-          {group.members.map((member) => (
-            <Member
-              key={member.username}
-              client={client}
-              group={group}
-              member={member}
-              check={checks?.find((one) => one.username === member.username)}
-            />
-          ))}
-        </ul>
-        {group.isAdmin && <InviteForm client={client} group={group} />}
+        {members(joined)}
+        {invited.length > 0 && (
+          <>
+            <h4>Invited, not in the group yet</h4>
+            {members(invited)}
+          </>
+        )}
+        {isManager && <InviteForm client={client} group={group} />}
         <p className="hint">
           The server is not told who is in the group. Every message is encrypted for each member
           separately, and only members’ own keys can open it.
         </p>
       </section>
 
-      {isIn && <TimerSection client={client} chat={group.chat} canChange={group.isAdmin} />}
+      {isIn && <TimerSection client={client} chat={group.chat} canChange={isManager} />}
 
       <ChatOptions client={client} chat={group.chat} />
 
       <section>
         <h3>This group</h3>
-        {isIn ? (
+        {isIn && client.isLinked ? (
+          <p>{GROUPS_ELSEWHERE}</p>
+        ) : isIn ? (
           <button
             type="button"
             className="button is-quiet"
@@ -148,22 +162,19 @@ function Member({
 }) {
   const attempt = useAttempt();
   const dialog = useRef<HTMLDialogElement>(null);
+  const removeDialog = useRef<HTMLDialogElement>(null);
   const isUs = username === client.username;
-  const role = [
-    isUs ? 'You' : '',
-    isAdmin ? 'Administrator' : '',
-    hasJoined ? '' : 'Invited',
-    isUs ? '' : describeKeys(check),
-  ].filter(Boolean);
+  const isManager = weAreAdmin && !client.isLinked;
 
   return (
     <li>
       <Avatar name={username} />
       <p>
         {isUs ? username : <a href={peerLink(username)}>{username}</a>}
-        {role.length > 0 && <span className="hint">{role.join(', ')}</span>}
+        {isAdmin && <span className="badge">Administrator</span>}
+        <span className="hint">{isUs ? 'You' : describeKeys(check)}</span>
       </p>
-      {weAreAdmin && !isUs && (canManage || !isAdmin) && (
+      {isManager && !isUs && (canManage || !isAdmin) && (
         <button type="button" className="icon-button" onClick={() => dialog.current?.showModal()}>
           <Icon name="more" />
           <span className="visually-hidden">Manage {username}</span>
@@ -194,7 +205,7 @@ function Member({
                 className="action"
                 onClick={() => {
                   dialog.current?.close();
-                  attempt(client.removeMember(chat, username));
+                  removeDialog.current?.showModal();
                 }}
               >
                 <Icon name="block" />
@@ -203,15 +214,27 @@ function Member({
             </li>
           )}
         </ul>
-        <p className="hint">
-          Whoever is removed gets nothing that is written later. They keep what they already have.
-        </p>
         <div className="dialog-actions">
           <button type="button" className="button is-quiet" onClick={() => dialog.current?.close()}>
             Close
           </button>
         </div>
       </dialog>
+      <ConfirmDialog
+        dialog={removeDialog}
+        title={hasJoined ? `Remove ${username} from the group?` : `Take back the invitation?`}
+        cancel={hasJoined ? 'Keep member' : 'Keep invitation'}
+        confirm={hasJoined ? 'Remove member' : 'Take it back'}
+        onConfirm={() => {
+          attempt(client.removeMember(chat, username));
+        }}
+      >
+        <p>
+          {hasJoined
+            ? `${username} gets nothing that is written later, and keeps what they already have. They can be invited again.`
+            : `${username} can no longer join, unless you invite them again.`}
+        </p>
+      </ConfirmDialog>
     </li>
   );
 }
@@ -266,7 +289,7 @@ function InviteForm({ client, group }: { client: ChatClient; group: GroupInfo })
               attempt(client.invite(group.chat, picked));
             }}
           >
-            Invite
+            Invite{picked.length > 0 && ` ${String(picked.length)}`}
           </button>
         </div>
       </dialog>
@@ -286,24 +309,36 @@ function DescribeForm({
   const attempt = useAttempt();
   const [name, setName] = useState(group.name);
   const [about, setAbout] = useState(group.about);
+  const [error, setError] = useState('');
+  const nameField = useRef<HTMLInputElement>(null);
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
-    if (name.trim() === '') return;
+    if (name.trim() === '') {
+      setError('Give the group a name.');
+      nameField.current?.focus();
+      return;
+    }
     attempt(client.describeGroup(group.chat, name, about).then(onDone));
   };
 
   return (
-    <form className="form" onSubmit={submit}>
+    <form className="form" onSubmit={submit} noValidate>
       <label htmlFor="group-name">Group name</label>
       <input
+        ref={nameField}
         id="group-name"
         value={name}
         maxLength={LIMITS.name}
-        required
+        aria-describedby="group-name-error"
+        aria-invalid={error !== ''}
         onChange={({ target }) => {
           setName(target.value);
+          setError('');
         }}
       />
+      <p id="group-name-error" className="error" role="alert">
+        {error}
+      </p>
       <label htmlFor="group-about">Description</label>
       <input
         id="group-about"

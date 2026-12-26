@@ -132,6 +132,7 @@ describe('login', () => {
     expect(await response.json()).toEqual({
       username: 'alice',
       sessionId: expect.any(String) as string,
+      deviceId: expect.stringMatching(/^[0-9a-f]{32}$/) as string,
       signedPrekeyId: 1,
       oneTimePrekeysRemaining: 2,
     });
@@ -310,7 +311,7 @@ describe('WebSocket connections', () => {
 
   it('limits connections per user', async () => {
     const alice = await Client.start(address, 'alice');
-    for (let i = 0; i < LIMITS.connectionsPerUser; i++) await alice.connect();
+    for (let i = 0; i < LIMITS.connectionsPerDevice; i++) await alice.connect();
     await expect(alice.connect()).rejects.toThrow('429');
   });
 });

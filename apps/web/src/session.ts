@@ -1,5 +1,7 @@
-import { ChatClient } from './client/chat-client.ts';
+import { Api } from './client/api.ts';
+import { ChatClient, recoveryUser } from './client/chat-client.ts';
 import { KeyStore } from './client/key-store.ts';
+import { LinkError, NewDeviceLinking, type NewDeviceOptions } from './client/linking.ts';
 
 const USERNAME_KEY = 'e2ee-chat:username';
 /** After a reload, the old page may need a moment to give up its lock. */
@@ -17,7 +19,9 @@ export type SessionState =
   | { name: 'failed' }
   /** Everything stored is encrypted, and the passphrase was not entered yet. */
   | { name: 'locked'; client: ChatClient }
-  | { name: 'ready'; client: ChatClient };
+  | { name: 'ready'; client: ChatClient }
+  /** This browser is becoming another device of an account. */
+  | { name: 'linking'; linking: NewDeviceLinking };
 
 /**
  * Decides who is using this browser. Only one tab at a time may use an account, because two
@@ -29,6 +33,10 @@ export class Session {
   #releaseLock: () => void = () => undefined;
   /** Set when another tab took the account while this one was busy. */
   #isTakenOver = false;
+  /** While this browser is being linked, once the account is known. */
+  #newDevice: ChatClient | undefined;
+  /** For the requests of a browser that has no account yet. */
+  readonly #api = new Api(location.origin, (...args) => fetch(...args));
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
@@ -106,11 +114,20 @@ export class Session {
 
   /** Creates an account and opens it. Throws if the server refuses. */
   async signUp(username: string): Promise<void> {
+    await this.#create(username, (client) => client.signUp());
+  }
+
+  /** Moves an account to this browser. Throws if the file, its code or the server says no. */
+  readonly recover = async (file: Uint8Array<ArrayBuffer>, code: string): Promise<void> => {
+    await this.#create(await recoveryUser(file, code), (client) => client.recover(file, code));
+  };
+
+  async #create(username: string, create: (client: ChatClient) => Promise<void>): Promise<void> {
     await this.#lock(username, true);
     const client = await this.#createClient(username);
     try {
-      // The account may exist already, if the page closed right after an earlier sign-up.
-      if (!(await client.hasAccount())) await client.signUp();
+      // The account may exist already, if the page closed right after an earlier attempt.
+      if (!(await client.hasAccount())) await create(client);
     } catch (error) {
       await client.close();
       this.#releaseLock();
@@ -119,6 +136,68 @@ export class Session {
     localStorage.setItem(USERNAME_KEY, username);
     // Asks the browser not to delete our data when space runs low. It may say no.
     void navigator.storage.persist();
+    this.#use(client);
+  }
+
+  readonly isLinkingOn = (): Promise<boolean> => this.#api.isLinkingOn();
+
+  /** Makes this browser another device of the account whose first device shows this code. */
+  readonly link = (code: string): void => {
+    this.#follow(NewDeviceLinking.start(this.#linkOptions, code));
+  };
+
+  /** After linking failed or was cancelled. */
+  readonly leaveLinking = (): void => {
+    this.#setState({ name: 'signed-out', lostUsername: null });
+  };
+
+  readonly #linkOptions: NewDeviceOptions = {
+    api: this.#api,
+    host: async (username, keys) => {
+      if (this.#newDevice) return this.#newDevice.prepareLink(keys);
+      // Another tab uses this account already.
+      if (!(await this.#lock(username, false))) throw new LinkError('already_here');
+      const client = await this.#createClient(username);
+      try {
+        const host = await client.prepareLink(keys);
+        this.#newDevice = client;
+        localStorage.setItem(USERNAME_KEY, username);
+        return host;
+      } catch (error) {
+        await client.close();
+        this.#releaseLock();
+        throw error;
+      }
+    },
+  };
+
+  /** Shows a link until it ends, and then opens the account or cleans up. */
+  #follow(linking: NewDeviceLinking): void {
+    this.#setState({ name: 'linking', linking });
+    void linking.finished
+      .then(async () => {
+        const client = this.#newDevice;
+        const { name } = linking.step();
+        if (!client || this.#isTakenOver) return;
+        this.#newDevice = undefined;
+        if (name === 'linked') {
+          void navigator.storage.persist();
+          await client.isLinkedDevice();
+          this.#use(client);
+          return;
+        }
+        await client.abandonLink();
+        await client.close();
+        localStorage.removeItem(USERNAME_KEY);
+        this.#releaseLock();
+      })
+      .catch((error: unknown) => {
+        console.error(error);
+        this.#setState({ name: 'failed' });
+      });
+  }
+
+  #use(client: ChatClient): void {
     client.start();
     this.#setState({ name: 'ready', client });
   }
@@ -140,18 +219,23 @@ export class Session {
 
   async #open(username: string): Promise<void> {
     const client = await this.#createClient(username);
+    if (await client.isBeingLinked()) {
+      this.#newDevice = client;
+      this.#follow(NewDeviceLinking.resume(this.#linkOptions, username));
+      return;
+    }
     if (!(await client.hasAccount())) {
       await client.close();
       this.#releaseLock();
       this.#setState({ name: 'signed-out', lostUsername: username });
       return;
     }
+    await client.isLinkedDevice(); // The pages ask for it.
     if (client.isLocked) {
       this.#setState({ name: 'locked', client });
       return;
     }
-    client.start();
-    this.#setState({ name: 'ready', client });
+    this.#use(client);
   }
 
   async #createClient(username: string): Promise<ChatClient> {
@@ -177,8 +261,14 @@ export class Session {
         .catch(() => {
           // Another tab took over.
           this.#isTakenOver = true;
-          if (this.#state.name !== 'ready' && this.#state.name !== 'locked') return;
-          void this.#state.client.close();
+          if (this.#state.name === 'linking') {
+            this.#state.linking.close();
+            void this.#newDevice?.close();
+          } else if ('client' in this.#state) {
+            void this.#state.client.close();
+          } else {
+            return;
+          }
           this.#setState({ name: 'open-elsewhere', username });
         });
     });

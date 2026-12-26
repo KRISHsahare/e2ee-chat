@@ -1,5 +1,5 @@
 import type { Bytes } from '@e2ee-chat/crypto';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FileReference } from '../client/content.ts';
 import { fromBase64 } from '../client/encoding.ts';
 import { FileError } from '../client/errors.ts';
@@ -29,6 +29,8 @@ export function Attachment({ seq, file, author, hidesPreview, onOpen }: Attachme
   const [problem, setProblem] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [shown, setShown] = useState<{ content: Bytes; type: string }>();
+
+  const picture = useRef<HTMLButtonElement>(null);
 
   const load = async (): Promise<Bytes | undefined> => {
     if (isLoading) return undefined;
@@ -65,9 +67,14 @@ export function Attachment({ seq, file, author, hidesPreview, onOpen }: Attachme
       {isPicture ? (
         <button
           type="button"
-          className="picture"
+          ref={picture}
+          className={hidesPreview ? 'picture is-hidden' : 'picture'}
           onClick={() => {
-            void loadToShow().then(setShown);
+            void loadToShow().then((loaded) => {
+              // The one before stays open until this one is there, or closes to show the problem.
+              if (!loaded) closeViewers();
+              setShown(loaded);
+            });
           }}
         >
           <Preview file={file} isHidden={hidesPreview} />
@@ -104,8 +111,10 @@ export function Attachment({ seq, file, author, hidesPreview, onOpen }: Attachme
           file={file}
           {...shown}
           onSave={() => void save()}
+          onStep={(step) => neighbour(picture.current, step)}
           onClose={() => {
             setShown(undefined);
+            if (!document.querySelector('.viewer[open]')) picture.current?.focus();
           }}
         />
       )}
@@ -135,27 +144,75 @@ function Preview({ file, isHidden }: { file: FileReference; isHidden: boolean })
   );
 }
 
+/** The next or previous picture of the chat, except those that wait for a decision to show them. */
+function neighbour(picture: HTMLElement | null, step: 1 | -1): HTMLElement | undefined {
+  const all = [...document.querySelectorAll<HTMLElement>('.transcript .picture:not(.is-hidden)')];
+  const index = all.findIndex((one) => one === picture);
+  return index < 0 ? undefined : all[index + step];
+}
+
+function closeViewers(except?: HTMLDialogElement | null): void {
+  for (const viewer of document.querySelectorAll<HTMLDialogElement>('.viewer[open]'))
+    if (viewer !== except) viewer.close();
+}
+
 function Viewer({
   file,
   content,
   type,
   onSave,
+  onStep,
   onClose,
 }: {
   file: FileReference;
   content: Bytes;
   type: string;
   onSave: () => void;
+  onStep: (step: 1 | -1) => HTMLElement | undefined;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  useGrowth(dialog); // Before it is shown.
+  /** Then nothing moves, and the chat cannot be seen in between. */
+  const [isFollowing] = useState(() => document.querySelector('.viewer[open]') !== null);
+  useGrowth(dialog, !isFollowing); // Before it is shown.
+  // Closed first, so that the focus can return to the chat later.
+  useEffect(() => {
+    closeViewers(dialog.current);
+  }, []);
   useShown(dialog);
   const name = file.name || KIND_NAMES[file.kind];
   return (
-    <dialog ref={dialog} className="viewer" aria-label={name} onClose={onClose}>
+    <dialog
+      ref={dialog}
+      className={isFollowing ? 'viewer is-following' : 'viewer'}
+      aria-label={name}
+      onClose={onClose}
+      onKeyDown={({ key, target }) => {
+        // In a video, the arrows move through it.
+        if (target instanceof HTMLVideoElement) return;
+        if (key === 'ArrowLeft') onStep(-1)?.click();
+        if (key === 'ArrowRight') onStep(1)?.click();
+      }}
+    >
       <div className="viewer-bar">
         <p>{name}</p>
+        {([-1, 1] as const).map(
+          (step) =>
+            (onStep(-1) ?? onStep(1)) && (
+              <button
+                key={step}
+                type="button"
+                className={step < 0 ? 'icon-button' : 'icon-button is-next'}
+                disabled={!onStep(step)}
+                onClick={() => onStep(step)?.click()}
+              >
+                <Icon name="back" />
+                <span className="visually-hidden">
+                  {step < 0 ? 'Previous picture' : 'Next picture'}
+                </span>
+              </button>
+            ),
+        )}
         <button type="button" className="icon-button" onClick={onSave}>
           <Icon name="download" />
           <span className="visually-hidden">Save file</span>

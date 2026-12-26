@@ -26,7 +26,12 @@ async function fingerprint({ username, identity }: { username: string; identity:
     utf8(username),
   );
   const hash: Bytes = new Uint8Array(await crypto.subtle.digest('SHA-512', input));
-  return Array.from({ length: GROUPS_PER_USER }, (_, group) => {
+  return digitGroups(hash, GROUPS_PER_USER);
+}
+
+/** Groups of five digits from the start of a hash, for people to compare. */
+export function digitGroups(hash: Bytes, count: number): string {
+  return Array.from({ length: count }, (_, group) => {
     const bytes = hash.slice(group * BYTES_PER_GROUP, (group + 1) * BYTES_PER_GROUP);
     const value = bytes.reduce((total, byte) => total * 256 + byte, 0);
     return String(value % 100_000).padStart(5, '0');

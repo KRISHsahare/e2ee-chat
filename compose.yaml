@@ -11,6 +11,9 @@ services:
       MESSAGE_DAYS: ${MESSAGE_DAYS:-30}
       MAX_DATABASE_MB: ${MAX_DATABASE_MB:-1024}
       MAX_FILES_MB: ${MAX_FILES_MB:-4096}
+      CALLS: ${CALLS:-off}
+      RELAY_URLS: ${RELAY_URLS:-}
+      RELAY_SECRET: ${RELAY_SECRET:-}
     volumes:
       - chat-data:/data
     read_only: true

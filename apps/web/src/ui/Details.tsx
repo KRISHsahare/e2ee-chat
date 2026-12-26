@@ -1,3 +1,4 @@
+import { EventList } from './SecurityEvents.tsx';
 import { useRef } from 'react';
 import type { ChatClient, ContactInfo } from '../client/chat-client.ts';
 import type { Person, Relation } from '../client/key-store.ts';
@@ -5,10 +6,11 @@ import { useAttempt } from './attempt.ts';
 import { Avatar } from './Avatar.tsx';
 import { BlockDialog } from './ChatBar.tsx';
 import { ChatOptions } from './ChatOptions.tsx';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { Icon, type IconName } from './Icon.tsx';
 import { TimerSection } from './Timer.tsx';
 import { formatMoment } from './format.ts';
-import { peerLink, useFocusIfLost } from './hooks.ts';
+import { peerLink, useFocusIfLost, useSecurityEvents } from './hooks.ts';
 import { useVerifiedFade } from './motion.ts';
 import { countOf } from './texts.ts';
 
@@ -24,6 +26,8 @@ interface DetailsProps {
   onDelete: (() => void) | undefined;
 }
 
+const NONE: ReadonlySet<number> = new Set();
+
 export function Details({
   client,
   peer,
@@ -37,6 +41,7 @@ export function Details({
   const heading = useRef<HTMLHeadingElement>(null);
   useFocusIfLost(heading, isShown);
   const check = describeCheck(peer, contact);
+  const events = useSecurityEvents(client)?.filter(({ user }) => user === peer) ?? [];
   const state = useRef<HTMLParagraphElement>(null);
   useVerifiedFade(state, peer, contact?.isVerified);
 
@@ -108,6 +113,13 @@ export function Details({
         </section>
       )}
 
+      {events.length > 0 && (
+        <section>
+          <h3>Key history</h3>
+          <EventList events={events} fresh={NONE} />
+        </section>
+      )}
+
       <TimerSection
         client={client}
         chat={peer}
@@ -152,6 +164,7 @@ function ContactSection({
 }) {
   const attempt = useAttempt();
   const blockDialog = useRef<HTMLDialogElement>(null);
+  const removeDialog = useRef<HTMLDialogElement>(null);
   const relation = person?.relation ?? 'none';
 
   return (
@@ -174,9 +187,7 @@ function ContactSection({
           <button
             type="button"
             className="button is-quiet"
-            onClick={() => {
-              attempt(client.removeContact(peer));
-            }}
+            onClick={() => removeDialog.current?.showModal()}
           >
             Remove contact
           </button>
@@ -206,6 +217,20 @@ function ContactSection({
         <p className="hint">The server learns about this as soon as you are online.</p>
       )}
       <BlockDialog client={client} peer={peer} dialog={blockDialog} />
+      <ConfirmDialog
+        dialog={removeDialog}
+        title={`Remove ${peer} from your contacts?`}
+        cancel="Keep contact"
+        confirm="Remove contact"
+        onConfirm={() => {
+          attempt(client.removeContact(peer));
+        }}
+      >
+        <p>
+          {peer} no longer gets changes to your profile, and does not learn what you have read. To
+          be contacts again, one of you has to ask. The chat stays.
+        </p>
+      </ConfirmDialog>
     </section>
   );
 }

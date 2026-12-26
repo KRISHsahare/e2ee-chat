@@ -154,7 +154,9 @@ it('a receiver written from the documents reads our first messages, and we read 
   };
   const reference = { type: 'handshake', handshake } as const;
   let state = await startRatchet(secret, plain(prekey.getPublicKey()));
-  const texts = ['The first one 👋', 'and the second'];
+  // The app fills its JSON up with spaces, which any reader of JSON skips.
+  const padded = '{"type":"text","text":"Yes"}'.padEnd(512);
+  const texts = ['The first one 👋', 'and the second', padded];
   const messages = [];
   for (const text of texts) {
     const sealed = await sealMessage(state, context, reference, text);

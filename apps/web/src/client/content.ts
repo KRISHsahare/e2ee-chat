@@ -1,3 +1,6 @@
+import { type CallContent, decodeCall } from './call-content.ts';
+import { isUsername } from './username.ts';
+
 /** What is inside the encryption. The server cannot tell these apart, except by size and timing. */
 export type Content =
   | TextContent
@@ -19,8 +22,60 @@ export type Content =
   | { type: 'group-log'; group: string; changes: SignedChange[] }
   /** Asks for all changes to a group, because some are missing. */
   | { type: 'group-sync'; group: string }
+  /** About a call between two people. */
+  | CallContent
+  /** For our own other devices, and only believed if it comes from one of them. */
+  | { type: 'own'; own: OwnContent }
   /** Something this version does not know, probably from a newer one. Never sent. */
   | { type: 'unsupported' };
+
+/** What one device of a user tells the others. */
+export type OwnContent =
+  /** This went to a chat, or was changed here in the same way. */
+  | {
+      do: 'sent';
+      chat: string;
+      id: string;
+      sentAt: number;
+      content: Exclude<Content, { type: 'own' }>;
+    }
+  /** These messages were read. */
+  | { do: 'seen'; chat: string; ids: string[] }
+  /** What someone is to us. */
+  | { do: 'person'; person: SyncedPerson }
+  /** The keys that we saw first for someone. */
+  | { do: 'keys'; username: string; keys: { identityKey: string; signingKey: string } }
+  /**
+   * A message in format 3, which contacts with an old app can only send to the first device. It
+   * passes them on.
+   */
+  | {
+      do: 'passed';
+      from: string;
+      id: string;
+      sentAt: number;
+      content: Exclude<Content, { type: 'own' }>;
+    }
+  | { do: 'timer'; chat: string; by: string; expiresIn: number | null; at: number }
+  /** Chats from before a device was linked, in files that it can fetch. */
+  | { do: 'history'; files: HistoryReference[] };
+
+export interface SyncedPerson {
+  username: string;
+  relation: 'requested' | 'incoming' | 'accepted' | 'declined' | 'none';
+  isBlocked: boolean;
+  name: string;
+  about: string;
+}
+
+type HistoryReference = Pick<FileReference, 'token' | 'secret' | 'hash' | 'size'>;
+
+/** Which list of devices the sender has. Goes with everything in format 4. */
+export interface ListReference {
+  number: number;
+  /** Base64. */
+  hash: string;
+}
 
 export type TextContent = { type: 'text' } & MessageFields;
 
@@ -112,6 +167,8 @@ export const LIMITS = {
 
 export const HEX_ID = /^[0-9a-f]{32}$/;
 const HASH = /^[0-9a-f]{64}$/;
+/** 65 bytes in base64. */
+const PUBLIC_KEY = /^[A-Za-z0-9+/]{87}=$/;
 const BASE64_32 = /^[A-Za-z0-9+/]{43}=$/;
 /** The first bytes of a JPEG or a WebP. */
 const PREVIEW = /^(\/9j\/|UklGR)[A-Za-z0-9+/]*={0,2}$/;
@@ -120,8 +177,38 @@ const MESSAGE = /^([a-z0-9_]{3,32}:)?[0-9a-f]{32}$/;
 /** One emoji, however many characters it is made of. */
 export const EMOJI = new RegExp('^\\p{RGI_Emoji}$', 'v');
 
-export function encodeContent(content: Content): string {
-  return JSON.stringify(content);
+/**
+ * The sizes that a message can have before it is encrypted. The server sees only which one it is.
+ * The last one still fits into the 32 KiB that the server accepts, with the largest header.
+ * docs/MESSAGE_PADDING_DESIGN.md compares them with others.
+ */
+const PADDED_SIZES = [512, 1024, 2048, 4096, 8192, 16_384, 32_256];
+
+/** In bytes, without padding. */
+export function contentSize(content: Content, list?: ListReference): number {
+  return new TextEncoder().encode(toJson(content, list)).length;
+}
+
+/** The JSON and spaces after it, which every version skips when it reads the JSON. */
+export function encodeContent(content: Content, list?: ListReference): string {
+  const size = contentSize(content, list);
+  const padded = PADDED_SIZES.find((one) => one >= size);
+  if (padded === undefined) throw new RangeError('The content does not fit into a message');
+  return toJson(content, list) + ' '.repeat(padded - size);
+}
+
+const toJson = (content: Content, list?: ListReference): string =>
+  JSON.stringify(list ? { ...content, list } : content);
+
+/** Undefined if there is none, or it makes no sense. */
+export function decodeList(json: string): ListReference | undefined {
+  try {
+    const { list } = JSON.parse(json) as { list?: Record<string, unknown> };
+    const { number, hash } = list ?? {};
+    return isCount(number) && matches(BASE64_32, hash) ? { number, hash } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Without characters that are invisible or turn the text around, which could imitate other names. */
@@ -230,10 +317,91 @@ function decode(value: Record<string, unknown>): Content | undefined {
       });
       return { type, group, changes: signed };
     }
+    case 'call':
+      return decodeCall(value);
+    case 'own': {
+      const own = decodeOwn((value['own'] ?? {}) as Record<string, unknown>);
+      return own && { type, own };
+    }
     default:
       return undefined;
   }
 }
+
+/** Another device of ours is honest, but it may have another version of this app. */
+function decodeOwn(value: Record<string, unknown>): OwnContent | undefined {
+  const { chat, id, ids, from, sentAt, by, expiresIn, at, files } = value;
+  const inner = () => {
+    const content = decode((value['content'] ?? {}) as Record<string, unknown>);
+    return content?.type === 'own' ? undefined : (content ?? ({ type: 'unsupported' } as const));
+  };
+  switch (value['do']) {
+    case 'sent': {
+      const content = inner();
+      if (!isChat(chat) || !matches(HEX_ID, id) || !isCount(sentAt) || !content) return undefined;
+      return { do: 'sent', chat, id, sentAt, content };
+    }
+    case 'passed': {
+      const content = inner();
+      if (!isName(from) || !matches(HEX_ID, id) || !isCount(sentAt) || !content) return undefined;
+      return { do: 'passed', from, id, sentAt, content };
+    }
+    case 'seen':
+      if (!isChat(chat) || !Array.isArray(ids)) return undefined;
+      return { do: 'seen', chat, ids: ids.filter((item) => typeof item === 'string') };
+    case 'person': {
+      const person = decodePerson((value['person'] ?? {}) as Record<string, unknown>);
+      return person && { do: 'person', person };
+    }
+    case 'keys': {
+      const { username } = value;
+      const { identityKey, signingKey } = (value['keys'] ?? {}) as Record<string, unknown>;
+      if (!isName(username) || !matches(PUBLIC_KEY, identityKey)) return undefined;
+      if (!matches(PUBLIC_KEY, signingKey)) return undefined;
+      return { do: 'keys', username, keys: { identityKey, signingKey } };
+    }
+    case 'timer':
+      if (!isChat(chat) || !isName(by) || !isCount(at)) return undefined;
+      if (expiresIn !== null && !isLifetime(expiresIn)) return undefined;
+      return { do: 'timer', chat, by, expiresIn, at };
+    case 'history': {
+      if (!Array.isArray(files)) return undefined;
+      const known = files.flatMap((file: unknown) => {
+        const { token, secret, hash, size } = (file ?? {}) as Record<string, unknown>;
+        const isRight =
+          matches(BASE64_32, token) && matches(BASE64_32, secret) && matches(BASE64_32, hash);
+        return isRight && isCount(size) && size <= LIMITS.fileBytes
+          ? [{ token, secret, hash, size }]
+          : [];
+      });
+      return known.length === files.length ? { do: 'history', files: known } : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+const RELATIONS = ['requested', 'incoming', 'accepted', 'declined', 'none'] as const;
+
+function decodePerson(value: Record<string, unknown>): SyncedPerson | undefined {
+  const { username, relation, isBlocked, name, about } = value;
+  const known = RELATIONS.find((one) => one === relation);
+  if (!isName(username) || !known || typeof name !== 'string' || typeof about !== 'string') {
+    return undefined;
+  }
+  return {
+    username,
+    relation: known,
+    isBlocked: isBlocked === true,
+    name: cleanLine(name, LIMITS.name),
+    about: cleanLine(about, LIMITS.about),
+  };
+}
+
+const isName = (value: unknown): value is string => typeof value === 'string' && isUsername(value);
+/** A username, or the key of a group. */
+const isChat = (value: unknown): value is string =>
+  isName(value) || matches(/^group:[0-9a-f]{32}$/, value);
 
 /** Leaves out what is not valid, unless the file cannot be opened without it. */
 export function decodeFile(value: unknown): FileReference | undefined {

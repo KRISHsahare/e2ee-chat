@@ -10,6 +10,25 @@ export const SERVER_ENV = {
   DATABASE_PATH: join(tmpdir(), 'e2ee-chat-e2e.db'),
 };
 
+/** A second server, where accounts may have three devices. Normally that is switched off. */
+export const LINKING_ENV = {
+  SERVER_PORT: '3101',
+  DATABASE_PATH: join(tmpdir(), 'e2ee-chat-e2e-linking.db'),
+  DEVICES_PER_USER: '3',
+};
+
+/** A third server, where calls are on. The relay for them runs inside calls.e2e.ts. */
+export const RELAY = { port: 3479, secret: 'only for the tests, where nobody can reach it' };
+/** Another relay, for example coturn. See docs/TESTING.md. */
+export const OTHER_RELAY = process.env['TEST_RELAY_URLS'];
+export const CALLS_ENV = {
+  SERVER_PORT: '3102',
+  DATABASE_PATH: join(tmpdir(), 'e2ee-chat-e2e-calls.db'),
+  CALLS: 'on',
+  RELAY_URLS: OTHER_RELAY ?? `turn:127.0.0.1:${String(RELAY.port)}`,
+  RELAY_SECRET: process.env['TEST_RELAY_SECRET'] ?? RELAY.secret,
+};
+
 /** Runs against the built page, hosted by the real server with its real security headers. */
 export default defineConfig({
   testDir: 'e2e',
@@ -29,10 +48,10 @@ export default defineConfig({
         }),
     trace: 'retain-on-failure',
   },
-  webServer: {
+  webServer: [SERVER_ENV, LINKING_ENV, CALLS_ENV].map((env) => ({
     command: 'node e2e/server.ts',
-    url: `http://localhost:${String(PORT)}/health`,
-    env: SERVER_ENV,
+    url: `http://localhost:${env.SERVER_PORT}/health`,
+    env,
     reuseExistingServer: false,
-  },
+  })),
 });

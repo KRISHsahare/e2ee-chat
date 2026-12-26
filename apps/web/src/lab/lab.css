@@ -16,23 +16,28 @@ body {
 
 .lab-header h1 {
   margin-block-start: var(--space-6);
-  font-size: clamp(2.25rem, 1.4rem + 3.5vw, 4rem);
+  font-size: var(--text-display);
+  font-weight: var(--weight-bold);
   line-height: 1.05;
-  letter-spacing: -0.02em;
+  letter-spacing: var(--track-display);
 }
 
 .lab-header p {
-  margin-block-start: 1rem;
+  margin-block-start: var(--space-4);
   font-size: var(--text-lg);
 }
 
 .demo {
   display: grid;
-  border-block-start: 1px solid var(--line);
-  padding-block-start: var(--space-6);
   grid-template-columns: minmax(0, 19rem) minmax(0, 1fr);
   gap: 1.5rem clamp(2rem, 5vw, 4.5rem);
   margin-block-start: clamp(2.5rem, 6vw, 4.5rem);
+}
+
+/* Not above the first one, which stands under the line of the tabs. */
+.demo + .demo {
+  padding-block-start: var(--space-6);
+  border-block-start: var(--border);
 }
 
 .demo-text {
@@ -41,18 +46,18 @@ body {
 
 .demo-text h2 {
   font-size: var(--text-2xl);
-  letter-spacing: -0.01em;
+  letter-spacing: var(--track-title);
 }
 
 .demo-text p {
-  margin-block-start: 0.75rem;
+  margin-block-start: var(--space-3);
 }
 
 .demo-work {
   display: grid;
   align-content: start;
   justify-items: start;
-  gap: 1rem;
+  gap: var(--space-4);
 }
 
 .demo-work > :not(button, .visually-hidden) {
@@ -64,7 +69,7 @@ body {
 }
 
 .demo-work h3:not(:first-child) {
-  margin-block-start: 0.75rem;
+  margin-block-start: var(--space-3);
 }
 
 .bytes {
@@ -76,7 +81,7 @@ body {
 .lab-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.375rem 0.5rem;
+  gap: var(--space-2) var(--space-2);
 }
 
 .lab-form label {
@@ -86,7 +91,7 @@ body {
 .lab-buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 
 /* What the server sees */
@@ -94,14 +99,14 @@ body {
 .views {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr);
-  gap: 1.5rem 2rem;
-  margin-block-start: 0.5rem;
+  gap: var(--space-5) var(--space-6);
+  margin-block-start: var(--space-2);
 }
 
 .plaintext {
   inline-size: fit-content;
-  margin-block-start: 0.75rem;
-  padding: 0.25rem 0.75rem;
+  margin-block-start: var(--space-3);
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-sm);
   background: var(--marker);
   color: var(--marker-ink);
@@ -109,20 +114,20 @@ body {
 }
 
 .record {
-  margin: 0.5rem 0 0;
+  margin: var(--space-2) 0 0;
 }
 
 .record > div {
   display: grid;
   grid-template-columns: 8rem minmax(0, 1fr);
-  gap: 0 1rem;
-  padding-block: 0.5rem;
-  border-block-end: 1px solid var(--line);
+  gap: 0 var(--space-4);
+  padding-block: var(--space-2);
+  border-block-end: var(--border);
 }
 
 .record dt {
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .record dd {
@@ -135,8 +140,8 @@ body {
 }
 
 .record > .is-encrypted {
-  margin-block-start: 0.5rem;
-  padding: 0.75rem;
+  margin-block-start: var(--space-2);
+  padding: var(--space-3);
   border: 0;
   border-radius: var(--radius-md);
   background: var(--page);
@@ -147,7 +152,7 @@ body {
 .byte-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(2.5rem, 1fr));
-  gap: 0.25rem;
+  gap: var(--space-1);
 }
 
 .byte-grid button {
@@ -170,12 +175,12 @@ body {
 .byte-grid button[aria-pressed='true'] {
   background: var(--danger);
   color: var(--danger-ink);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
 }
 
 .outcome {
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--control-line);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-control);
   border-radius: var(--radius-md);
 }
 
@@ -199,16 +204,17 @@ body {
 .choices {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 1.5rem;
+  gap: 0 var(--space-5);
   border: 0;
 }
 
 .choices label {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  min-block-size: 2.75rem;
-  font-weight: 400;
+  gap: var(--space-2);
+  min-block-size: var(--target);
+  font-size: var(--text-md);
+  font-weight: var(--weight-normal);
 }
 
 .choices input {
@@ -221,12 +227,12 @@ body {
 .numbers {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.75rem;
+  gap: var(--space-3);
   margin: 0;
 }
 
 .route > div {
-  padding: 0.75rem;
+  padding: var(--space-3);
   border-radius: var(--radius-md);
   background: var(--page);
 }
@@ -238,7 +244,7 @@ body {
 
 .route .is-exposed dd {
   color: var(--danger);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .numbers {
@@ -247,9 +253,9 @@ body {
 
 .numbers .digits {
   justify-content: start;
-  margin-block-start: 0.25rem;
-  font-size: 1.0625rem;
-  column-gap: 0.75rem;
+  margin-block-start: var(--space-1);
+  font-size: var(--text-md);
+  column-gap: var(--space-3);
 }
 
 /* Key ratchet */
@@ -265,18 +271,18 @@ table {
 
 th,
 td {
-  padding: 0.5rem 1rem 0.5rem 0;
-  border-block-end: 1px solid var(--line);
+  padding: var(--space-2) var(--space-4) var(--space-2) 0;
+  border-block-end: var(--border);
   text-align: start;
   white-space: nowrap;
 }
 
 tbody th {
-  font-weight: 400;
+  font-weight: var(--weight-normal);
 }
 
 mark {
-  padding: 0.125rem 0.375rem;
+  padding: 0.125rem var(--space-2);
   border-radius: var(--radius-sm);
   background: var(--marker);
   color: var(--marker-ink);
@@ -297,7 +303,7 @@ mark {
 
 .collection h2 {
   font-size: var(--text-2xl);
-  letter-spacing: -0.01em;
+  letter-spacing: var(--track-title);
 }
 
 .collection-list {
@@ -309,13 +315,16 @@ mark {
 }
 
 .collection-list > p {
-  margin-block: 0.5rem 1rem;
+  margin-block: var(--space-2) var(--space-4);
   color: var(--ink-soft);
 }
 
 .collection-list a {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
   min-block-size: var(--target);
   padding-inline: var(--space-3);
   border-radius: var(--radius-sm);
@@ -330,14 +339,47 @@ mark {
 }
 
 .collection-list a[aria-current] {
-  background: var(--page);
-  font-weight: 700;
+  background: var(--marker-soft);
+  box-shadow: inset 3px 0 var(--action);
+  font-weight: var(--weight-strong);
 }
 
-.player {
+.collection-list .hint {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: var(--weight-normal);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.watched {
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+}
+
+.finished {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border);
+  border-radius: var(--radius-md);
+}
+
+.finished > p {
+  flex: 1 1 12rem;
+}
+
+.finished > .button {
+  text-align: start;
+}
+
+.player,
+.player-run {
   display: grid;
   align-content: start;
-  gap: 1rem;
+  gap: var(--space-4);
 }
 
 .player > p,
@@ -355,22 +397,22 @@ mark {
 }
 
 .player > section > h3:not(:first-child) {
-  margin-block-start: 1rem;
+  margin-block-start: var(--space-4);
 }
 
 .points {
   display: grid;
-  gap: 0.25rem;
-  margin-block-start: 0.5rem;
-  padding-inline-start: 1.25rem;
+  gap: var(--space-1);
+  margin-block-start: var(--space-2);
+  padding-inline-start: var(--space-5);
   list-style: disc;
 }
 
 .planned {
-  padding: 0.75rem 1rem;
+  padding: var(--space-3) var(--space-4);
   border: 1px dashed var(--control-line);
   border-radius: var(--radius-md);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 /* Long enough for most captions, so the views below stay where they are. */
@@ -379,18 +421,22 @@ mark {
 }
 
 .stage {
+  --lanes: 1; /* Set by the player, as is --lane. */
+
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: 2.75rem auto;
-  gap: 0.75rem;
+  grid-template-rows: repeat(var(--lanes), 2.75rem) auto;
+  gap: var(--space-3);
   min-block-size: 18rem;
   overflow: clip;
 }
 
 /* The columns of the cards, so that the label ends above the one who gets it. */
 .move {
+  --lane: 1;
+
   display: grid;
-  grid-row: 1;
+  grid-row: var(--lane);
   grid-template-columns: subgrid;
   align-items: center;
   background: linear-gradient(var(--control-line), var(--control-line)) center / 100% 1px no-repeat;
@@ -411,14 +457,14 @@ mark {
 
 .packet {
   grid-column: -2 / -1;
-  line-height: 1.2; /* Two lines still fit above narrow cards. */
+  line-height: var(--line-tight); /* Two lines still fit above narrow cards. */
   justify-self: center;
-  padding: 0.25rem 0.75rem;
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-sm);
   background: var(--marker);
   color: var(--marker-ink);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 :is(.from-right, .to-left) > .packet {
@@ -438,29 +484,47 @@ mark {
 }
 
 .person {
-  grid-row: 2;
-  padding: 0.875rem;
-  border: 1px solid var(--line);
+  grid-row: calc(var(--lanes) + 1);
+  padding: var(--space-3);
+  border: var(--border);
   border-radius: var(--radius-md);
   background: var(--raised);
+}
+
+/* Under the three others, because everything passes there. */
+.person.is-below {
+  grid-row: calc(var(--lanes) + 2);
+  grid-column: 1 / -1;
+}
+
+.person.is-below dl {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.person.is-server {
+  border-block-start: 3px solid var(--control-line);
 }
 
 .person.is-active {
   border-color: var(--control-line);
 }
 
+.person.is-attacker {
+  border-block-start: 3px solid var(--danger);
+}
+
 .person dl {
   display: grid;
-  gap: 0.5rem;
-  margin-block: 0.75rem 0;
+  gap: var(--space-2);
+  margin-block: var(--space-3) 0;
 }
 
 .person > .hint:last-child {
-  margin-block-start: 0.75rem;
+  margin-block-start: var(--space-3);
 }
 
 .person dl > div {
-  padding-inline-start: 0.625rem;
+  padding-inline-start: var(--space-3);
   border-inline-start: 3px solid var(--line);
 }
 
@@ -468,7 +532,7 @@ mark {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0 0.5rem;
+  gap: 0 var(--space-2);
   color: var(--ink-soft);
   font-size: var(--text-sm);
 }
@@ -488,7 +552,7 @@ mark {
 }
 
 .person .state {
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .person .is-new {
@@ -512,10 +576,11 @@ mark {
 }
 
 .player-controls {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 
 /* Their words change, and the ones beside them should stay where they are, also in a wide font. */
@@ -527,21 +592,67 @@ mark {
   min-inline-size: 9rem;
 }
 
-.player-controls > .button:disabled {
+.player-controls > .button[aria-disabled='true'] {
   opacity: 0.5;
   cursor: default;
 }
 
+/* A row of its own, or it would stand beside the buttons only if there are few steps. */
+.player-progress {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.speed {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.speed select {
+  inline-size: auto;
+  margin: 0;
+}
+
+/* While it plays: how much of the time to read is over. */
+.reading {
+  position: absolute;
+  inset: auto 0 calc(-1 * var(--space-2));
+  block-size: 2px;
+  background: var(--action);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
 .progress {
   display: flex;
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.progress li {
+  inline-size: 2.25rem;
+  min-inline-size: 1.5rem;
 }
 
 .progress button {
   display: grid;
   place-items: center;
-  inline-size: 1.75rem;
+  inline-size: 100%;
   block-size: var(--target);
   padding: 0;
   border: 0;
@@ -550,19 +661,237 @@ mark {
 }
 
 .progress button::before {
-  inline-size: 1.25rem;
-  block-size: 0.375rem;
-  border-radius: 2px;
+  grid-area: 1 / 1;
+  inline-size: 100%;
+  block-size: 2px;
   background: var(--control-line);
   content: '';
 }
 
-.progress .is-done::before {
-  background: var(--action);
+/* The line goes from the first to the last. */
+.progress li:first-child > button::before {
+  inline-size: 50%;
+  margin-inline-start: 50%;
 }
 
-.progress [aria-current]::before {
-  block-size: 0.75rem;
+.progress li:last-child > button::before {
+  inline-size: 50%;
+  margin-inline-end: 50%;
+}
+
+.step-number {
+  z-index: 1;
+  display: grid;
+  grid-area: 1 / 1;
+  place-items: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border: var(--border-control);
+  border-radius: 50%;
+  background: var(--page);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  transition: transform var(--fast) var(--ease-out);
+}
+
+/* Not the whole button, or the line would break. */
+@media (prefers-reduced-motion: no-preference) {
+  .progress button:active > .step-number {
+    transform: scale(0.95);
+  }
+}
+
+.progress .is-done > .step-number {
+  border-color: var(--action);
+}
+
+.progress [aria-current] > .step-number {
+  background: var(--action);
+  color: var(--action-ink);
+  font-weight: var(--weight-strong);
+}
+
+/* The key log. The tree is a grid with one column for each entry, and each box stands on its parts. */
+
+.log-view {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-4);
+}
+
+.log-view > :not(button) {
+  inline-size: 100%;
+}
+
+.log-contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
+}
+
+.log-contact dt,
+.log-details dt {
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.log-contact dd,
+.log-details dd,
+.questions dd {
+  margin: 0;
+}
+
+.log-attempt {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md);
+}
+
+.log-attempt strong {
+  color: var(--danger);
+}
+
+.log-pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--space-5);
+}
+
+.log-picture {
+  max-inline-size: 38rem;
+}
+
+.log-tree,
+.log-entries {
+  --entries: 1; /* Set by KeyLogView */
+
+  display: grid;
+  grid-template-columns: repeat(var(--entries), minmax(0, 1fr));
+  gap: var(--space-1);
+  margin-block-start: var(--space-2);
+}
+
+.log-tree {
+  grid-auto-rows: 2.25rem;
+}
+
+.log-node {
+  display: grid;
+  place-items: center;
+  border: var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.log-entries {
+  padding: 0;
+  list-style: none;
+}
+
+.log-entries li {
+  display: grid;
+  justify-items: center;
+  font-size: var(--text-sm);
+}
+
+.log-entries .bytes {
+  font-size: var(--text-xs);
+}
+
+/* Each also has another border, for those who do not see the colours. */
+.is-path:is(.log-node, .log-swatch) {
+  border: 2px solid var(--action);
+  background: var(--marker);
+  color: var(--marker-ink);
+}
+
+.is-proof:is(.log-node, .log-swatch) {
+  border: 2px dashed var(--control-line);
+}
+
+.is-seen:is(.log-node, .log-swatch) {
+  border: 4px double var(--action);
+}
+
+.is-changed:is(.log-node, .log-swatch) {
+  border: 2px solid var(--danger);
+  color: var(--danger);
+  font-weight: var(--weight-strong);
+}
+
+.log-entries .is-changed {
+  color: var(--danger);
+  font-weight: var(--weight-strong);
+}
+
+.log-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.log-legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.log-swatch {
+  inline-size: 1.5rem;
+  block-size: 1rem;
+  border-radius: 0.25rem;
+}
+
+.log-checks ul {
+  display: grid;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.log-checks li {
+  display: grid;
+  padding-inline-start: var(--space-3);
+  border-inline-start: 3px solid var(--control-line);
+}
+
+.log-checks .is-good {
+  border-color: var(--good);
+}
+
+.log-checks .is-good .state {
+  color: var(--good);
+}
+
+.log-checks .is-bad {
+  border-color: var(--danger);
+}
+
+.log-checks .is-bad .state {
+  color: var(--danger);
+}
+
+.log-details {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.questions {
+  display: grid;
+  gap: var(--space-4);
+  margin-block: var(--space-3) 0;
+}
+
+.questions dt {
+  font-weight: var(--weight-strong);
 }
 
 .lab > footer {
@@ -582,6 +911,27 @@ mark {
   .collection-list ul {
     display: flex;
     flex-wrap: wrap;
+  }
+
+  .collection-list .hint {
+    display: none;
+  }
+
+  .collection-list a {
+    position: relative;
+  }
+
+  /* Only a dot, because the word would move the buttons that someone is pressing. */
+  .watched {
+    position: absolute;
+    inset-block-start: var(--space-2);
+    inset-inline-end: 0.125rem;
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--control-line);
+    color: transparent;
   }
 }
 
@@ -622,12 +972,56 @@ mark {
     order: 4;
   }
 
+  .is-below {
+    order: 5;
+  }
+
   .move:is(.from-left, .to-left) {
     order: 1;
   }
 
   .move:is(.from-right, .to-right):not(.from-left, .to-left) {
     order: 3;
+  }
+}
+
+/* The step is longer than the screen there, so the buttons come along. Not on a phone on its side. */
+@media (width < 44rem) and (height >= 30rem) {
+  .player-controls {
+    position: sticky;
+    z-index: 2;
+    inset-block-start: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+    padding-block: var(--space-2);
+    border-block-end: var(--border);
+    background: var(--page);
+  }
+
+  .player-controls > .button,
+  .player-controls > .button:not(.is-quiet) {
+    min-inline-size: 0;
+  }
+
+  .player-progress {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  /* Still read out. "1×" is clear enough for the eyes. */
+  .speed > span {
+    position: absolute;
+    overflow: hidden;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .reading {
+    inset-block-end: 0;
   }
 }
 
@@ -643,8 +1037,8 @@ mark {
 
   th,
   td {
-    padding-inline-end: 0.375rem;
-    font-size: 0.8125rem;
+    padding-inline-end: var(--space-2);
+    font-size: var(--text-xs);
     white-space: normal;
   }
 

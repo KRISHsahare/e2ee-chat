@@ -68,10 +68,11 @@ export interface RatchetState {
 export async function startRatchet(
   secret: CryptoKey,
   peerSignedPrekey: Bytes,
+  version: 3 | 4 = 3,
 ): Promise<RatchetState> {
   const ownKeyPair = await newRatchetKeyPair();
   const { rootKey, chainKey } = await turn(
-    await deriveRootKey(secret),
+    await deriveRootKey(secret, version),
     ownKeyPair,
     peerSignedPrekey,
   );
@@ -90,10 +91,11 @@ export async function startRatchet(
 export async function acceptRatchet(
   secret: CryptoKey,
   signedPrekey: RatchetKeyPair,
+  version: 3 | 4 = 3,
 ): Promise<RatchetState> {
   const { publicKey, privateKey } = signedPrekey;
   return {
-    rootKey: await deriveRootKey(secret),
+    rootKey: await deriveRootKey(secret, version),
     ownKeyPair: { publicKey, privateKey },
     peerKey: null,
     sending: null,

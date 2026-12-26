@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { LIMITS } from './config.ts';
+import { LINK_PARTS } from './link-mailbox.ts';
 
 const PUBLIC_KEY_BYTES = 65;
 const SIGNATURE_BYTES = 64;
 export const CHALLENGE_BYTES = 32;
 const FILE_TOKEN_BYTES = 32;
+const HASH_BYTES = 32;
 
 /** Standard padded base64 that decodes to between min and max bytes. */
 function base64(min: number, max = min) {
@@ -48,12 +50,26 @@ export const registrationSchema = z.strictObject({
   oneTimePrekeys,
 });
 export type Registration = z.infer<typeof registrationSchema>;
+/** New keys for an account whose first device was lost, signed with its recovery key. */
+export const recoverySchema = z.strictObject({ registration: registrationSchema, signature });
 export type OneTimePrekey = Registration['oneTimePrekeys'][number];
 
-export const challengeRequestSchema = z.strictObject({ username: usernameSchema });
+/** In hexadecimal, 16 bytes. */
+const deviceId = z
+  .string()
+  .regex(/^[0-9a-f]{32}$/)
+  .transform((value) => new Uint8Array(Buffer.from(value, 'hex')));
+const listNumber = z.int().min(1).max(0xffffffff);
+
+/** Without a device, it is about the first one. Apps from before there were several leave it out. */
+export const challengeRequestSchema = z.strictObject({
+  username: usernameSchema,
+  deviceId: deviceId.optional(),
+});
 
 export const loginSchema = z.strictObject({
   username: usernameSchema,
+  deviceId: deviceId.optional(),
   challenge: base64(CHALLENGE_BYTES),
   signature,
 });
@@ -65,6 +81,47 @@ export const signedPrekeySchema = z.strictObject({
   signature,
 });
 export type SignedPrekey = z.infer<typeof signedPrekeySchema>;
+
+/** The list stays a text, because the signature is over exactly these characters. */
+export const deviceListSchema = z.strictObject({
+  list: z.string().max(LIMITS.deviceListBytes),
+  signature,
+});
+
+/** While a device is being linked. The content is encrypted. */
+const linkMessage = base64(1, LIMITS.linkMessageBytes);
+export const linkIdSchema = z.string().regex(/^[0-9a-f]{32}$/);
+export const newLinkSchema = z.strictObject({ id: linkIdSchema, offer: linkMessage });
+export const linkPartSchema = z.enum(LINK_PARTS);
+export const linkMessageSchema = z.strictObject({ message: linkMessage });
+
+export const listNumberSchema = z.coerce.number().pipe(listNumber);
+
+/** What the text of a signed list says. */
+export const deviceListBodySchema = z.strictObject({
+  v: z.literal(1),
+  user: usernameSchema,
+  number: listNumber,
+  /** The hash of the list before. */
+  prev: base64(HASH_BYTES).nullable(),
+  at: timestamp,
+  account: z.strictObject({ identityKey: publicKey, signingKey: publicKey }),
+  recovery: publicKey.nullable(),
+  devices: z
+    .array(
+      z.strictObject({
+        id: deviceId,
+        identityKey: publicKey,
+        signingKey: publicKey,
+        identityKeySignature: signature,
+        proof: signature,
+        addedAt: timestamp,
+      }),
+    )
+    .min(1)
+    .max(LIMITS.devicesInList),
+});
+export type DeviceList = z.infer<typeof deviceListBodySchema>;
 
 /** The SHA-256 of a token, which is what a file is found by. */
 export const fileIdSchema = z.string().regex(/^[0-9a-f]{64}$/);
@@ -87,6 +144,8 @@ export const socketMessageSchema = z.discriminatedUnion('type', [
     ref: z.string().min(1).max(64),
     to: usernameSchema,
     payload: base64(1, LIMITS.payloadBytes),
+    /** Which device it was encrypted for, and the number of the list that the app knows. */
+    device: z.strictObject({ id: deviceId, list: listNumber }).optional(),
   }),
   z.strictObject({ type: z.literal('ack'), id: z.uuid() }),
   /** Passed on at once if the other user is online, and never stored. */

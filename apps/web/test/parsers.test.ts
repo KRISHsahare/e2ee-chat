@@ -104,7 +104,8 @@ it('random input never throws', async () => {
     '{"type":"receipt","ids":["00","ff"]}',
     '{"type":"message","id":"a","from":"bob","payload":"AA=="}',
     '{"type":"prekeys","remaining":3}',
-    ...VALID.map(encodeContent),
+    // Without the padding, where most changes would land otherwise.
+    ...VALID.map((content) => encodeContent(content).trimEnd()),
   ];
   for (let round = 0; round < 5000; round++) {
     const characters = Array.from(samples[round % samples.length] ?? '');

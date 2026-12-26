@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type RefObject, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ChatClient, ContactInfo } from '../client/chat-client.ts';
 import {
   type ChatMessage,
@@ -11,9 +11,11 @@ import { useAttempt } from './attempt.ts';
 import { Avatar } from './Avatar.tsx';
 import { BlockedBar, GroupBar, RequestBar } from './ChatBar.tsx';
 import { Composer } from './Composer.tsx';
+import { CallsContext } from './calls.ts';
 import { STATUS_TEXT } from './ConnectionStatus.tsx';
 import { Icon } from './Icon.tsx';
 import { KeyChangeWarning } from './KeyChangeWarning.tsx';
+import { Loading } from './Loading.tsx';
 import { Message } from './Message.tsx';
 import { MessageActions } from './MessageActions.tsx';
 import { formatDay, isSameDay } from './format.ts';
@@ -38,6 +40,8 @@ const PAGE_SIZE = 100;
 const ASK_ONLINE_MS = 10_000;
 /** Messages closer together than this belong to one group. */
 const GROUP_MS = 5 * 60_000;
+/** How many pixels above the newest message the way back is offered. */
+const AWAY = 400;
 
 interface ConversationProps {
   client: ChatClient;
@@ -51,6 +55,8 @@ interface ConversationProps {
   /** False while the details are open. Wide screens show both. */
   isShown: boolean;
   unreadElsewhere: number;
+  /** The oldest message that nobody has read yet. */
+  firstUnread: number | undefined;
   onCompare: () => void;
   onDecline: () => void;
 }
@@ -64,6 +70,7 @@ export function Conversation({
   firstShown,
   isShown,
   unreadElsewhere,
+  firstUnread,
   onCompare,
   onDecline,
 }: ConversationProps) {
@@ -84,6 +91,9 @@ export function Conversation({
   const safetyButton = useRef<HTMLButtonElement>(null);
   useVerifiedFade(safetyButton, peer, contact?.isVerified);
   const newest = messages?.at(-1);
+  // As it was when the chat was opened. Reading the messages must not remove the line at once.
+  const [newFrom] = useState(firstUnread);
+  const [isAway, setIsAway] = useState(false);
   useArrival(
     newest && {
       seq: newest.seq,
@@ -148,6 +158,7 @@ export function Conversation({
   const isBlocked = person?.isBlocked ?? false;
   const canSend = isGroup ? group?.status === 'joined' : !isBlocked && !contact?.hasNewKeys;
   const find = (seq: number | undefined) => messages?.find((message) => message.seq === seq);
+  const calls = useContext(CallsContext);
   const answered = find(replyTo);
   const edited = find(editing);
   const chosen = find(selected);
@@ -165,13 +176,13 @@ export function Conversation({
             </span>
           )}
         </a>
-        <Avatar name={name} />
+        <Avatar name={name} isGroup={isGroup} />
         <div className="conversation-title">
           <h2 ref={heading} tabIndex={-1}>
             {name}
           </h2>
           {!contact?.hasNewKeys && (
-            <p>
+            <p className={isTyping ? 'is-typing' : undefined}>
               {isTyping
                 ? `${peer} is writing`
                 : group
@@ -180,10 +191,34 @@ export function Conversation({
             </p>
           )}
         </div>
+        {calls && canSend && !isGroup && (
+          <>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={() => {
+                calls.start(peer, 'voice');
+              }}
+            >
+              <Icon name="phone" />
+              <span className="visually-hidden">Voice call</span>
+            </button>
+            <button
+              type="button"
+              className="icon-button video-call"
+              onClick={() => {
+                calls.start(peer, 'video');
+              }}
+            >
+              <Icon name="video" />
+              <span className="visually-hidden">Video call</span>
+            </button>
+          </>
+        )}
         <TimerButton
           client={client}
           chat={peer}
-          canChange={canSend && (!isGroup || (group?.isAdmin ?? false))}
+          canChange={canSend && (!isGroup || (group?.isAdmin === true && !client.isLinked))}
         />
         {contact && (
           <button
@@ -237,9 +272,12 @@ export function Conversation({
         aria-label={isGroup ? `Messages in ${name}` : `Messages with ${peer}`}
         aria-relevant="additions"
         tabIndex={0}
+        onScroll={({ currentTarget }) => {
+          setIsAway(currentTarget.scrollTop < -AWAY);
+        }}
       >
         <div className="transcript">
-          {!messages && <p className="loading">Loading messages</p>}
+          {!messages && <Loading label="Loading messages" />}
           {messages?.length === limit && (
             <button
               type="button"
@@ -281,8 +319,18 @@ export function Conversation({
                 {(!previous || !isSameDay(previous.sentAt, message.sentAt)) && (
                   <h3 className="day">{formatDay(message.sentAt)}</h3>
                 )}
+                {message.seq === newFrom && (
+                  <p className="new-line">
+                    <span>New messages</span>
+                  </p>
+                )}
                 {message.event ? (
-                  <p className="event">{describeEvent(message.event, client.username)}</p>
+                  <p className="event">
+                    {message.event.kind === 'call' && (
+                      <Icon name={message.event.media === 'video' ? 'video' : 'phone'} />
+                    )}
+                    {describeEvent(message.event, client.username)}
+                  </p>
                 ) : (
                   <Message
                     message={message}
@@ -303,13 +351,23 @@ export function Conversation({
         </div>
       </div>
 
+      {isAway && (
+        <div className="to-newest">
+          <button type="button" className="icon-button" onClick={scrollToNewest}>
+            <Icon name="down" />
+            <span className="visually-hidden">To the newest message</span>
+          </button>
+        </div>
+      )}
+
       {isBlocked ? (
-        <BlockedBar client={client} peer={peer} />
+        <BlockedBar client={client} peer={peer} isPending={person?.isBlockPending ?? false} />
       ) : contact?.hasNewKeys ? (
         <KeyChangeWarning
           client={client}
           peer={peer}
           wasVerified={contact.wasVerified}
+          isRecovered={contact.isRecovered}
           onCompare={onCompare}
         />
       ) : isGroup && group?.status !== 'joined' ? (
