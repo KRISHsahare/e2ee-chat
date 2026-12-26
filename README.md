@@ -36,7 +36,7 @@ _A simulated attack in the [Security Lab](#security-lab). The pauses are shorter
 - **Encrypted files:** photos, videos, sound and documents up to 25 MB. Photos lose their hidden place before sending
 - **Voice messages** with pause, a picture of the sound, and three speeds
 - **Messages that disappear** after a time you choose for each chat
-- **Order in your chats:** search on your device, archive, mute, and notifications while the page is open
+- **Order in your chats:** search on your device, also for people, kinds and times (`photos from anna last week`), archive, mute, and notifications while the page is open
 - **Delivery and read states**, typing signals you can turn off, being online if you want to share it, reconnection, and sending again without duplicates
 - **No passwords:** you log in by signing a challenge with a key that stays in your browser
 - **Control over your copy:** send a failed message again, or delete a chat from your browser

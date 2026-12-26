@@ -17,6 +17,11 @@ function nearDay(timestamp: number): string | undefined {
 
 export const formatDay = (timestamp: number) => nearDay(timestamp) ?? day.format(timestamp);
 
+const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+
+/** From one moment until just before another. */
+export const formatDates = (since: number, until: number) => dates.formatRange(since, until - 1);
+
 /** For example 1:05. */
 export function formatDuration(milliseconds: number): string {
   const seconds = Math.floor(milliseconds / 1000);

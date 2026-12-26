@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
 import {
   type ConversationSummary,
@@ -29,7 +29,7 @@ import {
   useSettings,
   useStatus,
 } from './hooks.ts';
-import { chatName, countOf, preview } from './texts.ts';
+import { chatName, countOf, describeRules, excerpt, preview } from './texts.ts';
 
 interface SidebarProps {
   client: ChatClient;
@@ -267,7 +267,7 @@ export function Sidebar({
   );
 }
 
-/** Chats whose name fits, and messages that contain the text. It never leaves this browser. */
+/** Chats whose name fits, and messages that contain the text or fit its rules. It stays in this browser. */
 function SearchResults({
   client,
   query,
@@ -285,7 +285,18 @@ function SearchResults({
   onClear: () => void;
   onFind: () => void;
 }) {
-  const messages = useSearch(client, query);
+  // Also members of groups who are not contacts.
+  const people = useMemo(() => {
+    const members = conversations.flatMap(({ group }) => group?.members ?? []);
+    const known = [...conversations.flatMap(({ person }) => person ?? []), ...withoutChat];
+    return [
+      ...new Map([
+        ...members.map(({ username }) => [username, { username, name: '' }] as const),
+        ...known.map(({ username, name }) => [username, { username, name }] as const),
+      ]).values(),
+    ];
+  }, [conversations, withoutChat]);
+  const { messages, rules } = useSearch(client, query, people) ?? {};
   const wanted = query.toLowerCase();
   const chats = conversations.filter((conversation) =>
     [conversation.peer, chatName(conversation), conversation.person?.name ?? ''].some((name) =>
@@ -302,9 +313,19 @@ function SearchResults({
       <p className="hint" aria-live="polite">
         {messages &&
           (isEmpty
-            ? `Nothing here contains “${query}”. Only what is stored in this browser is searched.`
+            ? `Nothing here ${rules ? 'fits' : 'contains'} “${query}”. Only what is stored in this browser is searched.`
             : `${countOf(chats.length + others.length, 'chat')} and ${countOf(messages.length, 'message')} found`)}
+        {rules && (
+          <span className="search-rules">
+            Understood as: {describeRules(rules, client.username)}
+          </span>
+        )}
       </p>
+      {isEmpty && !rules && (
+        <p className="hint">
+          You can also search for people, kinds and times: “photos from anna last week”
+        </p>
+      )}
       {isEmpty && (
         <div className="button-row">
           <button type="button" className="button is-quiet" onClick={onClear}>
@@ -335,18 +356,22 @@ function SearchResults({
             </a>
           </li>
         ))}
-        {messages?.map(({ seq, peer, text, sentAt }) => (
-          <li key={seq}>
-            <a href={messageLink(peer, seq)} className="conversation">
-              <Avatar name={names.get(peer) ?? peer} isGroup={groupIdOf(peer) !== undefined} />
-              <span className="conversation-name">{names.get(peer) ?? peer}</span>
-              <time dateTime={new Date(sentAt).toISOString()}>{formatRecent(sentAt)}</time>
-              <span className="conversation-preview">
-                <Match text={around(text, wanted)} wanted={wanted} />
-              </span>
-            </a>
-          </li>
-        ))}
+        {messages?.map((message) => {
+          const { seq, peer, sentAt, file } = message;
+          const shown = file ? `${excerpt(message)} · ${file.name}` : message.text;
+          return (
+            <li key={seq}>
+              <a href={messageLink(peer, seq)} className="conversation">
+                <Avatar name={names.get(peer) ?? peer} isGroup={groupIdOf(peer) !== undefined} />
+                <span className="conversation-name">{names.get(peer) ?? peer}</span>
+                <time dateTime={new Date(sentAt).toISOString()}>{formatRecent(sentAt)}</time>
+                <span className="conversation-preview">
+                  <Match text={around(shown, wanted)} wanted={wanted} />
+                </span>
+              </a>
+            </li>
+          );
+        })}
       </ul>
     </>
   );

@@ -121,6 +121,7 @@ import {
 } from './linking.ts';
 import { KEEP_KEYS_MS, MAX_PREKEY_AGE_MS, RENEW_PREKEY_MS } from './lifecycle.ts';
 import { RESTORED, checkIdentity, checkNotBlocked, hasKeys, newMessageId } from './records.ts';
+import type { SearchRules } from './search.ts';
 
 /** Leaves room for what comes with it: a reply, a group, the list of devices. See PADDED_SIZES. */
 const MAX_UNHEARD_CALLS = 50;
@@ -1161,9 +1162,9 @@ export class ChatClient {
     this.#sendOutbox();
   }
 
-  /** Messages that contain a text, newest first. The search never leaves this device. */
-  async search(query: string): Promise<ChatMessage[]> {
-    return this.#store.search(query);
+  /** Messages that contain a text or fit the rules, newest first. It never leaves this device. */
+  async search(query: string, rules?: SearchRules): Promise<ChatMessage[]> {
+    return this.#store.search(query, rules);
   }
 
   async pinned(chat: string): Promise<ChatMessage[]> {

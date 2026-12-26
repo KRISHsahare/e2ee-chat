@@ -85,6 +85,7 @@ import {
   isIncoming,
 } from './schema.ts';
 import { NO_LIMIT } from './sealed.ts';
+import { type SearchRules, fits } from './search.ts';
 import { Vault } from './vault.ts';
 
 export * from './schema.ts';
@@ -1144,23 +1145,31 @@ export class KeyStore {
     return this.#db.countFromIndex('messages', 'byPeer', allOf(chat, seq));
   }
 
-  /** Messages that contain a text, newest first. Nothing leaves this device. */
-  async search(query: string): Promise<ChatMessage[]> {
+  /** Messages that contain a text or fit the rules, newest first. Nothing leaves this device. */
+  async search(query: string, rules?: SearchRules): Promise<ChatMessage[]> {
+    const { us } = this.#context;
     const wanted = query.toLowerCase();
     const found: ChatMessage[] = [];
+    // Counted apart, so that many messages from "today" do not hide the ones that contain the word.
+    const left = { text: MAX_RESULTS, rules: rules ? MAX_RESULTS : 0 };
     const newest = await this.#db.transaction('messages').store.openKeyCursor(null, 'prev');
     let end = newest?.key;
     // In parts, so that the memory never holds the whole history.
-    while (end !== undefined && found.length < MAX_RESULTS) {
+    while (end !== undefined && left.text + left.rules > 0) {
       const start = end - SEARCH_STEP;
       const range = IDBKeyRange.bound(start, end, true);
       const part = await this.#read('messages').objectStore('messages').getAll(range);
-      found.push(...part.reverse().filter(({ text }) => text.toLowerCase().includes(wanted)));
+      for (const message of part.reverse()) {
+        if (left.text > 0 && message.text.toLowerCase().includes(wanted)) left.text--;
+        else if (rules && left.rules > 0 && fits(message, rules, us)) left.rules--;
+        else continue;
+        found.push(message);
+      }
       // There can be a large gap below the first message of a linked device.
       const older = this.#db.transaction('messages').store;
       end = (await older.openKeyCursor(IDBKeyRange.upperBound(start), 'prev'))?.key;
     }
-    return found.slice(0, MAX_RESULTS);
+    return found;
   }
 
   /** Marks a chat as read, and tells the authors if the user allows it. */

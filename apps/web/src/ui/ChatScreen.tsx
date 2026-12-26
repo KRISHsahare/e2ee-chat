@@ -1,5 +1,5 @@
 import { FirstSteps } from './FirstSteps.tsx';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
 import { type ConversationSummary, groupIdOf } from '../client/key-store.ts';
 import { useAutoLock } from './auto-lock.ts';
@@ -127,13 +127,17 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
   }
 
   const people = usePeople(client);
-  const withoutChat =
-    people?.filter(
-      ({ username, relation, isBlocked }) =>
-        relation === 'accepted' &&
-        !isBlocked &&
-        conversations?.every(({ peer: other }) => other !== username),
-    ) ?? [];
+  // Kept while it is the same, because the search starts again with every change.
+  const withoutChat = useMemo(
+    () =>
+      people?.filter(
+        ({ username, relation, isBlocked }) =>
+          relation === 'accepted' &&
+          !isBlocked &&
+          conversations?.every(({ peer: other }) => other !== username),
+      ) ?? [],
+    [people, conversations],
+  );
 
   const [showsShortcuts, setShowsShortcuts] = useState(false);
   // Counted, so that the late news of closing one cannot close the next, opened in the meantime.

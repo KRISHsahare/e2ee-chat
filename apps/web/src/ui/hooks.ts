@@ -15,6 +15,7 @@ import type {
   VerificationState,
 } from '../client/chat-client.ts';
 import type { OwnDevices } from '../client/devices.ts';
+import { type SearchRules, readRules } from '../client/search.ts';
 import type {
   ChatMessage,
   ConversationSummary,
@@ -231,17 +232,22 @@ export function usePinned(client: ChatClient, chat: string): ChatMessage[] {
   return useLoaded(client, load, chat) ?? [];
 }
 
-/** Messages that contain a text. Undefined until the first search is done. */
-export function useSearch(client: ChatClient, query: string): ChatMessage[] | undefined {
-  const [found, setFound] = useState<ChatMessage[]>();
+/** Messages that fit, and how the search was understood. Undefined until the first one is done. */
+export function useSearch(
+  client: ChatClient,
+  query: string,
+  people: Pick<Person, 'username' | 'name'>[],
+): { messages: ChatMessage[]; rules: SearchRules | undefined } | undefined {
+  const [found, setFound] = useState<{ messages: ChatMessage[]; rules: SearchRules | undefined }>();
   useEffect(() => {
     let isCurrent = true;
     // Not for every letter, because it reads all messages.
     const timer = setTimeout(() => {
+      const rules = readRules(query, people, client.username, new Date());
       void client
-        .search(query)
+        .search(query, rules)
         .then((messages) => {
-          if (isCurrent) setFound(messages);
+          if (isCurrent) setFound({ messages, rules });
         })
         .catch((error: unknown) => {
           if (isCurrent) setFound(failRendering(error));
@@ -251,7 +257,7 @@ export function useSearch(client: ChatClient, query: string): ChatMessage[] | un
       isCurrent = false;
       clearTimeout(timer);
     };
-  }, [client, query]);
+  }, [client, query, people]);
   return found;
 }
 

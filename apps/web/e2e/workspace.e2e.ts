@@ -4,6 +4,7 @@ import {
   PHONE,
   act,
   befriend,
+  check,
   isChrome,
   message,
   openChat,
@@ -112,6 +113,40 @@ test('the search marks what it found, and says when there is nothing', async ({ 
   await expect(search).toHaveValue('');
   await expect(search).toBeFocused();
   await jon.close();
+});
+
+test('the search understands people, kinds and times, and says how', async ({ browser }) => {
+  const [ina, jan] = await Promise.all([signUp(browser, 'rul_ina'), signUp(browser, 'rul_jan')]);
+  await befriend(ina, jan, ['rul_ina', 'rul_jan']);
+  await send(ina, 'The lantern is in the shed');
+  await expect(message(jan, 'The lantern is in the shed')).toBeVisible();
+  await send(jan, 'Then I need a letter from you today');
+  await expect(message(ina, 'Then I need a letter')).toBeVisible();
+  const search = ina.getByLabel('Search chats and messages');
+  const list = ina.getByRole('navigation', { name: 'Conversations' });
+
+  await search.fill('from rul_jan today');
+  await expect(list.getByText(/^Understood as: from rul_jan · /)).toBeVisible();
+  await expect(list.getByRole('link', { name: /Then I need/ })).toBeVisible();
+  await expect(list.getByRole('link', { name: /lantern/ })).toHaveCount(0);
+  await check(ina, 'search with rules');
+
+  // What arrives in the meantime appears by itself.
+  await send(jan, 'And a stamp');
+  await expect(list.getByRole('link', { name: /And a stamp/ })).toBeVisible();
+
+  await search.fill('lantern from me');
+  await expect(list.getByText('Understood as: from you · with “lantern”')).toBeVisible();
+  await expect(list.getByRole('link', { name: /lantern/ })).toBeVisible();
+
+  await search.fill('photos from rul_jan');
+  await expect(list.getByText(/^Nothing here fits/)).toBeVisible();
+  await expect(list.getByText('Understood as: Photo · from rul_jan')).toBeVisible();
+
+  // Ordinary words stay ordinary words.
+  await search.fill('letter from you');
+  await expect(list.locator('mark')).toHaveText('letter from you');
+  await jan.close();
 });
 
 test('the arrows lead from one picture to the next', async ({ browser }) => {
