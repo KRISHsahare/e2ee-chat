@@ -230,6 +230,23 @@ test('the palette never moves', async ({ browser }) => {
   expect(await seen.jsonValue()).toEqual([]);
 });
 
+test('the palette opens again at once after it was closed', async ({ browser }) => {
+  const page = await signUp(browser, 'pal_again');
+  const palette = page.getByRole('dialog', { name: 'Go to' });
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(palette).toBeVisible();
+  // Before the app hears that it was closed, which takes a moment on a slow computer.
+  await page.evaluate(async () => {
+    document.querySelector<HTMLDialogElement>('dialog[open]')?.close();
+    dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, metaKey: true }));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  await expect(palette).toBeVisible();
+  await expect(palette.getByRole('combobox')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(palette).toBeHidden();
+});
+
 test('phones: a chat is there at once', async ({ browser }) => {
   const [page] = await Promise.all([signUp(browser, 'pho_amy', PHONE), signUp(browser, 'pho_bob')]);
   await openChat(page, 'pho_bob');

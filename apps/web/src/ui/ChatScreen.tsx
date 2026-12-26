@@ -136,12 +136,16 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
     ) ?? [];
 
   const [showsShortcuts, setShowsShortcuts] = useState(false);
-  const [showsPalette, setShowsPalette] = useState(false);
+  // Counted, so that the late news of closing one cannot close the next, opened in the meantime.
+  const [palette, setPalette] = useState({ count: 0, isOpen: false });
+  const openPalette = () => {
+    setPalette(({ count }) => ({ count: count + 1, isOpen: true }));
+  };
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       if (!isPaletteKey(event)) return;
       event.preventDefault(); // Some browsers search the web with it.
-      if (!document.querySelector('dialog[open]')) setShowsPalette(true);
+      if (!document.querySelector('dialog[open]')) openPalette();
     };
     addEventListener('keydown', press);
     return () => {
@@ -374,7 +378,7 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
             isNarrow={isNarrow}
             onToggleNarrow={toggleNarrow}
             onOpenPalette={() => {
-              setShowsPalette(true);
+              openPalette();
             }}
             isFinding={finding?.isOpen ?? false}
             wasAsked={finding?.wasAsked ?? false}
@@ -434,11 +438,14 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
               }}
             />
           )}
-          {showsPalette && (
+          {palette.isOpen && (
             <CommandPalette
+              key={palette.count}
               commands={commands()}
               onClose={() => {
-                setShowsPalette(false);
+                setPalette((now) =>
+                  now.count === palette.count ? { ...now, isOpen: false } : now,
+                );
               }}
             />
           )}
