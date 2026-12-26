@@ -6,6 +6,8 @@ import {
   cleanDescription,
   fingerprintOf,
   hasRelay,
+  sharedWays,
+  withoutWays,
 } from '../src/client/call-content.ts';
 import { decodeContent, encodeContent } from '../src/client/content.ts';
 
@@ -135,6 +137,80 @@ describe('a description', () => {
       }
     }
   });
+});
+
+describe('the ways in a description', () => {
+  const ways = (...places: string[]) =>
+    clean(
+      changed(
+        /a=candidate:.*/,
+        places.map((place) => `a=candidate:1 1 udp 41 ${place} typ relay`).join('\n'),
+      ),
+    );
+  /** What is left of their ways, if our relay has this address. */
+  const taken = (theirs: string, ours = '198.51.100.7') =>
+    sharedWays(ways(theirs), ways(`${ours} 49170`));
+
+  it('are taken if they lead to the relay that we use too', () => {
+    expect(taken('198.51.100.7 49200')).toEqual([
+      'candidate:1 1 udp 41 198.51.100.7 49200 typ relay raddr 0.0.0.0 rport 0',
+    ]);
+    expect(taken('2001:db8::7 49200', '2001:db8::7')).toHaveLength(1);
+    // A relay at home or on this computer, as in the tests, is no exception that has to be known.
+    expect(taken('127.0.0.1 49200', '127.0.0.1')).toHaveLength(1);
+    // One of several relays is enough.
+    const ours = ways('198.51.100.7 49170', '203.0.113.9 49170');
+    expect(sharedWays(ways('203.0.113.9 49200', '192.0.2.1 49200'), ours)).toHaveLength(1);
+  });
+
+  it('are left out if a contact made them up', () => {
+    for (const address of [
+      '127.0.0.1',
+      '10.0.0.5',
+      '172.16.0.1',
+      '192.168.1.1',
+      '169.254.169.254',
+      '100.64.0.1',
+      '0.0.0.0',
+      '224.0.0.1',
+      '240.0.0.1',
+      '255.255.255.255',
+      '8.8.8.8',
+      '198.51.100.8',
+      '198.51.100.07', // Another way to write the right one, which some read as octal.
+      '999.1.1.1',
+      '::1',
+      '::',
+      'fe80::1',
+      'fc00::1',
+      'fd12:3456::1',
+      '::ffff:127.0.0.1',
+      '::ffff:7f00:1',
+      '::ffff:c633:6407', // The relay itself, written as IPv6
+      '64:ff9b::7f00:1',
+      '2606:4700::1111',
+      ':::::::',
+      '1::2::3',
+      'relay.example',
+    ]) {
+      expect(taken(`${address} 49200`), address).toEqual([]);
+      if (address.includes('::')) expect(taken(`${address} 49200`, '2001:db8::7')).toEqual([]);
+    }
+  });
+
+  it('are left out with a port that no relay gives', () => {
+    for (const port of ['0', '22', '53', '1023', '65536', '99999', '-1', '123456'])
+      expect(taken(`198.51.100.7 ${port}`), port).toEqual([]);
+  });
+
+  it('are not in what the browser reads first', () => {
+    const rest = withoutWays(changedOffer());
+    expect(hasRelay(rest)).toBe(false);
+    expect(rest).not.toContain('candidate');
+    expect(fingerprintOf(rest)).toBe(fingerprintOf(clean(OFFER)));
+    expect(cleanDescription(rest)).toBe(rest);
+  });
+  const changedOffer = () => clean(changed('a=mid:0', 'a=mid:0\na=end-of-candidates'));
 });
 
 describe('call messages', () => {

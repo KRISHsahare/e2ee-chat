@@ -130,8 +130,8 @@ function setUp() {
       return Promise.resolve(track as unknown as MediaStreamTrack);
     },
   });
-  const receive = async (content: object, peer = 'bob') => {
-    const identity = line.identities.get(peer) ?? identityWith(peer);
+  const receive = async (content: object, peer = 'bob', signedBy?: CallIdentity) => {
+    const identity = signedBy ?? line.identities.get(peer) ?? identityWith(peer);
     hear({ peer, content: { type: 'call', ...content } as CallContent, identity });
     await pass();
   };
@@ -505,6 +505,73 @@ describe('the identity check', () => {
   });
 });
 
+describe('keys that change in the middle', () => {
+  // The user accepted new keys a moment ago, and #look has not heard of it yet.
+  const renewed: CallIdentity = {
+    ...identityWith('bob'),
+    them: { ...person('bob'), signingKey: 'another' },
+  };
+
+  it('end the call when an answer is signed with others than it began with', async () => {
+    bed.calls.start('bob', 'voice');
+    await pass();
+    const { id: call } = bed.view();
+    await bed.receive({ call, do: 'answer', answer: 'x' }, 'bob', renewed);
+    expect(bed.view().end).toBe('unavailable');
+    expect(bed.link().accepted).toEqual([]);
+  });
+
+  it('end the call when a new way is signed with others', async () => {
+    const call = await talk();
+    await bed.receive({ call, do: 'restart' }, 'bob', renewed);
+    expect(bed.view().end).toBe('unavailable');
+    expect(bed.said()).not.toContain('update');
+  });
+});
+
+describe('invitations out of order', () => {
+  it('never ring twice, and a repeated end changes nothing', async () => {
+    for (let i = 0; i < 3; i++) await bed.receive(invite());
+    expect(bed.said()).toEqual(['ringing']);
+    for (let i = 0; i < 3; i++) {
+      await bed.receive({ call: id('b'), do: 'end', reason: 'cancelled' });
+    }
+    expect(bed.view().end).toBe('missed');
+    expect(bed.records).toHaveLength(1);
+    expect(bed.said()).toEqual(['ringing']);
+  });
+
+  it('count for the limit also with a number that was used before', async () => {
+    for (let i = 0; i < 9; i++) {
+      await bed.receive(invite());
+      bed.calls.decline();
+    }
+    await pass();
+    expect(bed.said().filter((what) => what === 'ringing')).toHaveLength(6);
+  });
+
+  it('do not disturb a call that has the same number with someone else', async () => {
+    const call = await talk();
+    await bed.receive(invite(call), 'carol');
+    await bed.receive({ call, do: 'answer', answer: 'x' }, 'carol');
+    expect(bed.view()).toMatchObject({ peer: 'bob', phase: 'active' });
+    expect(bed.link().accepted).toEqual(['their answer']);
+  });
+
+  it('do not bring a call back: an answer after the end only gets an end', async () => {
+    bed.calls.start('bob', 'voice');
+    await pass();
+    const { id: call } = bed.view();
+    bed.calls.hangUp();
+    await pass();
+    await bed.receive({ call, do: 'answer', answer: 'late' });
+    expect(bed.view().end).toBe('cancelled');
+    expect(bed.link().accepted).toEqual([]);
+    expect(bed.sent.at(-1)?.content).toMatchObject({ do: 'end', reason: 'cancelled' });
+    expect(bed.live()).toEqual([]);
+  });
+});
+
 describe('a connection that breaks', () => {
   it('is repaired by the caller with a new way, while the call goes on', async () => {
     const call = await talk();
@@ -627,6 +694,51 @@ describe('a connection that breaks', () => {
     expect(used).toEqual(['newer']);
   });
 
+  it('is tried again after the browser refused an answer', async () => {
+    const call = await talk();
+    vi.spyOn(bed.link(), 'accept').mockRejectedValueOnce(new Error('Interrupted'));
+    bed.link().events.connection('failed');
+    await pass();
+    await bed.receive({ call, do: 'update', number: 1, kind: 'answer', description: 'broken' });
+    expect(bed.view().phase).toBe('recovering');
+    await pass(8100);
+    expect(bed.sent.at(-1)?.content).toMatchObject({ do: 'update', kind: 'offer' });
+    const { number } = bed.sent.at(-1)?.content as { number: number };
+    await bed.receive({ call, do: 'update', number, kind: 'answer', description: 'good' });
+    expect(bed.link().accepted).toEqual(['their answer', 'good']);
+  });
+
+  it('takes no answer to an older offer while a newer one is made', async () => {
+    const call = await talk();
+    bed.link().events.connection('failed');
+    await pass();
+    const login = await bed.line.relayLogin();
+    bed.line.relayLogin.mockImplementationOnce(
+      () => new Promise((resolve) => setTimeout(resolve, 500, login)),
+    );
+    await pass(8000);
+    await bed.receive({ call, do: 'update', number: 1, kind: 'answer', description: 'old' });
+    await pass(600);
+    expect(bed.sent.at(-1)?.content).toMatchObject({ do: 'update', number: 2 });
+    expect(bed.link().accepted).toEqual(['their answer']);
+  });
+
+  it('says nothing more when the call ends while a new way is made', async () => {
+    await bed.receive(invite());
+    bed.calls.accept(false);
+    await pass();
+    bed.link().events.verified();
+    await pass();
+    vi.spyOn(bed.link(), 'answer').mockImplementation(
+      () => new Promise((resolve) => setTimeout(resolve, 500, 'too late')),
+    );
+    const update = { call: id('b'), do: 'update', kind: 'offer', number: 1, description: 'x' };
+    await bed.receive(update);
+    bed.calls.hangUp();
+    await pass(600);
+    expect(bed.said()).toEqual(['ringing', 'answer', 'end']);
+  });
+
   it('is shown as weak while it is slow', async () => {
     await talk();
     bed.link().weak = true;
@@ -664,6 +776,54 @@ describe('microphone and camera', () => {
     bed.calls.hangUp();
     await opening;
     expect(bed.live()).toEqual([]);
+  });
+
+  it('never stay on, in whatever moment the call ends while they are opened', async () => {
+    const left: string[] = [];
+    for (const what of ['call', 'video call', 'accept', 'camera', 'microphone'] as const) {
+      // Each step is one turn of the promises after the browser gave the device.
+      for (let steps = 0; steps < 12; steps++) {
+        const { line, receive } = setUp();
+        const tracks: FakeTrack[] = [];
+        let endsNow = false;
+        const calls = new Calls(line, {
+          canCall: true,
+          openLink: () => Promise.reject(new Error('Not needed')),
+          openDevice: (kind) => {
+            const track = new FakeTrack(kind);
+            tracks.push(track);
+            const opened = Promise.resolve(track as unknown as MediaStreamTrack);
+            if (endsNow) {
+              let turns = opened.then(() => undefined);
+              for (let i = 0; i < steps; i++) turns = turns.then(() => undefined);
+              void turns.then(() => {
+                calls.hangUp();
+              });
+            }
+            return opened;
+          },
+        });
+        // Without an answer from the relay, the call waits after its devices are open.
+        line.relayLogin.mockImplementation(() => new Promise(() => undefined));
+        endsNow = what === 'call' || what === 'video call' || what === 'accept';
+        if (what === 'accept') {
+          await receive(invite());
+          calls.accept(true);
+        } else {
+          calls.start('bob', what === 'video call' ? 'video' : 'voice');
+          await pass();
+          endsNow = true;
+          if (what === 'camera') void calls.setCamera(true);
+          if (what === 'microphone') void calls.setMicrophone();
+        }
+        await pass(10);
+        if (tracks.some(({ readyState }) => readyState === 'live')) {
+          left.push(`${what}, ${String(steps)}`);
+        }
+        calls.close();
+      }
+    }
+    expect(left).toEqual([]);
   });
 
   it('are off when the call ends in any way', async () => {

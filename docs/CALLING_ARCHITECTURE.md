@@ -54,7 +54,7 @@ A contact's app may be changed, so a description is untrusted input to the brows
 - At most 8 KiB, and only kinds of lines from a fixed list.
 - Exactly one fingerprint value, with SHA-256. Only `UDP/TLS/RTP/SAVPF` for media. No `a=crypto`.
 - Only Opus, VP8 and the data channel.
-- In "relay only", addresses that are not from a relay are thrown away.
+- In "relay only", addresses that are not from a relay are thrown away. Those of the other side are only used if our own browser has a place at the same address, because both always use the same relay.
 - For a call ID that is not active, only `invite` counts. An `answer` counts once.
 - At most one invitation at a time and 6 in a minute from each contact. More are dropped.
 

@@ -8,6 +8,7 @@ import type {
   CallContent,
   CallIdentity,
   CallMedia,
+  CallPerson,
   CallRecord,
   CallSignal,
   RelayLogin,
@@ -222,7 +223,7 @@ export class Calls {
     const camera = await this.#open(run, 'camera', choice);
     run.isOpeningCamera = false;
     if (isOver(run)) return;
-    this.#show(run, { camera, ...(camera ? { problem: withoutCamera(run.view.problem) } : {}) });
+    this.#show(run, camera ? { problem: withoutCamera(run.view.problem) } : { camera });
     this.#tell(run);
     await run.link?.send('video', camera);
   }
@@ -231,10 +232,8 @@ export class Calls {
     const run = this.#run;
     if (!run || isOver(run)) return;
     const microphone = await this.#open(run, 'microphone', choice);
-    if (!microphone) return; // The old one goes on, if there is one.
-    run.view.microphone?.stop();
-    microphone.enabled = !run.view.isMuted;
-    this.#show(run, { microphone, problem: null });
+    if (!microphone || isOver(run)) return; // The old one goes on, if there is one.
+    this.#show(run, { problem: null });
     await run.link?.send('audio', microphone);
   }
 
@@ -452,6 +451,11 @@ export class Calls {
       }
       return;
     }
+    // Signed with other keys than the call began with. #look would notice too, but maybe too late.
+    if (run.identity && !hasSameKeys(signal.identity.them, run.identity.them)) {
+      this.#end(run, 'unavailable');
+      return;
+    }
     const { isOutgoing, phase } = run.view;
     switch (content.do) {
       case 'ringing':
@@ -646,9 +650,7 @@ export class Calls {
       .callIdentity(run.view.peer)
       .then((now) => {
         if (isOver(run)) return;
-        const isSame =
-          now?.them.identityKey === them.identityKey && now.them.signingKey === them.signingKey;
-        if (!isSame) this.#end(run, 'unavailable');
+        if (!now || !hasSameKeys(now.them, them)) this.#end(run, 'unavailable');
         else if (now.isCompared !== run.view.isCompared) {
           this.#show(run, { isCompared: now.isCompared });
         }
@@ -660,25 +662,24 @@ export class Calls {
 
   async #openMicrophone(run: Run): Promise<boolean> {
     const microphone = await this.#open(run, 'microphone');
-    if (microphone) {
-      microphone.enabled = !run.view.isMuted;
-      this.#show(run, { microphone });
-    } else if (!isOver(run)) this.#end(run, run.view.problem ?? 'microphone-unknown');
+    if (!microphone && !isOver(run)) this.#end(run, run.view.problem ?? 'microphone-unknown');
     return microphone !== null;
   }
 
   async #openCamera(run: Run): Promise<boolean> {
-    const camera = await this.#open(run, 'camera');
-    if (camera) this.#show(run, { camera });
-    return camera !== null;
+    return (await this.#open(run, 'camera')) !== null;
   }
 
-  /** Null if it cannot be used, or the call ended in the meantime. */
+  /**
+   * Null if it cannot be used, or the call ended in the meantime. The call gets the device at once,
+   * because it can end before whoever asked for it goes on, and then nobody would stop it.
+   */
   async #open(
     run: Run,
     kind: DeviceKind,
     choice?: MediaTrackConstraints,
   ): Promise<MediaStreamTrack | null> {
+    if (isOver(run)) return null;
     try {
       const track = await this.#browser.openDevice(kind, choice);
       if (isOver(run)) {
@@ -686,6 +687,9 @@ export class Calls {
         return null;
       }
       this.#watch(run, kind, track);
+      run.view[kind]?.stop();
+      if (kind === 'microphone') track.enabled = !run.view.isMuted;
+      this.#show(run, { [kind]: track });
       return track;
     } catch (error) {
       const problem = error instanceof MediaError ? error.problem : (`${kind}-unknown` as const);
@@ -777,6 +781,9 @@ export class Calls {
 type DistributiveOmit<Type, Keys extends PropertyKey> = Type extends unknown
   ? Omit<Type, Keys>
   : never;
+
+const hasSameKeys = (one: CallPerson, other: CallPerson): boolean =>
+  one.identityKey === other.identityKey && one.signingKey === other.signingKey;
 
 const isOver = (run: Run): boolean => run.view.phase === 'ended';
 

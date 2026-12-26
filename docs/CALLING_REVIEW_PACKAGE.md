@@ -3,7 +3,7 @@
 For someone outside the project who checks the security of the calls. You need to know nothing about AEGIS before.
 
 - **State:** built, tested by its authors, and switched off everywhere. It stays off until this review (decision C9). Group calls are not started before it either.
-- **No one independent has looked at any of this yet.** The tests and the documents come from the same people who wrote the code, with a lot of help from an AI. Please doubt all of it, also this page.
+- **No one independent has looked at any of this yet.** The tests and the documents come from the same people who wrote the code, with a lot of help from an AI. Please doubt all of it, also this page. Two AI-assisted readings of the source led to fixes on 26 December 2026. They are not a review. The [register](CALLING_FINDINGS_REGISTER.md) has every finding with its evidence, but **answer the five questions yourself before you read it**.
 - **Who fits:** someone who knows WebRTC or DTLS, or has looked for faults in protocols before.
 
 ## In one minute
@@ -37,9 +37,9 @@ The calls trust the chat: whoever can forge a chat message can forge a call. **T
 | Order | What                                                                                                      | Lines | Why                                                             |
 | ----- | --------------------------------------------------------------------------------------------------------- | ----- | --------------------------------------------------------------- |
 | 1     | [Decision](CALLING_PROTOCOL_DECISION.md), sections "Recommendation" and "One gap"                         |       | The idea, and why no second encryption                          |
-| 2     | [`calls/link.ts`](../apps/web/src/calls/link.ts)                                                          | 294   | **The connection and the check. The heart of it**               |
-| 3     | [`client/call-content.ts`](../apps/web/src/client/call-content.ts)                                        | 248   | Checks what a contact sends before the browser's parser gets it |
-| 4     | [`calls/calls.ts`](../apps/web/src/calls/calls.ts)                                                        | 789   | The steps of a call, times, repair, and the one end             |
+| 2     | [`calls/link.ts`](../apps/web/src/calls/link.ts)                                                          | 308   | **The connection and the check. The heart of it**               |
+| 3     | [`client/call-content.ts`](../apps/web/src/client/call-content.ts)                                        | 272   | Checks what a contact sends before the browser's parser gets it |
+| 4     | [`calls/calls.ts`](../apps/web/src/calls/calls.ts)                                                        | 796   | The steps of a call, times, repair, and the one end             |
 | 5     | [`client/chat-client.ts`](../apps/web/src/client/chat-client.ts): `callIdentity`, `sendCall`, `#hearCall` |       | Where the keys come from that the check compares                |
 | 6     | [`http-api.ts`](../apps/server/src/http-api.ts): `/api/calls/relay`                                       |       | The login for the relay                                         |
 | 7     | [Relay settings](DEPLOYMENT.md#calls) and [`compose.relay.yaml`](../compose.relay.yaml)                   |       | What the relay may reach                                        |
@@ -67,7 +67,8 @@ The calls trust the chat: whoever can forge a chat message can forge a call. **T
 
 `cleanDescription`. It writes the description anew from a list of allowed lines, also our own.
 
-- What gets through that should not? Think of addresses that do not belong to a relay, other codecs, and line breaks that JavaScript and the browser treat differently.
+- What gets through that should not? Think of other codecs, and line breaks that JavaScript and the browser treat differently.
+- Addresses are taken out before the browser reads the description. Then `#addWays` adds those at which our own browser has a place too (`sharedWays`). Is there a way around it?
 - Constant bit rate is written into what we **receive**. Can a contact make our app send sizes that follow the speech?
 
 ### 4. Do the times and orders hold?
@@ -77,12 +78,14 @@ The calls trust the chat: whoever can forge a chat message can forge a call. **T
 - A late or repeated invitation, two calls at once, an answer after the end, updates in the wrong order
 - `#hearCall` looks up the keys of the contact after the message was decrypted, and drops the call if they are not those that protected it. Is that enough?
 - The server's clock decides if an invitation is too old. What can a lying server do beyond ringing for nothing?
-- Is there any path where a microphone or camera is on without a press on a button, or stays on after the end?
+- Later messages have to be signed with the keys that the call began with, or it ends. Is there another place where old and new keys can mix?
+- Is there any path where a microphone or camera is on without a press on a button, or stays on after the end? We found and fixed one that only a test of every single moment showed
 
 ### 5. Is the relay a way into something else?
 
 - Anyone with an account gets a login that is valid for 6 hours, and sign-up is open. Are the limits enough?
-- The relay may send only to its own address, as both sides use the same relay. Is there a way around it?
+- A place at the relay goes on after its login has ended, as long as it is extended. Does that matter?
+- The relay may send only to its own address, for IPv4 and IPv6, as both sides use the same relay. Is there a way around it?
 
 ## Attacks you can run
 
@@ -110,8 +113,9 @@ npm run test:e2e -w @e2ee-chat/web -- calls.e2e.ts --workers=1
 | In `link.ts`, replace `message['check'] === this.#theirs` by `true`                      | `-g "only the right person"`   | Fail: two people who were connected by a third accept each other |
 | In `link.ts`, delete <code>&#124;&#124; fingerprint !== this.#fingerprint</code>         | `-g "only the right person"`   | Fail: Chrome takes the description with another certificate      |
 | In `call-content.ts`, replace `usedtx=0;cbr=1` by `usedtx=1;cbr=0`, then `npm run build` | `-g "all sound packets"`       | Fail: the sizes follow the sound                                 |
+| In `call-content.ts`, delete `known.has(address) &&`                                     | `-g "addresses of a contact"`  | Fail: the browser asks the relay to send to `8.8.8.8` and others |
 
-We did all three on 26 December 2026 in Chrome 159, and each test failed as described. **The second one matters:** the browser does not object to such a description, so only our line does. Whether a connection would then really move to the other certificate, we did not try.
+We did all four on 26 December 2026 in Chrome 159, and each test failed as described. More of them are in the [test plan](CALLING_REGRESSION_TEST_PLAN.md). **The second one matters:** the browser does not object to such a description, so only our line does. Whether a connection would then really move to the other certificate, we did not try.
 
 To try a call by hand on one computer, the [guide for a test server](TEST_SERVER_GUIDE.md) has the files.
 

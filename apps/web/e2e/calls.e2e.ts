@@ -181,6 +181,7 @@ test('two people talk, hear each other, and nothing keeps listening afterwards',
   relay.packets.length = 0;
   await alice.getByRole('button', { name: 'Voice call' }).click();
   await expect(state(alice)).toHaveText('Ringing');
+  await expect(call(alice).getByText('Your microphone is on. Nobody hears you yet.')).toBeVisible();
   await check(alice, 'calling');
   await expect(call(bob).getByRole('heading')).toHaveText('call_ann is calling');
   // Nothing is opened, and nothing goes through the relay, before the answer.
@@ -193,6 +194,7 @@ test('two people talk, hear each other, and nothing keeps listening afterwards',
     expect(await loudness(page), 'hears the other side').toBeGreaterThan(0.01);
     expect(await live(page)).toEqual(['audio']);
   }
+  await expect(call(alice).getByText('Your microphone is on')).toHaveCount(0);
   await check(alice, 'a voice call');
 
   await press(alice, 'Mute');
@@ -364,6 +366,8 @@ test('a call on a phone fits, in both themes', async ({ browser }) => {
   await expect(alice.locator('.call-theirs')).toBeVisible();
   await check(alice, 'a video call on a phone');
   await press(alice, 'Make the call small');
+  // The own picture is not there, so words have to say it.
+  await expect(alice.getByRole('region', { name: 'Call' })).toContainText('Your camera is on');
   await check(alice, 'a small call on a phone');
   await alice.getByRole('button', { name: 'Hang up' }).click();
   await alice.getByRole('button', { name: 'Voice call' }).click();
@@ -692,6 +696,210 @@ test('an address that a contact made up is only reached through the relay', asyn
   const passedOn = new Set(relay.packets.map((packet) => packet.toString('hex')));
   expect(reached.filter((packet) => !passedOn.has(packet))).toEqual([]);
 });
+
+test('addresses of a contact are only used if they belong to our relay', async ({ browser }) => {
+  needsOurRelay();
+  const login = await relayLogin(browser, 'foreign_ann');
+  const page = await laboratory(browser);
+  relay.peers.clear();
+  const states = await page.evaluate(async (relayLogin) => {
+    const path = '/source/calls/link.ts';
+    const { Link } = (await import(path)) as typeof import('../src/calls/link.ts');
+    const person = (name: string) => ({ username: name, identityKey: name, signingKey: name });
+    const open = (us: string, them: string, log: string[]) =>
+      Link.open(
+        relayLogin,
+        { call: '11', identity: { us: person(us), them: person(them), isCompared: true } },
+        {
+          connection: (state) => log.push(state),
+          verified: () => log.push('verified'),
+          refused: () => undefined,
+          status: () => undefined,
+          bye: () => undefined,
+          track: () => undefined,
+        },
+      );
+    /** The right address stays, and others come before it. */
+    const add = (sdp: string) =>
+      sdp.replace(/a=candidate:.*127\.0\.0\.1.*\r\n/, (line) =>
+        ['8.8.8.8', '192.168.1.1', '169.254.169.254', '127.0.0.2', 'fd12::1', '2606:4700::1111']
+          .map((address) => line.replace('127.0.0.1', address))
+          .concat(line)
+          .join(''),
+      );
+    const [first, second]: [string[], string[]] = [[], []];
+    const [one, two] = [await open('ann', 'bob', first), await open('bob', 'ann', second)];
+    await one.accept(add(await two.answer(add(await one.offer()))));
+    for (let i = 0; i < 100 && !(first.includes('verified') && second.includes('verified')); i++)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    // Long enough for the browser to try the others.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    one.close();
+    two.close();
+    return [first, second];
+  }, login);
+  for (const log of states) expect(log).toContain('verified');
+  expect([...relay.peers]).toEqual(['127.0.0.1']);
+});
+
+test('sound, picture and the check share one encrypted connection', async ({ browser }) => {
+  const [alice, bob] = await pair(browser, 'bind_ann', 'bind_bob');
+  await talk(alice, bob, 'Video call');
+  await expect(bob.locator('.call-theirs')).toBeVisible();
+  const look = (page: Page) =>
+    page.evaluate(async () => {
+      const connection = (globalThis as Window).connections.at(-1);
+      if (!connection?.sctp) throw new Error('No data channel');
+      const { transport } = connection.sctp;
+      const kept = globalThis as { firstTransport?: RTCDtlsTransport };
+      kept.firstTransport ??= transport;
+      const media = connection
+        .getTransceivers()
+        .flatMap(({ sender, receiver }) => [sender.transport, receiver.transport]);
+      const inUse = new Set<string>();
+      for (const one of (await connection.getStats()).values() as Iterable<{
+        type: string;
+        transportId?: string;
+      }>)
+        if (['inbound-rtp', 'outbound-rtp', 'data-channel'].includes(one.type))
+          if (one.transportId) inUse.add(one.transportId);
+      // Only Chrome shows the certificate that the other side really used.
+      const [certificate] =
+        'getRemoteCertificates' in transport ? transport.getRemoteCertificates() : [];
+      const digest = certificate && (await crypto.subtle.digest('SHA-256', certificate));
+      return {
+        state: transport.state,
+        media: media.map((one) => one === transport),
+        isFirst: kept.firstTransport === transport,
+        transports: inUse.size,
+        used:
+          digest &&
+          [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join(':'),
+        promised: /fingerprint:sha-256 (\S+)/
+          .exec(connection.remoteDescription?.sdp ?? '')?.[1]
+          ?.toLowerCase(),
+      };
+    });
+  const expectOne = async (page: Page) => {
+    const seen = await look(page);
+    expect(seen).toMatchObject({ state: 'connected', media: [true, true, true, true] });
+    expect(seen.isFirst, 'the same as at the start').toBe(true);
+    expect(seen.transports).toBeLessThanOrEqual(1);
+    if (!isFirefox) expect(seen.used).toBe(seen.promised);
+    return seen.promised;
+  };
+  const before = [await expectOne(alice), await expectOne(bob)];
+
+  if (OTHER_RELAY) return;
+  // A new way for the same call is not a new connection, so the check still counts.
+  relay.forget();
+  await expect(state(alice)).toHaveText('Reconnecting', { timeout: 20_000 });
+  for (const page of [alice, bob])
+    await expect(state(page)).toHaveText('Connected', { timeout: 25_000 });
+  await expect
+    .poll(() => loudness(alice), { timeout: 25_000 })
+    .toBeGreaterThan(isFirefox ? 0 : 0.01);
+  expect([await expectOne(alice), await expectOne(bob)]).toEqual(before);
+});
+
+/**
+ * Replaces the microphone by one that is silent, quiet or loud, with the rate and channels of
+ * different devices. Speech is imitated by noise in syllables, because an even tone is too easy.
+ */
+function pretendMicrophone([sampleRate, channels]: readonly [number, number]): void {
+  const devices = navigator.mediaDevices;
+  const open = devices.getUserMedia.bind(devices);
+  devices.getUserMedia = async (wanted) => {
+    if (!wanted?.audio) return open(wanted);
+    const audio = new AudioContext({ sampleRate });
+    const target = new MediaStreamAudioDestinationNode(audio, { channelCount: channels });
+    const buffer = audio.createBuffer(channels, sampleRate * 2, sampleRate);
+    for (let channel = 0; channel < channels; channel++) {
+      const samples = buffer.getChannelData(channel);
+      for (let i = 0; i < samples.length; i++) {
+        const syllable = Math.max(0, Math.sin((i / sampleRate) * 2 * Math.PI * 4));
+        samples[i] = (Math.random() * 2 - 1) * syllable;
+      }
+    }
+    const source = new AudioBufferSourceNode(audio, { buffer, loop: true });
+    const gain = new GainNode(audio, { gain: 0 });
+    source.connect(gain).connect(target);
+    source.start();
+    (globalThis as { setLoudness?: (value: number) => void }).setLoudness = (value) => {
+      gain.gain.value = value;
+    };
+    (globalThis as Window).opened.push(...target.stream.getTracks());
+    return target.stream;
+  };
+}
+
+for (const [name, device] of [
+  ['a phone headset', [8000, 1]],
+  ['a laptop', [44_100, 1]],
+  ['a stereo microphone', [48_000, 2]],
+] as const)
+  test(`silence, quiet and loud speech look the same: ${name}`, async ({ browser }) => {
+    needsOurRelay();
+    test.skip(isFirefox, 'Without a sound card, Firefox cannot make this sound');
+    const user = device.join('_');
+    const [alice, bob] = await pair(browser, `cbr_ann_${user}`, `cbr_bob_${user}`);
+    await alice.evaluate(pretendMicrophone, device);
+    await talk(alice, bob, 'Voice call');
+    // What each side has to follow is what the other one asked for.
+    for (const page of [alice, bob]) {
+      const asked = await page.evaluate(() =>
+        (globalThis as Window).connections
+          .at(-1)
+          ?.remoteDescription?.sdp.match(/^a=fmtp:\d+ .*minptime.*$/gm),
+      );
+      expect(asked).toHaveLength(1);
+      for (const wish of ['usedtx=0', 'cbr=1']) expect(asked?.[0]).toContain(wish);
+    }
+    const ssrc = await alice.evaluate(async () => {
+      for (const one of (await (globalThis as Window).connections.at(-1)?.getStats())?.values() ??
+        []) {
+        const { type, kind, ssrc: number } = one as RTCOutboundRtpStreamStats;
+        if (type === 'outbound-rtp' && kind === 'audio') return number;
+      }
+      return 0;
+    });
+    await alice.waitForTimeout(1000);
+    const seen: Record<string, { sizes: number[]; perSecond: number }> = {};
+    for (const [what, loudness] of [
+      ['silence', 0],
+      ['quiet', 0.01],
+      ['loud', 0.9],
+      ['muted', 0.9],
+    ] as const) {
+      await alice.evaluate((value) => {
+        (globalThis as { setLoudness?: (value: number) => void }).setLoudness?.(value);
+      }, loudness);
+      if (what === 'muted') await press(alice, 'Mute');
+      await alice.waitForTimeout(400);
+      relay.packets.length = 0;
+      const start = Date.now();
+      await alice.waitForTimeout(2000);
+      const seconds = (Date.now() - start) / 1000;
+      const ours = relay.packets.filter(
+        (packet) =>
+          packet.length > 16 &&
+          packet.readUInt8(0) >> 6 === 2 &&
+          (packet.readUInt8(1) & 0x7f) >= 96 &&
+          packet.readUInt32BE(8) === ssrc,
+      );
+      const sizes = ours.map((packet) => packet.length - 16 - 4 * packet.readUInt16BE(14));
+      seen[what] = { sizes: [...new Set(sizes)], perSecond: ours.length / seconds };
+    }
+    test.info().annotations.push({ type: 'measured', description: JSON.stringify(seen) });
+    const [size] = seen['silence']?.sizes ?? [];
+    expect(size).toBeGreaterThan(20);
+    for (const [what, { sizes, perSecond }] of Object.entries(seen)) {
+      expect(sizes, what).toEqual([size]);
+      // One every 20 ms. With pauses, there would be fewer while nobody speaks.
+      expect(perSecond, what).toBeGreaterThan(40);
+      expect(perSecond, what).toBeLessThan(60);
+    }
+  });
 
 test('all sound packets have one size, whatever is said', async ({ browser }) => {
   needsOurRelay();
