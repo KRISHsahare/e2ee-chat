@@ -201,6 +201,6 @@ The accounts and waiting messages are then gone. The chats on the phones stay un
 ## What this setup does not protect
 
 - **The chat and the relay share one server.** [The design](CALLING_THREAT_MODEL.md) wants them apart, because a fault in the relay could lead to the rest. For a test with invented accounts that is acceptable, for a real service it is not.
-- **As a balance, this relay is stricter:** it may send to its own address and nowhere else. The longer list in [DEPLOYMENT.md](DEPLOYMENT.md#calls) is not needed here.
+- **As a balance,** the relay may send to its own address and nowhere else.
 - The log of the relay stays on the disk of the server, 20 MB at most, and can hold network addresses. It goes when you delete the server.
 - Whoever runs the server sees who writes to whom, who calls, when and for how long, and the addresses of both. They do not see or hear the content.

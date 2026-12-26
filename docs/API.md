@@ -376,7 +376,7 @@ Returns `{ "isOn": false }`. Needs no login.
 
 ### `POST /api/calls/relay`
 
-Needs a login. Returns `{ "urls": ["turn:relay.example:3478"], "username": "1766700000:9f…", "credential": "…" }`, which works for 6 hours. The name is the end time and a random number, so the relay does not learn who calls. Fails with `403 calls_off`.
+Needs a login. Returns `{ "urls": ["turn:relay.example:3478"], "username": "1766700000:9f…", "credential": "…" }`, which works for 6 hours. The name is the end time and a number that stays the same for one account for up to 6 hours, so the relay does not learn who calls. Fails with `403 calls_off`.
 
 ## WebSocket: `/ws`
 

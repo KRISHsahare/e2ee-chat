@@ -39,7 +39,7 @@
 | Another certificate during the call                            | Refused, and the call ends                                                                        |
 | An answer that belongs to another call                         | Refused                                                                                           |
 | Guessing speech from the size of packets                       | All sound has one size. Without our setting there were 60 sizes in 3 seconds                      |
-| Reading the relay's traffic                                    | No usernames and none of the words of the check. The names of the logins are random               |
+| Reading the relay's traffic                                    | No usernames and none of the words of the check. The names of the logins say nothing              |
 | Damaged descriptions, hundreds of them                         | Refused, or cleaned to something valid                                                            |
 
 ### Privacy
@@ -50,14 +50,29 @@
 - The contact never sees your address, because every call goes through the relay.
 - The line about a call stays on the device, follows the timer of the chat, and is not in backups.
 
+### Findings that were sent to us
+
+On 26 December 2026 we got a written reading of the source, with eight findings. **It is not the review that the gate needs.** It says so itself: questions 1 and 2 are not answered with "holds" but left for "a qualified WebRTC/protocol reviewer", nothing was run, and it does not name an author or a commit. Every finding was checked against the code:
+
+| Finding                                                    | Result                                                                                                                                                                                                                                                                            |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Updates that arrive together can overlap                   | **Right, and fixed.** The older one could win, and Chrome answered the second offer with another offer. The repair of a connection could fail, but nobody could listen                                                                                                            |
+| The relay's limit is not for an account                    | **Right, and fixed.** Every login had a new random name, and coturn counts by that. Now the logins of an account share one for up to 6 hours. The relay can connect them for that long. Tried with our server, not with coturn                                                    |
+| The keys of the contact are read again after decryption    | **No way to use it:** reading a message and accepting new keys wait for each other. That was easy to break by accident, so the call is now also dropped if the keys are not those that protected the message                                                                      |
+| An address that calls itself a relay may be something else | **True, but the browser never connects to it directly.** Only our relay sends there, so nobody learns an address, which a new test shows. The rule belongs at the relay, and it may now send only to itself in all our settings. The app cannot check it, as it only knows a name |
+| The check needs a version, roles and a random number       | **Open.** A change to the check is a change to the protocol, so it waits for the reviewer of question 1                                                                                                                                                                           |
+| Call numbers that are used again                           | No change. An old message cannot be played again, and a contact who uses a number twice only makes it ring again, 6 times a minute at most. The check also names both people                                                                                                      |
+| The microphone is on before the other side accepts         | On purpose, and only after a press on the call button. So nobody is called in vain when the microphone does not work. Nothing is sent before the check                                                                                                                            |
+| The constant size of sound was only read, not measured     | It is measured at the relay, in Chrome and Firefox: "all sound packets have one size"                                                                                                                                                                                             |
+
 ## Tests
 
 | Kind                                        | Result                                                                                                                        |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Unit and server                             | 1,091 passed, 31 skipped as before: some only make sense without a passphrase, and one needs Linux                            |
-| Browser, all                                | 165 passed in Chrome 159, 13 of them for calls                                                                                |
-| Browser, calls in Edge 159                  | 13 passed                                                                                                                     |
-| Browser, calls in Firefox 162               | 12 passed, 1 left out: refusing the microphone cannot be tried there. One of the 12 stops before the second change of network |
+| Unit and server                             | 1,094 passed, 31 skipped as before: some only make sense without a passphrase, and one needs Linux                            |
+| Browser, all                                | 168 passed in Chrome 159, 15 of them for calls                                                                                |
+| Browser, calls in Edge 159                  | 13 passed, before the two newest tests                                                                                        |
+| Browser, calls in Firefox 162               | 14 passed, 1 left out: refusing the microphone cannot be tried there. One of the 14 stops before the second change of network |
 | Browser, calls through coturn               | Sound and video passed in Chrome over UDP, TCP and TLS, and in Firefox over UDP and TCP                                       |
 | Types, ESLint, Prettier, search for secrets | Clean                                                                                                                         |
 
