@@ -110,6 +110,7 @@ and small controls in the Lab that only turn paler. More motion would make the a
 - **Cost of a model in the browser:** a download of many megabytes, WebAssembly or the graphics card, and changes to the security policy. Results differ between devices.
 - **Cheaper alternative:** help without a model, for example a warning about a link whose address differs from its text. It should then not be called AI.
 - **Recommendation:** define one task and how to measure it, then make a small trial.
+- **Status, 26 December 2026:** a [plan](AEGIS_INTELLIGENCE_PLAN.md) names search by meaning as this task. The owner approved it. Only a search with fixed rules is built, without AI. The "gap" above describes the day it was written.
 
 ### 9 and 10. Installing, and use without a connection
 
