@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import express, { type ErrorRequestHandler, type Express, type Request } from 'express';
@@ -411,9 +411,12 @@ export function createHttpApi(options: HttpApiOptions): Express {
     if (!config.relay) throw new ApiError(403, 'calls_off');
     limit('relay', userId);
     const { urls, secret } = config.relay;
-    // The form that coturn expects with "use-auth-secret". It does not say who asked.
+    // The form that coturn expects with "use-auth-secret". It limits by what comes after the time, so
+    // that stays the same for an account, but not for longer than a login lasts. It names nobody.
     const end = Math.floor((Date.now() + config.relayLoginMs) / 1000);
-    const username = `${String(end)}:${randomBytes(8).toString('hex')}`;
+    const period = Math.floor(Date.now() / config.relayLoginMs);
+    const name = createHmac('sha256', secret).update(`name ${String(period)} ${String(userId)}`);
+    const username = `${String(end)}:${name.digest('hex').slice(0, 16)}`;
     const credential = createHmac('sha1', secret).update(username).digest('base64');
     log('relay_login');
     res.json({ urls, username, credential });

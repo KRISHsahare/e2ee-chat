@@ -55,10 +55,25 @@ describe('a login for the relay', () => {
     expect(hours).toBeGreaterThan(5.9);
     expect(hours).toBeLessThanOrEqual(6);
     expect(credential).toBe(createHmac('sha1', SECRET).update(username).digest('base64'));
-    const [, next] = await ask(alice, 'POST', '/api/calls/relay');
-    expect((next as { username: string }).username).not.toBe(username);
     // Neither who asked, nor what they got.
-    expect(logs).toEqual(['{"event":"relay_login"}', '{"event":"relay_login"}']);
+    expect(logs).toEqual(['{"event":"relay_login"}']);
+  });
+
+  it('has the same name for all logins of an account, so that the relay can limit them', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 25, 5, 30), toFake: ['Date'] });
+    const address = await start();
+    const [alice, bob] = [await Client.start(address, 'alice'), await Client.start(address, 'bob')];
+    const name = async (client: Client) => {
+      const [, body] = await ask(client, 'POST', '/api/calls/relay');
+      return (body as { username: string }).username.split(':')[1];
+    };
+    const first = await name(alice);
+    vi.setSystemTime(Date.UTC(2026, 11, 25, 5, 50));
+    expect(await name(alice)).toBe(first);
+    expect(await name(bob)).not.toBe(first);
+    // The relay cannot follow anybody for longer than a login lasts.
+    vi.setSystemTime(Date.UTC(2026, 11, 25, 6, 10));
+    expect(await name(alice)).not.toBe(first);
   });
 
   it('is only for those who are logged in, and not without end', async () => {

@@ -58,7 +58,7 @@ configs:
       no-multicast-peers
       no-rfc5780
       no-software-attribute
-      user-quota=8
+      user-quota=30
       total-quota=200
       denied-peer-ip=0.0.0.0-255.255.255.255
       allowed-peer-ip=${RELAY_IP}

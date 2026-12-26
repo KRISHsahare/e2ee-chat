@@ -95,7 +95,7 @@ With Docker, set `DOMAIN`, `MESSAGE_DAYS`, `MAX_DATABASE_MB`, `MAX_FILES_MB` and
 
 **To try calls on real phones,** follow [TEST_SERVER_GUIDE.md](TEST_SERVER_GUIDE.md). It has ready files for one server that exists for some days.
 
-**Leave them off.** Nobody independent has reviewed them. The settings below were tried with coturn 4.19.2 in Docker on one computer, over UDP, TCP and TLS. **A public server was not tried.**
+**Leave them off.** Nobody independent has reviewed them. Settings like these were tried with coturn 4.19.2 in Docker on one computer, over UDP, TCP and TLS. **A public server was not tried, and neither was `user-quota` since it counts for an account.**
 
 1. Set up [coturn](https://github.com/coturn/coturn) on a machine or network that cannot reach the database or other internal services, and keep it updated. A firewall is the safe limit, because the relay's own list of forbidden addresses had faults in 2026.
 2. Its settings:
@@ -103,6 +103,8 @@ With Docker, set `DOMAIN`, `MESSAGE_DAYS`, `MAX_DATABASE_MB`, `MAX_FILES_MB` and
    ```ini
    listening-port=3478
    tls-listening-port=5349
+   listening-ip=<public IPv4 address of the relay>
+   relay-ip=<the same>
    min-port=49160
    max-port=49260
    realm=relay.example
@@ -114,24 +116,15 @@ With Docker, set `DOMAIN`, `MESSAGE_DAYS`, `MAX_DATABASE_MB`, `MAX_FILES_MB` and
    no-multicast-peers
    no-rfc5780
    no-software-attribute
-   user-quota=8
+   user-quota=30
    total-quota=200
-   denied-peer-ip=0.0.0.0-0.255.255.255
-   denied-peer-ip=10.0.0.0-10.255.255.255
-   denied-peer-ip=100.64.0.0-100.127.255.255
-   denied-peer-ip=127.0.0.0-127.255.255.255
-   denied-peer-ip=169.254.0.0-169.254.255.255
-   denied-peer-ip=172.16.0.0-172.31.255.255
-   denied-peer-ip=192.168.0.0-192.168.255.255
-   denied-peer-ip=198.18.0.0-198.19.255.255
-   denied-peer-ip=::1
-   denied-peer-ip=::ffff:0:0-::ffff:ffff:ffff
-   denied-peer-ip=64:ff9b::-64:ff9b::ffff:ffff
-   denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
-   denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+   denied-peer-ip=0.0.0.0-255.255.255.255
+   allowed-peer-ip=<public IPv4 address of the relay>
    ```
 
-   **Do not add `denied-peer-ip=::`.** coturn then refuses every address, also its own, and no call connects. The relay needs its own public address, because both sides of a call meet there.
+   **The relay may send to its own address and nowhere else,** because both sides of a call always use this relay. So nobody can use it to reach something else, not even with an address that they invent. With several relays, each needs the addresses of the others as well.
+
+   `user-quota` counts for one account, for up to 6 hours. A call takes up to three places at the relay, one for each address in `RELAY_URLS`, and after a change of network the old ones stay for some minutes.
 
 3. Open port 3478 for UDP and TCP, the port for TLS, and the relay's range of UDP ports.
 4. Here, set `CALLS=on`, `RELAY_URLS=turn:relay.example:3478,turns:relay.example:5349?transport=tcp` and `RELAY_SECRET`.

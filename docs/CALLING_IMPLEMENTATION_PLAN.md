@@ -55,6 +55,8 @@ Camera permission and policy, turning it on and off, own picture, layout for wid
 
 ## Stage 3: groups of up to 4
 
+The design is in the [decision for group calls](GROUP_CALLING_DECISION.md), approved on 26 December 2026. Building waits for the gates of part 8B.
+
 Several `CallSession`s side by side, who takes part from the signed list, joining later, leaving, removal during a call, and missing pairs. Measure on a weak phone first. If 4 is too much, the limit is 3.
 
 ## Stage 4: SFU

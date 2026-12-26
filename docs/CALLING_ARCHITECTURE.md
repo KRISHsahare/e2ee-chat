@@ -159,7 +159,7 @@ A browser may remember the permission. That is comfortable, and [a risk](CALLING
 
 ## 11. ICE renegotiation
 
-- `update` carries a new description with a number that goes up. Older numbers are ignored.
+- `update` carries a new description with a number that goes up. Older numbers are ignored, also when two arrive together.
 - **Only the caller sends offers.** Whoever was called asks for one with `restart`. So two can never cross.
 - **The fingerprint must stay the same for the whole call.** An `update` with another one ends it. So the identity check stays valid.
 - An `update` never turns on a microphone or camera.
@@ -182,15 +182,15 @@ Without a relay in the server's settings there are no calls.
 
 **Ways to the relay,** in this order: UDP, TCP, and TLS. On port 443, TLS also works in networks that allow only web traffic, but the relay then needs an address of its own. The [test server](TEST_SERVER_GUIDE.md) uses port 5349, so such networks can still block it.
 
-**Login for the relay.** `POST /api/calls/relay`, for logged-in users and with a rate limit. The server makes a name and a password that are valid for some hours, in the form that coturn understands (`use-auth-secret`, an HMAC with a secret that both servers know). **The name is the end time and a random number, never the username.** Anyone who can log in can use the relay for up to that time, so it has limits for speed and number.
+**Login for the relay.** `POST /api/calls/relay`, for logged-in users and with a rate limit. The server makes a name and a password that are valid for some hours, in the form that coturn understands (`use-auth-secret`, an HMAC with a secret that both servers know). **The name is the end time and a number that only the server can connect with an account, never the username.** The number stays the same for up to 6 hours, because the relay counts its limits by it. Anyone who can log in can use the relay for up to that time, so it has limits for speed and number.
 
 **Rules for the relay:**
 
-- Its own container, no access to the database or to internal addresses. `denied-peer-ip` for all private ranges, for IPv4, IPv6 and IPv4 written as IPv6, **and a firewall besides**. In 2026 coturn had several faults that got around this very list ([advisories](https://github.com/coturn/coturn/security/advisories)).
+- Its own container, no access to the database or to internal addresses. It may send only to its own address (`denied-peer-ip` for everything, `allowed-peer-ip` for itself), **and there is a firewall besides**. In 2026 coturn had several faults that got around such rules ([advisories](https://github.com/coturn/coturn/security/advisories)).
 - No admin page, no command line, no mobility feature. Fixed version, and updates within days. 19 advisories were published in 2026.
 - Logs only errors, and keeps nothing on disk.
 
-**The [test server](TEST_SERVER_GUIDE.md) differs on purpose:** chat and relay share one machine, there is no second firewall between them, and the log of the relay is on its disk. In return, its relay may send to its own address and nowhere else. That is acceptable for some days with invented accounts, not for a real service.
+**The [test server](TEST_SERVER_GUIDE.md) differs on purpose:** chat and relay share one machine, there is no second firewall between them, and the log of the relay is on its disk. That is acceptable for some days with invented accounts, not for a real service.
 
 **Cost, our estimate:** a voice call through the relay moves about 100 MB in an hour, a video call with 1 Mbit/s about 1.8 GB. Both people use the relay, so it carries everything twice in and twice out.
 
@@ -205,6 +205,8 @@ One line in the chat: "Voice call, 12 minutes" or "Missed video call".
 - **No recording.** AEGIS has no such function. It cannot stop the other person from recording, and must not claim it.
 
 ## 15. Group call architecture
+
+**The newer and longer text is the [decision for group calls](GROUP_CALLING_DECISION.md)** of 26 December 2026, with its [threat model](GROUP_CALLING_THREAT_MODEL.md). Nothing of it is built.
 
 **Stage 3: a mesh of at most 4 people.** Everyone has a connection to everyone. Each is a call between two people as described above, with its own certificate and its own identity check, and `call` messages carry the group and its newest change, like all group messages.
 

@@ -37,9 +37,9 @@ The calls trust the chat: whoever can forge a chat message can forge a call. **T
 | Order | What                                                                                                      | Lines | Why                                                             |
 | ----- | --------------------------------------------------------------------------------------------------------- | ----- | --------------------------------------------------------------- |
 | 1     | [Decision](CALLING_PROTOCOL_DECISION.md), sections "Recommendation" and "One gap"                         |       | The idea, and why no second encryption                          |
-| 2     | [`calls/link.ts`](../apps/web/src/calls/link.ts)                                                          | 286   | **The connection and the check. The heart of it**               |
+| 2     | [`calls/link.ts`](../apps/web/src/calls/link.ts)                                                          | 294   | **The connection and the check. The heart of it**               |
 | 3     | [`client/call-content.ts`](../apps/web/src/client/call-content.ts)                                        | 248   | Checks what a contact sends before the browser's parser gets it |
-| 4     | [`calls/calls.ts`](../apps/web/src/calls/calls.ts)                                                        | 788   | The steps of a call, times, repair, and the one end             |
+| 4     | [`calls/calls.ts`](../apps/web/src/calls/calls.ts)                                                        | 789   | The steps of a call, times, repair, and the one end             |
 | 5     | [`client/chat-client.ts`](../apps/web/src/client/chat-client.ts): `callIdentity`, `sendCall`, `#hearCall` |       | Where the keys come from that the check compares                |
 | 6     | [`http-api.ts`](../apps/server/src/http-api.ts): `/api/calls/relay`                                       |       | The login for the relay                                         |
 | 7     | [Relay settings](DEPLOYMENT.md#calls) and [`compose.relay.yaml`](../compose.relay.yaml)                   |       | What the relay may reach                                        |
@@ -52,6 +52,7 @@ The calls trust the chat: whoever can forge a chat message can forge a call. **T
 
 - We rely on the DTLS connection to bind the check to this connection. It names no fingerprint and uses no exporter. Is that enough?
 - It has no version, and does not say who called whom. Can one side's text ever be used for the other, or for another purpose?
+- A reader of the source suggested to add a version, the roles of both and a random number to the check. We changed nothing before you have looked at it. Would it close anything?
 - **We know of one leak:** whoever is connected by mistake or by an attack learns the username and the public keys of the other side, before the refusal. How bad is that?
 - Is there a way to be `verified` on one side only, and to gain something from it?
 
@@ -74,14 +75,14 @@ The calls trust the chat: whoever can forge a chat message can forge a call. **T
 `#invited`, `#take`, `#update`, `#endedByThem`, `#end`.
 
 - A late or repeated invitation, two calls at once, an answer after the end, updates in the wrong order
-- `#hearCall` looks up the keys of the contact **after** the message was decrypted. Can they change in between, so that the check compares other keys than those that protected the message?
+- `#hearCall` looks up the keys of the contact after the message was decrypted, and drops the call if they are not those that protected it. Is that enough?
 - The server's clock decides if an invitation is too old. What can a lying server do beyond ringing for nothing?
 - Is there any path where a microphone or camera is on without a press on a button, or stays on after the end?
 
 ### 5. Is the relay a way into something else?
 
 - Anyone with an account gets a login that is valid for 6 hours, and sign-up is open. Are the limits enough?
-- The usual settings use a list of forbidden addresses. The test server allows only the relay's own address. Is the second one better for everyone?
+- The relay may send only to its own address, as both sides use the same relay. Is there a way around it?
 
 ## Attacks you can run
 

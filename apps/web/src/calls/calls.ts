@@ -610,6 +610,7 @@ export class Calls {
     run.number = number;
     await this.#use(run, async (link) => {
       link.renew(await this.#line.relayLogin());
+      if (number !== run.number) return; // A newer one came in the meantime.
       const answer = await link.answer(description);
       if (!isOver(run) && number === run.number) {
         this.#send(run, { do: 'update', number, kind: 'answer', description: answer });
