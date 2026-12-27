@@ -394,7 +394,7 @@ test('phones: Enter starts a new line, and an open chat shows that it is offline
   await expect(yara.locator('.connection-pill p')).toBeVisible();
   await input.fill('Later');
   await yara.getByRole('button', { name: 'Send', exact: true }).tap();
-  await expect(message(yara, 'Later')).toContainText('Sending');
+  await expect(message(yara, 'Later')).toContainText('Waiting for a connection');
   await yara.unroute('**/api/**');
   await expect(message(yara, 'Later')).toContainText(ARRIVED, { timeout: 15_000 });
   await expect(yara.locator('.connection-pill p')).toHaveCount(0);

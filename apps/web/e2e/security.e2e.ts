@@ -72,6 +72,8 @@ test('a passphrase encrypts the chats, and the app asks for it', async ({ browse
   await expect(nora.getByRole('heading', { name: 'Locked' })).toBeVisible();
   await expect(nora.getByLabel('Passphrase')).toBeFocused();
   await expect(nora.getByText('blue pot')).toHaveCount(0);
+  expect(await nora.content()).not.toContain('An unfinished thought');
+  expect(await stored(nora)).not.toContain('An unfinished thought');
   await openChat(omar, 'sec_nora');
   await send(omar, 'Found it');
   await expect(message(omar, 'Found it')).toContainText('Sent');
@@ -82,7 +84,7 @@ test('a passphrase encrypts the chats, and the app asks for it', async ({ browse
   await nora.reload();
   await unlock(nora);
   await expect(message(nora, 'Found it')).toBeVisible();
-  await expect(nora.getByLabel('Message to sec_omar')).toHaveValue('');
+  await expect(nora.getByLabel('Message to sec_omar')).toHaveValue('An unfinished thought');
   await nora.getByRole('link', { name: 'Security 1 new' }).click();
   await expect(nora.getByText('A wrong passphrase was entered')).toBeVisible();
   await expect(nora.getByRole('link', { name: 'Security', exact: true })).toBeVisible();

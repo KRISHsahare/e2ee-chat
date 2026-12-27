@@ -17,6 +17,8 @@ export type SessionState =
   | { name: 'open-elsewhere'; username: string }
   /** The browser's storage could not be opened. */
   | { name: 'failed' }
+  /** A newer version of the app has changed the stored data. */
+  | { name: 'newer-data' }
   /** Everything stored is encrypted, and the passphrase was not entered yet. */
   | { name: 'locked'; client: ChatClient }
   | { name: 'ready'; client: ChatClient }
@@ -50,8 +52,7 @@ export class Session {
     try {
       await this.#openSaved();
     } catch (error) {
-      console.error(error);
-      this.#setState({ name: 'failed' });
+      this.#failToOpen(error);
     }
   }
 
@@ -78,12 +79,8 @@ export class Session {
       await this.#open(username);
     } catch (error) {
       // The other tab has a newer version of the app, and has updated the data for it.
-      if (error instanceof DOMException && error.name === 'VersionError') {
-        location.reload();
-        return;
-      }
-      console.error(error);
-      this.#setState({ name: 'failed' });
+      if (isNewerData(error)) location.reload();
+      else this.#failToOpen(error);
     }
   }
 
@@ -100,8 +97,7 @@ export class Session {
       if (this.#isTakenOver) this.#setState({ name: 'open-elsewhere', username });
       else await this.#open(username);
     } catch (error) {
-      console.error(error);
-      this.#setState({ name: 'failed' });
+      this.#failToOpen(error);
     }
   }
 
@@ -274,8 +270,16 @@ export class Session {
     });
   }
 
+  #failToOpen(error: unknown): void {
+    console.error(error);
+    this.#setState({ name: isNewerData(error) ? 'newer-data' : 'failed' });
+  }
+
   #setState(state: SessionState): void {
     this.#state = state;
     for (const listener of this.#listeners) listener();
   }
 }
+
+const isNewerData = (error: unknown) =>
+  error instanceof DOMException && error.name === 'VersionError';

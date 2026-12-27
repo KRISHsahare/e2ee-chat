@@ -295,7 +295,8 @@ itPlain(
 /** Rewrites a database as the version before left it. */
 async function toVersion5(name: string): Promise<void> {
   const raw = await openDB(`e2ee-chat:${name}`);
-  const stores = [...raw.objectStoreNames].filter((store) => store !== 'later');
+  const isNewer = (store: string) => store === 'later' || store === 'drafts';
+  const stores = [...raw.objectStoreNames].filter((store) => !isNewer(store));
   const content = new Map<string, { keys: IDBValidKey[]; values: Record<string, unknown>[] }>();
   for (const store of stores) {
     content.set(store, {

@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from 'react';
+import { APP_NAME } from './Brand.tsx';
 
 /** A whole page with one message and what to do about it. */
 export function Notice({ title, children }: { title: string; children: ReactNode }) {
@@ -17,16 +18,35 @@ export function ReloadNotice() {
         Your account and messages are still in this browser. If reloading does not help, check that
         the disk is not full, and that this is not a private window.
       </p>
-      <button
-        type="button"
-        className="button"
-        onClick={() => {
-          location.reload();
-        }}
-      >
-        Reload
-      </button>
+      <ReloadButton />
     </Notice>
+  );
+}
+
+/** The chats here were opened with a newer version, and this page cannot read them safely. */
+export function NewerDataNotice() {
+  return (
+    <Notice title="This page is too old">
+      <p>
+        Your chats were opened with a newer version of {APP_NAME}. They are still in this browser.
+        Connect to the internet and reload.
+      </p>
+      <ReloadButton />
+    </Notice>
+  );
+}
+
+function ReloadButton() {
+  return (
+    <button
+      type="button"
+      className="button"
+      onClick={() => {
+        location.reload();
+      }}
+    >
+      Reload
+    </button>
   );
 }
 

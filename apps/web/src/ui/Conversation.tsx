@@ -336,6 +336,7 @@ export function Conversation({
                     message={message}
                     startsGroup={startsGroup(previous, message)}
                     us={client.username}
+                    isOffline={status !== 'online'}
                     onSendAgain={canSend ? sendAgain : undefined}
                     onReply={canSend ? reply : undefined}
                     onReact={canSend ? react : undefined}

@@ -7,6 +7,9 @@ import { DeleteAccount } from './DeleteAccount.tsx';
 import { Icon } from './Icon.tsx';
 import { PageHeader } from './PageHeader.tsx';
 import { NotificationSettings, PrivacySettings, ProfileSettings } from './Preferences.tsx';
+import { useStorage } from './storage.ts';
+import { describeSize } from './texts.ts';
+import { APP_NAME } from './Brand.tsx';
 import {
   PREFERENCES_LINK,
   PRIVACY_LINK,
@@ -34,6 +37,7 @@ interface SettingsProps {
 export function Settings({ client, view, onDeleteAccount }: SettingsProps) {
   const settings = useSettings(client);
   const hasPassphrase = useHasPassphrase(client);
+  const storage = useStorage();
   const [theme, setTheme] = useState(savedTheme);
   const deleteDialog = useRef<HTMLDialogElement>(null);
 
@@ -122,6 +126,17 @@ export function Settings({ client, view, onDeleteAccount }: SettingsProps) {
               Open security
             </a>
           </section>
+          {storage && (
+            <section>
+              <h3>Storage</h3>
+              <p>
+                {APP_NAME} uses about {describeSize(storage.usage)} in this browser.{' '}
+                {storage.isKept
+                  ? 'The browser agreed to keep it, even if space runs low.'
+                  : 'If space runs low, the browser may delete it, together with your keys.'}
+              </p>
+            </section>
+          )}
           <section>
             <h3>What the encryption does not hide</h3>
             <ul className="limits">

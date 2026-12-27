@@ -245,6 +245,7 @@ export async function applyTimer(
   if (old && old.at >= at) return false;
   await timers.put({ chat, at, ...rest });
   const { expiresIn, by } = rest;
+  if (expiresIn !== null) await tx.objectStore('drafts').delete(chat);
   if ((old?.expiresIn ?? null) === expiresIn) return true;
   const event = { kind: 'timer', by, expiresIn } as const;
   await addEvent(tx, chat, `event:${crypto.randomUUID()}`, event, isUnread);

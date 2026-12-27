@@ -10,7 +10,6 @@ import { CallView } from './Call.tsx';
 import { CallsContext, useCall, useCalls } from './calls.ts';
 import { Chat } from './Chat.tsx';
 import { isStillMuted } from './ChatOptions.tsx';
-import { forgetDraft } from './Composer.tsx';
 import { type Command, CommandPalette, PALETTE_KEYS, isPaletteKey } from './CommandPalette.tsx';
 import { Contacts } from './Contacts.tsx';
 import { CopyButton } from './CopyButton.tsx';
@@ -178,6 +177,7 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
   useEffect(() => {
     const wake = () => {
       if (document.visibilityState === 'visible') client.wake();
+      else void client.saveDrafts(); // The page may be closing.
     };
     addEventListener('online', wake);
     document.addEventListener('visibilitychange', wake);
@@ -243,7 +243,6 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
 
   const deleteChat = async (chat: string, remove: Promise<void>) => {
     await remove;
-    forgetDraft(chat);
     deleted.current = chat;
     const current = parseRoute(location.hash);
     if (current.name === 'chat' && current.peer === chat) location.hash = HOME_LINK;
@@ -466,13 +465,15 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
             <div className="failure" role="alert">
               <p>
                 There is a new version of the app. Reload to send and receive again. Waiting
-                messages are kept, unsent text is not.
+                messages are kept. So is unsent text, except where messages disappear.
               </p>
               <button
                 type="button"
                 className="button"
                 onClick={() => {
-                  location.reload();
+                  void client.saveDrafts().then(() => {
+                    location.reload();
+                  });
                 }}
               >
                 Reload

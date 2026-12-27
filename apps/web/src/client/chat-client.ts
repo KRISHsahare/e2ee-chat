@@ -138,6 +138,8 @@ const RETRY_DELAY_MS = 10_000;
 const OLD_PREKEY_RETRY_MS = 60 * 60_000;
 /** How often we look whether keys are old enough to be replaced or deleted. */
 const UPKEEP_INTERVAL_MS = 60 * 60_000;
+/** While someone writes, unsent text is saved this often. */
+const SAVE_DRAFTS_MS = 500;
 /** Enough for any backup that a browser could have made. */
 const MAX_BACKUP_BYTES = 256 * 1024 * 1024;
 /** How often we tell that we are writing, and how long we believe it of others. */
@@ -298,6 +300,11 @@ export class ChatClient {
   readonly #downloads = new Map<number, Promise<Bytes>>();
   readonly #closing = new AbortController();
   #expiryTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Unsent text, by chat. */
+  readonly #drafts = new Map<string, string>();
+  readonly #unsavedDrafts = new Set<string>();
+  #draftsTimer: ReturnType<typeof setTimeout> | undefined;
+  #draftsSaved: Promise<void> = Promise.resolve();
   #revision = 0;
   readonly #revisions = new Map<string, number>();
   #status: ConnectionStatus = 'offline';
@@ -332,7 +339,9 @@ export class ChatClient {
 
   /** Opens this user's local data. It may not have an account yet. */
   static async open(options: ChatClientOptions): Promise<ChatClient> {
-    return new ChatClient(options, await KeyStore.open(options.username));
+    const client = new ChatClient(options, await KeyStore.open(options.username));
+    if (!client.isLocked) await client.#loadDrafts();
+    return client;
   }
 
   /** Whether this device already holds the user's keys. */
@@ -651,6 +660,7 @@ export class ChatClient {
   async unlock(passphrase: string): Promise<void> {
     const failed = await this.#store.vault.unlock(passphrase);
     if (failed > 0) await this.#record('wrong-passphrase', { count: failed });
+    await this.#loadDrafts();
   }
 
   /** Encrypts everything stored on this device except private keys, which cannot be. */
@@ -945,6 +955,48 @@ export class ChatClient {
     await this.sendFile(to, { ...details, content }, text, { isForwarded: true });
   }
 
+  async #loadDrafts(): Promise<void> {
+    try {
+      for (const { chat, text } of await this.#store.drafts()) this.#drafts.set(chat, text);
+    } catch (error) {
+      this.#report(error); // The chats matter more.
+    }
+  }
+
+  /** What was written in a chat and not sent. */
+  draft(chat: string): string {
+    return this.#drafts.get(chat) ?? '';
+  }
+
+  /** Keeps unsent text, also after a restart. An empty text is deleted at once. */
+  setDraft(chat: string, text: string): void {
+    if (text === this.draft(chat)) return;
+    this.#unsavedDrafts.add(chat);
+    if (text === '') {
+      this.#drafts.delete(chat);
+      void this.saveDrafts();
+      return;
+    }
+    this.#drafts.set(chat, text);
+    this.#draftsTimer ??= setTimeout(() => void this.saveDrafts(), SAVE_DRAFTS_MS);
+  }
+
+  /** Saves at once what was written last, for example before the page closes. Never throws. */
+  saveDrafts(): Promise<void> {
+    clearTimeout(this.#draftsTimer);
+    this.#draftsTimer = undefined;
+    const changed = Array.from(this.#unsavedDrafts, (chat) => ({ chat, text: this.draft(chat) }));
+    this.#unsavedDrafts.clear();
+    if (changed.length > 0) {
+      this.#draftsSaved = this.#draftsSaved
+        .then(() => this.#store.saveDrafts(changed))
+        .catch((error: unknown) => {
+          this.#report(error);
+        });
+    }
+    return this.#draftsSaved;
+  }
+
   /** Seconds that messages in a chat stay, or null if they are not deleted. */
   async timer(chat: string): Promise<number | null> {
     return this.#store.timer(chat);
@@ -1231,6 +1283,7 @@ export class ChatClient {
       await this.#store.deleteConversation(username);
       await this.#store.setRelation(username, 'declined');
     });
+    this.setDraft(username, '');
     this.#changed(username);
     this.#sendOutbox(); // Our other devices have to know.
   }
@@ -1537,6 +1590,7 @@ export class ChatClient {
    */
   async deleteConversation(peer: string): Promise<void> {
     await this.#oneAtATime(() => this.#store.deleteConversation(peer));
+    this.setDraft(peer, '');
     this.#changed(peer);
     await this.#afterDelete();
   }
@@ -1631,7 +1685,7 @@ export class ChatClient {
     this.#retryNow();
     await Promise.all([this.#reconnectLoop, this.#outboxLoop, this.#filesLoop]);
     await Promise.allSettled(this.#downloads.values());
-    await Promise.all([this.#lastTask, this.#lastBlocks]);
+    await Promise.all([this.#lastTask, this.#lastBlocks, this.saveDrafts()]);
     this.#store.close();
   }
 
