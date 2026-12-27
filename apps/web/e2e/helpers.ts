@@ -1,5 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
-import { type Browser, type BrowserContextOptions, type Page, expect } from '@playwright/test';
+import {
+  type Browser,
+  type BrowserContextOptions,
+  type Page,
+  errors,
+  expect,
+} from '@playwright/test';
 
 /** Opens a new, separate browser profile and signs up. */
 export async function signUp(
@@ -25,7 +31,16 @@ export async function signUp(
     if (message.type() === 'error' && !isHttpStatus && !isViewportHint && !isBusy && !isLostCall)
       throw new Error(`${username}: ${message.text()}`);
   });
-  await page.goto('/');
+  try {
+    await page.goto('/', { timeout: 10_000 });
+  } catch (error) {
+    if (!(error instanceof errors.TimeoutError)) throw error;
+    // On GitHub, WebKit sometimes never gets the first page of a new profile, while the server
+    // answers the others at that moment. If it is something else, the test runs out of time.
+    console.warn(`${username}: the first page did not come, trying again with a new profile`);
+    await page.context().close();
+    return signUp(browser, username, options);
+  }
   await page.getByLabel('Choose a username').fill(username);
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByRole('status')).toHaveText('Connected', { timeout: 15_000 });

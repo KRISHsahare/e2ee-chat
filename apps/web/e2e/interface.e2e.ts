@@ -529,6 +529,8 @@ test('changes that cannot be stored are reported, and nothing is lost', async ({
   await expect(hugo.getByRole('link', { name: /iris/ })).toHaveCount(0);
   await expect(hugo.getByRole('navigation', { name: 'Conversations' })).toBeFocused();
 
+  // The app logs in again, and a search in that moment can still use the old login.
+  await expect(hugo.getByRole('status')).toHaveText('Connected');
   // If the browser cannot delete its part, that can be repeated, although the server is done.
   await openChat(hugo, 'iris');
   await send(hugo, 'Still here');
