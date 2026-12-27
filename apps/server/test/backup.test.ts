@@ -19,6 +19,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { type Storage, checkBackup, createBackup, restoreBackup } from '../src/backup.ts';
+import { LIMITS } from '../src/config.ts';
 import { openDatabase } from '../src/database.ts';
 import { type ChatServer, createChatServer } from '../src/server.ts';
 import { Client, ORIGIN, fromBase64, toBase64 } from './client.ts';
@@ -111,7 +112,8 @@ it('is complete and consistent while the server is busy, and nobody is refused',
   const done = new AbortController();
   let sent = 0;
   const writing = (async () => {
-    while (!done.signal.aborted) {
+    // Bob is not there, and only so many messages may wait for him. A slow backup must not reach that.
+    while (!done.signal.aborted && sent < LIMITS.queuedPerPair / 2) {
       expect(await alice.send('bob', randomBytes(100))).toMatchObject({ type: 'queued' });
       sent += 1;
     }
