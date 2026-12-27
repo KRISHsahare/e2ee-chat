@@ -1,6 +1,6 @@
 # AEGIS as an installed app: threat model
 
-- **Status: written on 27 December 2026 for a [plan](PWA_ARCHITECTURE.md). Only the drafts (APP-08) and the check for newer data (part of APP-06) are built, not the worker.** Nobody outside the project has reviewed it.
+- **Status: written on 27 December 2026 for a [plan](PWA_ARCHITECTURE.md), which is built since the same day.** Nobody outside the project has reviewed it.
 - It adds to the [threat model](THREAT_MODEL.md) of the app.
 
 ## The rules
@@ -65,6 +65,7 @@ A real improvement needs somebody else who publishes what the right code is, for
 
 - **Never send `Clear-Site-Data` with `"storage"`** to repair a broken worker. It would delete the keys and chats of everyone. The emergency worker removes only the page's files.
 - **Going back to an older version** can lock people out, because their data is already newer. This is so today, and stays.
+- **If the worker has a fault,** set `OFFLINE_PAGES=off` and restart ([how](DEPLOYMENT.md#removing-the-kept-page)). It leaves each browser the next time AEGIS is opened there with a connection.
 - If a server was hacked: repair it, deliver the emergency worker or a new one, raise `oldestApp`, and tell people to open AEGIS once and to compare their safety numbers. **Code that ran before may have copied keys.** No cache rule can undo that.
 
 ## What we do not claim

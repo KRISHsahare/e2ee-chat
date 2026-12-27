@@ -1,19 +1,19 @@
 # AEGIS as an installed app: architecture
 
-- **Status: a plan of 27 December 2026. The owner approved P1 to P10 on the same day.** Step 1 is built: drafts, clearer texts and the check for space. The page still does not open without a connection, and nothing can be installed yet.
+- **Status: a plan of 27 December 2026. The owner approved P1 to P10 on the same day.** **Steps 1 to 3 are built,** see the [report](PWA_IMPLEMENTATION_REPORT.md). Step 4, real devices, is open. Where the build differs from the plan, it says so below.
 - It belongs together with the [offline behaviour](OFFLINE_BEHAVIOR.md) and the [threat model](PWA_THREAT_MODEL.md). In the [roadmap](AEGIS_IMPLEMENTATION_ROADMAP.md) this is PWA-01 and PWA-02.
 - "Worker" means a service worker: a small program of the page that the browser keeps, and that can answer when the server does not.
 
 ## In short
 
-1. **Most of it exists already.** Messages and files wait in the browser, are tried again, and survive a restart. What is missing is small: the page itself does not open without a connection, unsent text was lost with a reload (built since, as step 1), and nothing makes AEGIS installable.
+1. **Most of it exists already.** Messages and files wait in the browser, are tried again, and survive a restart. What was missing was small: the page itself did not open without a connection, unsent text was lost with a reload, and nothing made AEGIS installable.
 2. **The worker stays small and stupid.** It keeps the files of the page, and nothing else. It never sees a message, a key or a login.
 3. **The server is asked first, and the kept page is the reserve.** So a reload still brings the newest version, as today.
 4. **iPhones need care.** An app on the home screen has its own storage there, separate from Safari. Whoever installs after signing up finds an empty app.
 
 ## What exists, and what is missing
 
-| #   | Asked for              | Today                                                                                                                                         | To do                                                                   |
+| #   | Asked for              | Before                                                                                                                                        | To do                                                                   |
 | --- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | 1   | Installable            | No manifest. The page rules would block one (`default-src 'none'`)                                                                            | Manifest, one entry in the rules                                        |
 | 2   | Icons                  | One SVG                                                                                                                                       | Four PNG files made from it                                             |
@@ -75,7 +75,7 @@ flowchart LR
 | The icons and the manifest                      | Cache first, and refreshed with the page                                                    |
 | **Everything else, above all `/api` and `/ws`** | **Not touched.** The browser acts as without a worker                                       |
 
-- If the browser already knows that there is no network, the kept page comes at once.
+- **Changed while building:** the plan said that the kept page comes at once if the browser reports no network. That is left out. Without a network the request fails at once anyway, and a server on the same computer works without one.
 - It is registered only after an account is open in this browser. Visitors get none. Deleting the account removes the worker and the cache.
 - If registering fails, for example in a private window, the app works as today.
 - The cache needs about 0.8 MB.
@@ -95,20 +95,21 @@ It is a real loosening, but a small one. The app creates the policy right at the
 - `id`, `start_url` and `scope` are `/`. `display` is `standalone`. Name, colours and description as in `index.html`.
 - `launch_handler: focus-existing`, so that Chrome brings back the open window. AEGIS runs in one window at a time, and a second one would show "This chat is open in another tab". That text should say "window" too.
 - Icons as PNG: 192 and 512 pixels, 512 with a margin for round shapes (`maskable`), and 180 for iPhones (`apple-touch-icon`). Made once from `favicon.svg`, without a new dependency.
-- **No own "Install" button at first.** Only Chrome and Edge let a page open the question itself. A short help text in the settings says where to find it in each browser.
+- **Changed while building:** the plan had no own "Install" button at first. The owner then asked for install prompts. So the settings have one where the browser allows it, in Chrome and Edge. Elsewhere a short text says where to find it. No bar and no window asks by itself.
+- **The edges of phones** need no change in the code, as far as we can tell: without `viewport-fit=cover`, browsers keep the page away from the notch and the line at the bottom. A real phone has to confirm it.
 
 ## Cache invalidation
 
-| #   | Rule                                                                                                                                                             |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | **Server first for pages.** The cache decides only when there is no answer                                                                                       |
-| 2   | **All or nothing.** A new page is kept only after all its files are there. Until then the last complete version stays                                            |
-| 3   | **Only one version is kept.** Files that the kept page does not name are deleted                                                                                 |
-| 4   | **An outdated page removes the kept one before it reloads.** So a slow server cannot bring the same old page back                                                |
-| 5   | **Errors are never kept.** The server sends "not found" with `no-store`, and the worker loads files for its cache past the browser's ordinary cache              |
-| 6   | **`/sw.js` is always asked for again** (`no-cache`, and `updateViaCache: 'none'`). Browsers look for a new one whenever a page is opened                         |
-| 7   | **The worker holds no version of the app,** so it rarely changes. If it does, the new one takes over at once. That is safe because the pages do not depend on it |
-| 8   | **An emergency worker is ready before the first release:** it deletes the cache and itself. A test proves that it works                                          |
+| #   | Rule                                                                                                                                                                     |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | **Server first for pages.** The cache decides only when there is no answer                                                                                               |
+| 2   | **All or nothing.** A new page is kept only after all its files are there. Until then the last complete version stays                                                    |
+| 3   | **Only one version is kept.** Files that the kept page does not name are deleted                                                                                         |
+| 4   | **An outdated page removes the kept one before it reloads.** So a slow server cannot bring the same old page back                                                        |
+| 5   | **Errors are never kept.** The server sends "not found" with `no-store`, and the worker loads files for its cache past the browser's ordinary cache                      |
+| 6   | **`/sw.js` is always asked for again** (`no-cache`, and `updateViaCache: 'none'`). Browsers look for a new one whenever a page is opened                                 |
+| 7   | **The worker holds no version of the app,** so it rarely changes. If it does, the new one takes over at once. That is safe because the pages do not depend on it         |
+| 8   | **An emergency worker is ready before the first release:** it deletes the cache and itself. A test proves that it works. The server delivers it with `OFFLINE_PAGES=off` |
 
 ### Message formats and data
 
@@ -157,14 +158,14 @@ Sources: [MDN on installing](https://developer.mozilla.org/en-US/docs/Web/Progre
 | Step     | What                                                                            | Size | Depends on    |
 | -------- | ------------------------------------------------------------------------------- | ---- | ------------- |
 | 1, built | Drafts, "Waiting for a connection", a true message for newer data, full storage | S    | P6, P9        |
-| 2        | Manifest, icons, edges of phones, help for installing, the iPhone note          | S    | P7            |
-| 3        | The worker with its rules, tests and emergency version                          | M    | P1 to P5, P8  |
+| 2, built | Manifest, icons, edges of phones, help for installing, the iPhone note          | S    | P7            |
+| 3, built | The worker with its rules, tests and emergency version                          | M    | P1 to P5, P8  |
 | 4        | Real devices: iPhone, Android, Windows, Mac                                     | –    | Steps 2 and 3 |
 
 - Each step can be released alone. Step 1 is useful without the others.
 - **Step 1 changes the browser's database from version 6 to 7,** by adding one empty store. No data is changed. Afterwards an older app cannot open it.
 - **Step 3 can only be taken back with the emergency worker.** Removing the file alone would leave it on the devices.
-- The server gets two headers and new page rules. Its database, the message format and the encryption do not change.
+- The server gets two headers, new page rules and one setting, `OFFLINE_PAGES`. Its database, the message format and the encryption do not change.
 
 ### Tests
 

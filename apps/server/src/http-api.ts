@@ -625,10 +625,17 @@ export function createHttpApi(options: HttpApiOptions): Express {
     });
     // Their names change with their content, so browsers never have to ask again.
     app.use('/assets', express.static(join(webRoot, 'assets'), { immutable: true, maxAge: '1y' }));
+    // It would stay in the browsers, so it has to be asked for each time. The other one removes it.
+    app.get('/sw.js', (_req, res) => {
+      res.set('Cache-Control', 'no-cache');
+      const file = config.offlinePages ? 'sw.js' : 'sw-off.js';
+      res.sendFile(file, { root: webRoot, cacheControl: false });
+    });
     app.use(express.static(webRoot));
   }
 
   app.use((_req, res) => {
+    res.set('Cache-Control', 'no-store');
     res.status(404).json({ error: 'not_found' });
   });
 

@@ -1,10 +1,10 @@
 # What AEGIS does without a connection
 
-- **Status: a plan of 27 December 2026.** "Today" was checked in the code or tried. "New" is not built, unless it says so. The reasons are in the [architecture](PWA_ARCHITECTURE.md).
+- **Status: built on 27 December 2026,** and tried on one computer, not on a phone. "Before" is how it was without the kept page. The reasons are in the [architecture](PWA_ARCHITECTURE.md), the tests in the [report](PWA_IMPLEMENTATION_REPORT.md).
 
 ## What opens
 
-| Situation                                                        | Today                    | New                                                                                           |
+| Situation                                                        | Before                   | Now                                                                                           |
 | ---------------------------------------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------- |
 | The page is open, and the connection breaks                      | Works on                 | The same                                                                                      |
 | **The page is opened or reloaded, with an account**              | The browser's error page | **The chats,** as they were last seen, and "Offline" beside the name                          |
@@ -78,20 +78,21 @@ stateDiagram-v2
 
 - Sources: [MDN](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria), [WebKit](https://webkit.org/blog/14403/updates-to-storage-policy/).
 - **Browsers delete a site completely or not at all.** So keys, chats and waiting messages go together with the page. Nothing half remains.
-- AEGIS asks the browser to keep its data after signing up. That exists today. **New:** it asks once more after installing, because the answer can be better then. **Built:** the settings show the answer, and how much space AEGIS uses.
-- **Built:** before a file is stored, AEGIS compares its size with the free space that the browser names, and says if it does not fit. Browsers make this number inexact on purpose, so the error of the database still counts.
+- AEGIS asks the browser to keep its data after signing up. It asks once more in an installed app, because the answer can be better then. The settings show the answer, and how much space AEGIS uses.
+- Before a file is stored, AEGIS compares its size with the free space that the browser names, and says if it does not fit. Browsers make this number inexact on purpose, so the error of the database still counts.
 - A backup of the chats is the only protection against deletion. It does not bring back the account.
 
 ## What people read
 
-| Moment                               | Text                                                                                                                                   |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Message without a connection         | "Waiting for a connection"                                                                                                             |
-| Status                               | "Offline. Reconnecting soon", as today                                                                                                 |
-| Finding someone, signing up          | As today: "No connection to the server" and "Check your connection and try again"                                                      |
-| Not enough space                     | "There is not enough space in this browser for this."                                                                                  |
-| Data of a newer version              | "Your chats were opened with a newer version of AEGIS. They are still in this browser. Connect to the internet and reload."            |
-| iPhone, in Safari, before signing up | "On an iPhone, add AEGIS to the Home Screen first, and create your account there. An account made here does not come along."           |
-| iPhone, in Safari, with an account   | "This account lives in Safari. An app on the Home Screen would start empty. Open AEGIS at least once a week, or Safari may delete it." |
+| Moment                            | Text                                                                                                                                              |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Message without a connection      | "Waiting for a connection"                                                                                                                        |
+| Status                            | "Offline. Reconnecting soon", as today                                                                                                            |
+| Finding someone, signing up       | As today: "No connection to the server" and "Check your connection and try again"                                                                 |
+| Not enough space                  | "There is not enough space in this browser for this."                                                                                             |
+| The server has a newer version    | "There is a new version of AEGIS. This one still works.", with "Reload" and "Later". Never during a call, and never by itself                     |
+| Data of a newer version           | "Your chats were opened with a newer version of AEGIS. They are still in this browser. Connect to the internet and reload."                       |
+| iPhone or iPad, before signing up | "On an iPhone or iPad, add AEGIS to the Home Screen first, and create your account there. An account made here does not come along."              |
+| iPhone or iPad, with an account   | "This account lives in this browser. An app on the Home Screen would start empty. Open AEGIS at least once a week, or the browser may delete it." |
 
 They only say what is true at that moment. No screen says "synchronised" or "secure offline".

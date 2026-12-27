@@ -42,17 +42,17 @@ export function App({ session }: { session: Session }) {
       return <LinkingScreen linking={state.linking} onBack={session.leaveLinking} />;
     case 'open-elsewhere':
       return (
-        <Notice title="This chat is open in another tab">
+        <Notice title="This chat is open in another tab or window">
           <p>
-            Only one tab can use the account {state.username} at a time. If you continue here, the
-            other tab will stop.
+            Only one of them can use the account {state.username} at a time. If you continue here,
+            the other one will stop.
           </p>
           <button
             type="button"
             className="button"
             onClick={() => void session.takeOver(state.username)}
           >
-            Use this tab
+            Use it here
           </button>
         </Notice>
       );

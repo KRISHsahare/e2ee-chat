@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from 'react';
+import { reloadPastKept } from '../offline.ts';
 import { APP_NAME } from './Brand.tsx';
 
 /** A whole page with one message and what to do about it. */
@@ -18,7 +19,11 @@ export function ReloadNotice() {
         Your account and messages are still in this browser. If reloading does not help, check that
         the disk is not full, and that this is not a private window.
       </p>
-      <ReloadButton />
+      <ReloadButton
+        onClick={() => {
+          location.reload();
+        }}
+      />
     </Notice>
   );
 }
@@ -31,20 +36,14 @@ export function NewerDataNotice() {
         Your chats were opened with a newer version of {APP_NAME}. They are still in this browser.
         Connect to the internet and reload.
       </p>
-      <ReloadButton />
+      <ReloadButton onClick={() => void reloadPastKept()} />
     </Notice>
   );
 }
 
-function ReloadButton() {
+function ReloadButton({ onClick }: { onClick: () => void }) {
   return (
-    <button
-      type="button"
-      className="button"
-      onClick={() => {
-        location.reload();
-      }}
-    >
+    <button type="button" className="button" onClick={onClick}>
       Reload
     </button>
   );

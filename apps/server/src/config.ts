@@ -76,6 +76,11 @@ export interface Config {
    * reloads them. Never above APP_VERSION of the web app. See docs/DEPLOYMENT.md.
    */
   oldestApp: number;
+  /**
+   * Whether browsers with an account keep the page, to open it without this server. If the program
+   * for that has a fault, off removes it from them. See docs/DEPLOYMENT.md.
+   */
+  offlinePages: boolean;
   /** How long a code for linking a device works. */
   linkLifetimeMs: number;
   challengeLifetimeMs: number;
@@ -122,6 +127,7 @@ export const DEFAULT_CONFIG: Config = {
   relay: null,
   relayLoginMs: 6 * 60 * MINUTE,
   oldestApp: 0,
+  offlinePages: true,
   linkLifetimeMs: 5 * MINUTE,
   challengeLifetimeMs: MINUTE,
   sessionLifetimeMs: 24 * 60 * MINUTE,

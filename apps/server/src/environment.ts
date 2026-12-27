@@ -27,6 +27,7 @@ export function readEnvironment(env: Environment) {
     maxDatabaseBytes: numberFrom(env, 'MAX_DATABASE_MB', 1024, 1, 1024 * 1024) * MEGABYTE,
     maxFilesBytes: numberFrom(env, 'MAX_FILES_MB', 4096, 1, 1024 * 1024) * MEGABYTE,
     relay: relayFrom(env, list('RELAY_URLS') ?? []),
+    offlinePages: isOn(env, 'OFFLINE_PAGES', true),
   };
   const databasePath =
     env['DATABASE_PATH'] ?? fileURLToPath(new URL('../data/chat.db', import.meta.url));
@@ -42,9 +43,7 @@ export function readEnvironment(env: Environment) {
 }
 
 function relayFrom(env: Environment, urls: string[]): Config['relay'] {
-  const calls = env['CALLS'] || 'off';
-  if (calls !== 'on' && calls !== 'off') throw new Error('CALLS must be on or off');
-  if (calls === 'off') return null;
+  if (!isOn(env, 'CALLS', false)) return null;
   if (urls.length === 0 || !urls.every((url) => /^turns?:[^\s/]+$/.test(url))) {
     throw new Error('CALLS need RELAY_URLS, such as turn:relay.example:3478');
   }
@@ -53,6 +52,13 @@ function relayFrom(env: Environment, urls: string[]): Config['relay'] {
     throw new Error(`RELAY_SECRET must have at least ${String(MIN_SECRET_LENGTH)} characters`);
   }
   return { urls, secret };
+}
+
+function isOn(env: Environment, name: string, fallback: boolean): boolean {
+  const text = env[name];
+  if (text === undefined || text === '') return fallback;
+  if (text !== 'on' && text !== 'off') throw new Error(`${name} must be on or off`);
+  return text === 'on';
 }
 
 function numberFrom(

@@ -5,6 +5,7 @@ import './index.css';
 import { Session } from './session.ts';
 import './styles/app.css';
 import { applyTheme, savedTheme } from './theme.ts';
+import { watchInstallOffer } from './ui/install.ts';
 import { ErrorBoundary } from './ui/Notice.tsx';
 
 try {
@@ -17,6 +18,7 @@ try {
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');
 
+watchInstallOffer();
 const session = new Session();
 void session.start();
 

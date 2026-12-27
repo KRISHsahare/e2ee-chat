@@ -2,6 +2,8 @@ import { Api } from './client/api.ts';
 import { ChatClient, recoveryUser } from './client/chat-client.ts';
 import { KeyStore } from './client/key-store.ts';
 import { LinkError, NewDeviceLinking, type NewDeviceOptions } from './client/linking.ts';
+import { keepPage, removeKeptPage } from './offline.ts';
+import { isInstalled } from './ui/install.ts';
 
 const USERNAME_KEY = 'e2ee-chat:username';
 /** After a reload, the old page may need a moment to give up its lock. */
@@ -104,8 +106,7 @@ export class Session {
   /** Throws WrongPassphraseError. */
   async unlock(client: ChatClient, passphrase: string): Promise<void> {
     await client.unlock(passphrase);
-    client.start();
-    this.#setState({ name: 'ready', client });
+    this.#use(client);
   }
 
   /** Creates an account and opens it. Throws if the server refuses. */
@@ -195,6 +196,9 @@ export class Session {
 
   #use(client: ChatClient): void {
     client.start();
+    void keepPage();
+    // Again, because a browser that said no may agree for an installed app.
+    if (isInstalled()) void navigator.storage.persist();
     this.#setState({ name: 'ready', client });
   }
 
@@ -209,6 +213,7 @@ export class Session {
       return;
     }
     localStorage.removeItem(USERNAME_KEY);
+    await removeKeptPage();
     this.#releaseLock();
     this.#setState({ name: 'signed-out', lostUsername: null });
   }

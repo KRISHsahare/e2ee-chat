@@ -122,10 +122,10 @@ test('the app locks itself, and another tab asks for the passphrase too', async 
   // The locked tab gives the account up like an open one, and gets it back.
   const other = await page.context().newPage();
   await other.goto('/');
-  await other.getByRole('button', { name: 'Use this tab' }).click();
+  await other.getByRole('button', { name: 'Use it here' }).click();
   await unlock(other);
   await expect(page.getByText('open in another tab')).toBeVisible();
-  await page.getByRole('button', { name: 'Use this tab' }).click();
+  await page.getByRole('button', { name: 'Use it here' }).click();
   await expect(page.getByLabel('Passphrase')).toBeVisible();
 
   // Without the passphrase, the account can still be deleted.

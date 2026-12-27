@@ -117,6 +117,14 @@ export default defineConfig([
     },
   },
   {
+    // Keeps public files and nothing else, so it must not reach keys, messages or the client.
+    files: ['apps/web/worker/**/*.ts'],
+    rules: {
+      'no-restricted-globals': ['error', 'indexedDB', 'WebSocket', 'XMLHttpRequest', 'crypto'],
+      'no-restricted-imports': ['error', { patterns: ['*'] }],
+    },
+  },
+  {
     // The server only relays ciphertext, so it has no reason to use the crypto library.
     files: ['apps/server/src/**/*.ts'],
     rules: {

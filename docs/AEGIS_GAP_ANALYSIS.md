@@ -120,7 +120,7 @@ and small controls in the Lab that only turn paler. More motion would make the a
 - **Security side:** the service worker decides which code runs. That can make a changed page easier to notice, but a mistake would keep an old, faulty version
   alive on every device. SAFE-02 has to come first.
 - **It is no solution for A7.** The server still delivers the first version and each update.
-- **Status, 27 December 2026:** a [design](PWA_ARCHITECTURE.md) was approved. Its first step is built, the drafts and clearer texts. The page still does not open without a connection. The design disagrees with the text above in one point: a worker does **not** make a changed page easier to notice, because the same server delivers the worker.
+- **Status, 27 December 2026:** a [design](PWA_ARCHITECTURE.md) was approved. It is built since the same day: AEGIS can be installed and opens without a connection ([report](PWA_IMPLEMENTATION_REPORT.md)). Real phones are not tried. The design disagrees with the text above in one point: a worker does **not** make a changed page easier to notice, because the same server delivers the worker.
 
 ### 11. Push notifications
 

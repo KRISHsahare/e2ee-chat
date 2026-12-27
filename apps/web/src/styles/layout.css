@@ -162,6 +162,12 @@
   box-shadow: var(--shadow);
 }
 
+/* Nothing is wrong, so it does not look like it, and the header stays free. */
+.failure.is-offer {
+  inset-block-start: 5.25rem;
+  border: var(--border-control);
+}
+
 /* What has worked. Below the header, which says how a chat is protected. It leaves by itself. */
 .result {
   position: fixed;

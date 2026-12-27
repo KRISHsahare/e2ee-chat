@@ -5,6 +5,7 @@ import { Avatar } from './Avatar.tsx';
 import { CopyButton } from './CopyButton.tsx';
 import { DeleteAccount } from './DeleteAccount.tsx';
 import { Icon } from './Icon.tsx';
+import { InstallSettings } from './InstallSettings.tsx';
 import { PageHeader } from './PageHeader.tsx';
 import { NotificationSettings, PrivacySettings, ProfileSettings } from './Preferences.tsx';
 import { useStorage } from './storage.ts';
@@ -108,6 +109,7 @@ export function Settings({ client, view, onDeleteAccount }: SettingsProps) {
             </p>
           </section>
           {settings && <NotificationSettings client={client} settings={settings} />}
+          <InstallSettings hasPassphrase={hasPassphrase} />
         </>
       )}
       {view === 'privacy' && (

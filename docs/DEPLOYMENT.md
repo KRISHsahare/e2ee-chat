@@ -83,13 +83,14 @@ All are optional environment variables. A wrong value stops the start with a mes
 | `MAX_DATABASE_MB` | `1024`                                                    | Above it, new messages and accounts are refused                |
 | `FILES_PATH`      | `files`, beside the database                              | The folder for encrypted files                                 |
 | `MAX_FILES_MB`    | `4096`                                                    | Above it, uploads are refused                                  |
+| `OFFLINE_PAGES`   | `on`                                                      | `off` removes the [kept page](#removing-the-kept-page)         |
 | `CALLS`           | `off`                                                     | `on` allows calls. Needs the next two, see [Calls](#calls)     |
 | `RELAY_URLS`      | None                                                      | Addresses of the relay, separated by commas                    |
 | `RELAY_SECRET`    | None                                                      | At least 32 characters, the same as in the relay               |
 | `METRICS_PORT`    | Off                                                       | Numbers for Prometheus                                         |
 | `METRICS_HOST`    | `127.0.0.1`                                               | The address for these numbers. Never make it public            |
 
-With Docker, set `DOMAIN`, `MESSAGE_DAYS`, `MAX_DATABASE_MB`, `MAX_FILES_MB` and the three for calls in `.env`. The compose files set the others. `RELAY_IP` is only for `compose.relay.yaml`.
+With Docker, set `DOMAIN`, `MESSAGE_DAYS`, `MAX_DATABASE_MB`, `MAX_FILES_MB`, `OFFLINE_PAGES` and the three for calls in `.env`. The compose files set the others. `RELAY_IP` is only for `compose.relay.yaml`.
 
 ### Calls
 
@@ -243,6 +244,16 @@ version of the app" with a button. Nothing that waits is lost, on either side.
 - **`oldestApp` is 0 today,** so every page is served. Raise `APP_VERSION` when a page of the version before could not handle what others send, and `oldestApp` when such pages must no longer be served. A test fails if the server asks for a version that does not exist.
 - **Release this first and wait.** Pages from before this rule send no version and do not know the answer. If `oldestApp` is 1, they show "Offline" until someone reloads them. They lose nothing either.
 - Messages wait for 30 days. Whoever does not reload for that long loses them.
+
+### Removing the kept page
+
+Browsers with an account keep the files of the page, so that AEGIS opens without a connection. The program for that, `/sw.js`, stays on the devices, also when a later version no longer has it.
+
+- **If it has a fault, set `OFFLINE_PAGES=off` and restart the server.** Each browser then gets a small program that deletes the kept files and itself, the next time AEGIS is opened there with a connection. Accounts and chats stay.
+- Leave it off until the fault is repaired. Then set it to `on` again.
+- **Never go back to a version without this setting** while browsers still have the program. They would keep the last page, and nobody could take it back.
+- **Never send `Clear-Site-Data`** with `"storage"`. It would delete the keys and chats of everyone.
+- A proxy must not keep `/sw.js`. The server sends `no-cache` for it.
 
 ```mermaid
 flowchart LR
