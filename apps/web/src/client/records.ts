@@ -13,7 +13,14 @@ import type {
 } from './content.ts';
 import { equalBytes, toBase64, toHex } from './encoding.ts';
 import { IdentityChangedError, SendError } from './errors.ts';
-import { type Change, type GroupView, type MemberKeys, isAdmin, viewGroup } from './groups.ts';
+import {
+  type Change,
+  type GroupView,
+  type MemberKeys,
+  NEWEST_GROUP,
+  isAdmin,
+  viewGroup,
+} from './groups.ts';
 import {
   type Account,
   type ChatEvent,
@@ -258,8 +265,28 @@ export async function reachOut(tx: WriteTransaction, us: string, username: strin
   if (person.relation === 'requested' || person.relation === 'accepted') return;
   const relation = person.relation === 'incoming' ? 'accepted' : 'requested';
   await decideAbout(tx, us, { ...person, relation });
+  const profile = await profileOf(tx);
+  if (profile.name !== '' || profile.about !== '') await queue(tx, username, profile);
+}
+
+/**
+ * Tells a contact which groups our app understands, once. Without that they cannot invite us to a
+ * large one. It goes through the encrypted chat, so the server does not learn it.
+ */
+export async function tellGroups(tx: WriteTransaction, us: string, username: string) {
+  const person = await personOf(tx, username);
+  if (username === us || person.relation !== 'accepted' || person.isBlocked) return;
+  if (person.toldGroups === NEWEST_GROUP) return;
+  // Groups are managed on the first device, which also speaks for the account.
+  if ((await tx.objectStore('account').get('account'))?.linkedTo) return;
+  await tx.objectStore('people').put({ ...person, toldGroups: NEWEST_GROUP });
+  await queue(tx, username, await profileOf(tx));
+}
+
+/** What our contacts are told about us. */
+export async function profileOf(tx: WriteTransaction) {
   const { name, about } = (await tx.objectStore('settings').get('settings')) ?? DEFAULT_SETTINGS;
-  if (name !== '' || about !== '') await queue(tx, username, { type: 'profile', name, about });
+  return { type: 'profile', name, about, groups: NEWEST_GROUP } as const;
 }
 
 const ORDER: Delivery[] = ['sending', 'sent', 'delivered', 'read'];

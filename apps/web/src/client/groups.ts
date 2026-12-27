@@ -8,7 +8,19 @@ import { LIMITS as TEXT, type SignedChange, cleanLine } from './content.ts';
 import { fromBase64, toBase64, toHex } from './encoding.ts';
 import { isUsername } from './username.ts';
 
-export const MAX_MEMBERS = 20;
+/**
+ * The kind of a group is fixed by its first change, and all others have to name the same one. Apps
+ * from before kind 2 ignore such groups completely, instead of seeing other members than everyone
+ * else. That is what would happen if the limit of kind 1 were raised.
+ */
+export type GroupVersion = 1 | 2;
+export const MAX_MEMBERS: Record<GroupVersion, number> = { 1: 20, 2: 50 };
+/** The newest kind that this app understands. Contacts are told. */
+export const NEWEST_GROUP: GroupVersion = 2;
+
+/** Whether someone can be invited. Apps that say nothing are from before there were kinds. */
+export const understandsGroup = ({ groups = 1 }: { groups?: number }, version: GroupVersion) =>
+  groups >= version;
 /** Enough for years. It stops a member from filling everyone's storage. */
 export const MAX_CHANGES = 1000;
 const MAX_BODY_LENGTH = 2000;
@@ -31,7 +43,7 @@ export type GroupAction =
   | { do: 'info'; name: string; about: string };
 
 interface ChangeBody {
-  v: 1;
+  v: GroupVersion;
   /** Null in the first change, because the ID is made from its hash. */
   group: string | null;
   number: number;
@@ -59,6 +71,7 @@ export interface Member extends MemberKeys {
 
 export interface GroupState {
   id: string;
+  version: GroupVersion;
   name: string;
   about: string;
   members: ReadonlyMap<string, Member>;
@@ -70,7 +83,7 @@ export interface GroupState {
 export interface GroupView extends GroupState {
   /** The changes that count, oldest first. */
   path: Change[];
-  /** Before removals from other branches. New changes build on this. */
+  /** Before what counts from other branches. New changes build on this. */
   chain: GroupState;
 }
 
@@ -79,9 +92,11 @@ export async function makeChange(
   state: GroupState | null,
   by: { username: string; signingKey: string; signingPrivateKey: CryptoKey },
   action: GroupAction,
+  /** Only for a new group. */
+  version: GroupVersion = 1,
 ): Promise<{ change: Change; state: GroupState } | undefined> {
   const content: ChangeBody = {
-    v: 1,
+    v: state?.version ?? version,
     group: state?.id ?? null,
     number: state ? state.number + 1 : 0,
     prev: state?.head ?? null,
@@ -158,6 +173,9 @@ export function mergeChanges(
  * The other branch does not count, except for one thing: whoever was removed there, or left there,
  * is out. It is safer to leave someone out until their administrator repeats an invitation than
  * to go on writing to someone who was removed.
+ *
+ * In kind 2, whoever accepted their invitation there is in as well. Nobody else can object to that,
+ * and otherwise all but one would have to accept again when many do it at the same moment.
  */
 export function viewGroup(id: string, changes: Change[]): GroupView | undefined {
   const children = Map.groupBy(changes, ({ content }) => content.prev);
@@ -171,6 +189,8 @@ export function viewGroup(id: string, changes: Change[]): GroupView | undefined 
     authors: Set<string>;
     /** Who was removed, or left, in branches that do not count, and where those began. */
     outs: { user: string; by: string; from: number }[];
+    /** Who accepted an invitation there. */
+    ins: { user: string; key: string; from: number }[];
   }
   const follow = (change: Change, state: GroupState): Branch => {
     const options = (children.get(change.hash) ?? []).flatMap((child) => {
@@ -185,12 +205,15 @@ export function viewGroup(id: string, changes: Change[]): GroupView | undefined 
     const best = options[0]?.branch;
     const from = state.number;
     const outs = best?.outs ?? [];
+    const ins = best?.ins ?? [];
     for (const { branch } of options.slice(1)) {
       for (const { user, by } of branch.outs) outs.push({ user, by, from });
+      for (const { user, key } of branch.ins) ins.push({ user, key, from });
       for (const { content } of branch.path) {
-        const { action, by } = content;
+        const { action, by, key } = content;
         if (action.do === 'remove') outs.push({ user: action.user, by, from });
         if (action.do === 'leave') outs.push({ user: by, by, from });
+        if (action.do === 'join') ins.push({ user: by, key, from });
       }
     }
     const authors = new Set(options.flatMap(({ branch }) => [...branch.authors]));
@@ -198,13 +221,20 @@ export function viewGroup(id: string, changes: Change[]): GroupView | undefined 
     // Built backwards, because the end is known first.
     const path = best?.path ?? [];
     path.push(change);
-    return { state: best?.state ?? state, path, authors, outs };
+    return { state: best?.state ?? state, path, authors, outs, ins };
   };
 
-  const { state: chain, path, outs } = follow(first, start);
+  const { state: chain, path, outs, ins } = follow(first, start);
   path.reverse();
 
   const members = new Map(chain.members);
+  for (const { user, key, from } of chain.version === 2 ? ins : []) {
+    const member = chain.members.get(user);
+    // Not with other keys, which someone else could have invited in their name there. And not if
+    // they were removed and invited again since, because that needs a new answer.
+    if (member?.signingKey === key && member.since <= from)
+      members.set(user, { ...member, hasJoined: true });
+  }
   for (const { user, by, from } of outs) {
     const member = chain.members.get(user);
     // Someone who is no longer an administrator could otherwise still remove people, in a branch
@@ -243,6 +273,7 @@ export function apply(state: GroupState | null, change: Change): GroupState | un
     const { name, about } = action;
     return {
       id: hash.slice(0, 32),
+      version: content.v,
       name,
       about,
       members: new Map([[by, creator]]),
@@ -251,7 +282,7 @@ export function apply(state: GroupState | null, change: Change): GroupState | un
     };
   }
 
-  if (!state || content.group !== state.id) return undefined;
+  if (!state || content.group !== state.id || content.v !== state.version) return undefined;
   if (content.prev !== state.head || number !== state.number + 1) return undefined;
   const author = state.members.get(by);
   if (author?.signingKey !== content.key) return undefined;
@@ -283,7 +314,7 @@ export function apply(state: GroupState | null, change: Change): GroupState | un
   const target = state.members.get(action.user);
   switch (action.do) {
     case 'invite':
-      if (target || members.size >= MAX_MEMBERS) return undefined;
+      if (target || members.size >= MAX_MEMBERS[state.version]) return undefined;
       members.set(action.user, {
         ...action.keys,
         hasJoined: false,
@@ -315,7 +346,7 @@ function parseBody(body: string): ChangeBody | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const { v, group, number, prev, by, key, action } = value as Record<string, unknown>;
   const parsed = parseAction(action);
-  if (v !== 1 || !parsed || !isName(by) || typeof key !== 'string') return undefined;
+  if ((v !== 1 && v !== 2) || !parsed || !isName(by) || typeof key !== 'string') return undefined;
   if (typeof number !== 'number' || !Number.isSafeInteger(number)) return undefined;
   if (
     (group !== null && typeof group !== 'string') ||

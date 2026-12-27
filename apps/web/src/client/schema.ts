@@ -280,6 +280,10 @@ export interface Person {
   /** Chosen by them. Anyone can call themselves anything, so never show it without the username. */
   name: string;
   about: string;
+  /** The newest kind of group that their app understands, as far as they told us. */
+  groups?: number;
+  /** The same about our app, as far as we told them. 0 if their keys have changed since. */
+  toldGroups?: number;
 }
 
 export interface GroupMember {
@@ -302,6 +306,7 @@ export interface GroupInfo {
   isRestored: boolean;
   /** Who invited us, or created the group. */
   invitedBy: string;
+  maxMembers: number;
   members: GroupMember[];
 }
 
@@ -696,6 +701,9 @@ export const UPGRADES: ((db: IDBPDatabase<Schema>, tx: UpgradeTransaction) => un
   (db) => {
     db.createObjectStore('drafts', { keyPath: 'chat' });
   },
+  // Nothing to change. It only keeps apps from before large groups away from this data: they would
+  // read such a group by the rules of small ones, and could go on writing to someone who was removed.
+  () => undefined,
 ];
 
 type Methods = 'get' | 'getAll' | 'getKey' | 'getAllKeys' | 'count' | 'openKeyCursor';

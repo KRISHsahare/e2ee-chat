@@ -9,7 +9,7 @@ import type { CallContent, CallRecord } from './call-content.ts';
 import type { Content, FileReference, MessageChange } from './content.ts';
 import { toBase64 } from './encoding.ts';
 import { IdentityChangedError, SendError, TakenOverError } from './errors.ts';
-import { type Change, type GroupView, outranks, viewGroup } from './groups.ts';
+import { type Change, type GroupView, MAX_MEMBERS, outranks, viewGroup } from './groups.ts';
 import {
   type Context,
   type Effects,
@@ -43,7 +43,9 @@ import {
   queueLog,
   queueOwn,
   queueSent,
+  profileOf,
   reachOut,
+  tellGroups,
   removeMessage,
   setDelivery,
   slowest,
@@ -457,6 +459,11 @@ export class KeyStore {
     const contact = await tx.objectStore('contacts').get(username);
     if (contact?.newIdentity) {
       await tx.objectStore('contacts').put({ username, identity: contact.newIdentity });
+      // Another app, which may understand other groups. It hears from us again once it has written,
+      // because nothing should go to new keys on its own.
+      const person: Person = { ...(await personOf(tx, username)), toldGroups: 0 };
+      delete person.groups;
+      await tx.objectStore('people').put(person);
       await endSessions(tx, await tx.objectStore('sessions').index('byPeer').getAll(username));
     }
     await tx.done;
@@ -1303,7 +1310,7 @@ export class KeyStore {
     if (name !== old.name || about !== old.about) {
       for (const { username, relation, isBlocked } of await tx.objectStore('people').getAll()) {
         const isContact = relation === 'accepted' || relation === 'requested';
-        if (isContact && !isBlocked) await queue(tx, username, { type: 'profile', name, about });
+        if (isContact && !isBlocked) await queue(tx, username, await profileOf(tx));
       }
       await queueSent(tx, this.#context.us, this.#context.us, { type: 'profile', name, about });
     }
@@ -1333,6 +1340,16 @@ export class KeyStore {
       await queue(tx, username, content, { messageId: id });
       await queueSent(tx, us, username, content, { id });
       await this.#reachOut(tx, username);
+      await tellGroups(tx, us, username);
+    }
+    await tx.done;
+  }
+
+  /** For contacts from before this app understood the newest kind of group. */
+  async tellGroupsToAll(): Promise<void> {
+    const tx = await this.#write();
+    for (const { username, toldGroups } of await tx.objectStore('people').getAll()) {
+      if (toldGroups === undefined) await tellGroups(tx, this.#context.us, username);
     }
     await tx.done;
   }
@@ -1364,6 +1381,10 @@ export class KeyStore {
 
   async group(id: string): Promise<StoredGroup | undefined> {
     return this.#read('groups').objectStore('groups').get(id);
+  }
+
+  async groupIds(): Promise<string[]> {
+    return this.#read('groups').objectStore('groups').getAllKeys();
   }
 
   async groupInfo(id: string): Promise<GroupInfo | undefined> {
@@ -1405,6 +1426,7 @@ export class KeyStore {
       isAdmin: we?.hasJoined === true && we.adminSince !== null,
       isRestored: restoredFrom !== undefined,
       invitedBy: start.content.by,
+      maxMembers: MAX_MEMBERS[view.version],
       members: Array.from(view.members, ([username, { hasJoined, adminSince }]) => ({
         username,
         hasJoined,

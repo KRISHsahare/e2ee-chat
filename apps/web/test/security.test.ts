@@ -819,7 +819,7 @@ it('the log keeps the newest events, and repeats only what the user has seen', a
 
 it('data from phase 2 gets the new stores, and the account goes on', async () => {
   const added = UPGRADES.length;
-  expect(added).toBe(7);
+  expect(added).toBe(8);
   const alice = await online('alice');
   await alice.client.close();
   const account = await accountOf('alice');

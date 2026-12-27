@@ -73,7 +73,7 @@ to whom.
 
 **Being online** is off at first. While it is on, the server learns whose chat is open, about every 30 seconds.
 
-**Groups** are not announced to the server, but it can recognise them: one message leaves as many copies, of the same length, at the same moment.
+**Groups** are not announced to the server, but it can recognise them: one message leaves as many copies, of the same length, at the same moment. The larger the group, the easier this is to see.
 Their receipts come back in the same way. Names, members, reactions, requests and profiles are encrypted.
 
 The database holds usernames (also of deleted accounts), public keys, when each login began and was last used, blocks, the owner, size and time of each file, and the sender, recipient, time and size of
@@ -219,6 +219,9 @@ the contents of messages.
   administrator can still add old-looking changes that do not count, but use up the space.
 - **The server can hold back a removal.** Members who have not heard of it go on writing to the removed person, until a message from someone
   who knows arrives.
+- **Large groups make each of these larger.** Up to 49 others get every message, and one stolen or dishonest device is enough to read it. Their rule for people who
+  [accept at the same moment](PROTOCOL.md#large-groups) is our own, and nobody outside has reviewed it. They are switched off by default.
+- **With large groups switched on, somebody who misuses the server can send more:** 2,000 messages a minute for each device instead of 600. What may wait for one sender stays at 5,000 messages and 20 MB ([measured](GROUP_PROTOCOL_REPORT.md#misuse)).
 
 **Files**
 

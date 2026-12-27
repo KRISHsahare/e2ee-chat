@@ -256,6 +256,7 @@ export function createHttpApi(options: HttpApiOptions): Express {
         signedPrekeyId: store.signedPrekeyId(device.id),
         oneTimePrekeysRemaining: store.countPrekeys(device.id),
         pushKey,
+        largeGroups: config.largeGroups,
       });
   });
 

@@ -91,6 +91,12 @@ export interface Config {
    * and this server a little more. See docs/PUSH_NOTIFICATION_SECURITY.md.
    */
   push: { contact: string } | null;
+  /**
+   * Whether apps offer new groups of up to 50 people. Off, because their rules for people who join
+   * at the same moment are new. Existing ones go on when it is turned off again. See
+   * docs/GROUP_MIGRATION_REPORT.md.
+   */
+  largeGroups: boolean;
   /** How long a code for linking a device works. */
   linkLifetimeMs: number;
   challengeLifetimeMs: number;
@@ -141,6 +147,7 @@ export const DEFAULT_CONFIG: Config = {
   oldestApp: 0,
   offlinePages: true,
   push: null,
+  largeGroups: false,
   linkLifetimeMs: 5 * MINUTE,
   challengeLifetimeMs: MINUTE,
   sessionLifetimeMs: 24 * 60 * MINUTE,
@@ -165,4 +172,16 @@ export const DEFAULT_CONFIG: Config = {
     download: { max: 120, windowMs: MINUTE },
     block: { max: 60, windowMs: MINUTE },
   },
+};
+
+/**
+ * Used with large groups. What may wait is limited apart from this, by LIMITS.queuedPerSender and
+ * queuedBytesPerSender.
+ */
+export const LARGE_GROUP_RATE_LIMITS: Config['rateLimits'] = {
+  ...DEFAULT_CONFIG.rateLimits,
+  // One for each device that we never wrote to. oneTimePrekey still protects each of them.
+  bundle: { max: 150, windowMs: MINUTE },
+  // A message to 50 people with 3 devices each is 149 of these.
+  socketMessage: { max: 2000, windowMs: MINUTE },
 };

@@ -42,6 +42,7 @@ const { http } = createChatServer({
     // Off as well, unless CALLS is set.
     relay: environment.relay ?? null,
     push: environment.push ?? null,
+    largeGroups: environment.largeGroups ?? false,
     offlinePages: environment.offlinePages ?? DEFAULT_CONFIG.offlinePages,
     oldestApp: Number(process.env['OLDEST_APP'] ?? DEFAULT_CONFIG.oldestApp),
     // The second one is used by the key swap demo.

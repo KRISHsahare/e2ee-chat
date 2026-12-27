@@ -133,4 +133,21 @@ describe('calls', () => {
       expect(() => readEnvironment(env)).toThrow(/CALLS|RELAY/);
     }
   });
+
+  it('large groups are off unless asked for, and only then more messages are allowed', () => {
+    for (const env of [{}, { LARGE_GROUPS: 'off' }]) {
+      expect(readEnvironment(env).config).not.toHaveProperty('largeGroups');
+      expect(readEnvironment(env).config).not.toHaveProperty('rateLimits');
+    }
+    const { config } = readEnvironment({ LARGE_GROUPS: 'on' });
+    expect(config).toMatchObject({
+      largeGroups: true,
+      rateLimits: {
+        socketMessage: { max: 2000 },
+        bundle: { max: 150 },
+        oneTimePrekey: { max: 10 },
+      },
+    });
+    expect(() => readEnvironment({ LARGE_GROUPS: 'yes' })).toThrow('LARGE_GROUPS');
+  });
 });

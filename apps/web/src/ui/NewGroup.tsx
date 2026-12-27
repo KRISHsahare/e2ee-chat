@@ -1,22 +1,56 @@
-import { type SubmitEvent, useRef, useState } from 'react';
+import { type SubmitEvent, useEffect, useRef, useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
 import { LIMITS } from '../client/content.ts';
-import { MAX_MEMBERS } from '../client/groups.ts';
+import { MAX_MEMBERS, understandsGroup } from '../client/groups.ts';
 import { useAttempt } from './attempt.ts';
 import { PageHeader } from './PageHeader.tsx';
 import { PickList } from './PickList.tsx';
 import { GROUPS_ELSEWHERE } from './texts.ts';
 import { contactChoices } from './choices.ts';
-import { peerLink, usePeople } from './hooks.ts';
+import { peerLink, usePeople, useStatus } from './hooks.ts';
 
-export function NewGroup({ client, onFind }: { client: ChatClient; onFind: () => void }) {
+interface NewGroupProps {
+  client: ChatClient;
+  onFind: () => void;
+  /** A small group that is to go on in a larger one. */
+  from?: string;
+}
+
+export function NewGroup({ client, onFind, from }: NewGroupProps) {
   const attempt = useAttempt();
   const people = usePeople(client);
   const [name, setName] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const [wantsLarge, setWantsLarge] = useState(from !== undefined);
+  const [strangers, setStrangers] = useState<string[]>([]);
+  useStatus(client); // The server says at the login whether it offers large groups.
+  const isLarge = wantsLarge && client.offersLargeGroups;
+  const max = MAX_MEMBERS[isLarge ? 2 : 1];
+  const outdated = isLarge
+    ? picked.filter((user) => {
+        const person = people?.find(({ username }) => username === user);
+        return !understandsGroup(person ?? {}, 2);
+      })
+    : [];
   const nameField = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (from === undefined) return undefined;
+    let isCurrent = true;
+    void Promise.all([client.group(from), client.people()]).then(([group, known]) => {
+      if (!group || !isCurrent) return;
+      const contacts = new Set(contactChoices(known).map(({ key }) => key));
+      const others = group.members.map(({ username }) => username);
+      setName(group.name);
+      setPicked(others.filter((user) => contacts.has(user)));
+      setStrangers(others.filter((user) => user !== client.username && !contacts.has(user)));
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [client, from]);
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
@@ -26,13 +60,19 @@ export function NewGroup({ client, onFind }: { client: ChatClient; onFind: () =>
       nameField.current?.focus();
     } else if (picked.length === 0) {
       setError('Choose at least one contact.');
-    } else if (picked.length >= MAX_MEMBERS) {
-      setError(`A group can have ${String(MAX_MEMBERS)} members, including you.`);
+    } else if (picked.length >= max) {
+      setError(
+        `${isLarge ? 'A large' : 'This'} group can have ${String(max)} members, including you.`,
+      );
+    } else if (outdated.length > 0) {
+      setError(
+        `These people need a newer version of the app for a large group: ${outdated.join(', ')}.`,
+      );
     } else {
       setIsBusy(true);
       attempt(
         client
-          .createGroup(name, picked)
+          .createGroup(name, picked, isLarge)
           .then((chat) => {
             location.hash = peerLink(chat);
           })
@@ -88,9 +128,30 @@ export function NewGroup({ client, onFind }: { client: ChatClient; onFind: () =>
             setError(null);
           }}
         />
+        {strangers.length > 0 && (
+          <p className="hint">
+            Not your contacts, so somebody else has to invite them: {strangers.join(', ')}.
+          </p>
+        )}
+        {client.offersLargeGroups && (
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={isLarge}
+              onChange={({ target }) => {
+                setWantsLarge(target.checked);
+                setError(null);
+              }}
+            />
+            Allow up to {MAX_MEMBERS[2]} members
+          </label>
+        )}
         <p className="hint">
-          Everyone in the group sees all members. A group has at most {MAX_MEMBERS} of them, because
-          each message is encrypted for every member separately.
+          {isLarge
+            ? 'Everybody needs a recent version of the app. This cannot be changed later.'
+            : `A group has at most ${String(max)} members, and that cannot be changed later.`}{' '}
+          Everyone in the group sees all members. Each message is encrypted for every member
+          separately.
         </p>
         <p id="new-group-error" className="error" role="alert">
           {error}

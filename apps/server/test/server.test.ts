@@ -136,6 +136,7 @@ describe('login', () => {
       signedPrekeyId: 1,
       oneTimePrekeysRemaining: 2,
       pushKey: null,
+      largeGroups: false,
     });
     expect(response.headers.get('set-cookie')).toMatch(/HttpOnly.*SameSite=Strict/);
 

@@ -28,6 +28,7 @@ import {
   setDelivery,
   slowest,
   startTimer,
+  tellGroups,
 } from './records.ts';
 import {
   type ChatMessage,
@@ -35,6 +36,7 @@ import {
   type Notice,
   type EarlyChange,
   type HeldMessage,
+  type Person,
   type ReceivedMessage,
   type WriteTransaction,
   groupChat,
@@ -135,8 +137,12 @@ export async function applyIncoming(
       break;
     case 'profile':
       if (person.relation !== 'none') {
-        const { name, about } = content;
-        await tx.objectStore('people').put({ ...person, name, about });
+        const { name, about, groups } = content;
+        const next: Person = { ...person, name, about };
+        // Without it, they use an old app again.
+        delete next.groups;
+        if (groups !== undefined) next.groups = groups;
+        await tx.objectStore('people').put(next);
       }
       break;
     case 'group-log':
@@ -146,6 +152,7 @@ export async function applyIncoming(
       await answerSync(tx, context, message, content.group);
       break;
   }
+  if (!context.isPassed) await tellGroups(tx, context.us, peer);
   return effects;
 }
 

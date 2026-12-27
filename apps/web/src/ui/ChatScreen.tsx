@@ -414,7 +414,12 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
           ) : route.name === 'contacts' ? (
             <Contacts client={client} onFind={findSomeone} />
           ) : route.name === 'new-group' ? (
-            <NewGroup client={client} onFind={findSomeone} />
+            <NewGroup
+              key={route.from}
+              client={client}
+              onFind={findSomeone}
+              {...(route.from === undefined ? {} : { from: route.from })}
+            />
           ) : peer === null ? (
             <main className="empty">
               <h2>{conversations?.length === 0 ? 'Start your first chat' : 'No chat is open'}</h2>

@@ -1,7 +1,7 @@
 /** The rules of groups on their own, and groups through the real server. */
 import { exportPublicKey, generateEcdhKeyPair, generateSigningKeyPair } from '@e2ee-chat/crypto';
 import { openDB } from 'idb';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { toBase64 } from '../src/client/encoding.ts';
 import {
   type Change,
@@ -19,6 +19,7 @@ import {
   type TestUser,
   befriend,
   connect,
+  db,
   eventually,
   messageWith,
   messagesOf,
@@ -128,7 +129,7 @@ describe('the rules', () => {
     let made = await then(start, ann, { do: 'leave' });
     made = await then(made, ben, { do: 'leave' });
     expect(made.state.members.get('cat')?.adminSince).not.toBeNull();
-    for (let n = made.state.members.size; n < MAX_MEMBERS; n++) {
+    for (let n = made.state.members.size; n < MAX_MEMBERS[1]; n++) {
       made = await then(made, cat, { do: 'invite', user: `user${String(n)}`, keys: ann.keys });
     }
     const invite = { do: 'invite', user: 'toomany', keys: ann.keys } as const;
@@ -312,12 +313,70 @@ describe('through the real server', () => {
     await Promise.all([connect(ann2), connect(ben2)]);
     await agree(chat, [ann2, ben2, cat]);
     await settled(ann2, ben2, cat);
-    const result = await cat.client.group(chat);
-    expect(result?.name).toBe('Renamed');
-    expect(result?.members.find(({ username }) => username === 'cat')?.isAdmin).toBe(true);
+    // The change that lost is made again a little later.
+    await eventually(async () => {
+      const result = await cat.client.group(chat);
+      expect(result?.name).toBe('Renamed');
+      expect(result?.members.find(({ username }) => username === 'cat')?.isAdmin).toBe(true);
+    });
+    await agree(chat, [ann2, ben2, cat]);
     await cat.client.send(chat, 'We agree');
     await Promise.all([messageWith(ann2, chat, 'We agree'), messageWith(ben2, chat, 'We agree')]);
   });
+
+  it('a change that lost is made again after a restart', async () => {
+    const [ann, ben, cat] = [await online('ann'), await online('ben'), await online('cat')];
+    const chat = await makeGroup(ann, ben, cat);
+    await ann.client.setAdmin(chat, 'ben', true);
+    await agree(chat, [ann, ben, cat]);
+    await settled(ann, ben, cat);
+    await ben.client.close();
+    const ben2 = await open('ben');
+    await ben2.client.setAdmin(chat, 'cat', true);
+    await ann.client.describeGroup(chat, 'Renamed', '');
+    // The longest wait, so that Ben closes the app before the change is made again.
+    vi.spyOn(Math, 'random').mockReturnValue(0.999);
+    await connect(ben2);
+    await eventually(async () => {
+      expect((await ben2.client.group(chat))?.name).toBe('Renamed');
+    });
+    await ben2.client.close();
+    const ben3 = await connect(await open('ben'));
+    await agree(chat, [ann, ben3, cat]);
+    await eventually(async () => {
+      const { members = [] } = (await ann.client.group(chat)) ?? {};
+      expect(members.find(({ username }) => username === 'cat')?.isAdmin).toBe(true);
+    });
+  });
+
+  it('everybody can join at the same moment without a storm of messages', async () => {
+    const names = Array.from({ length: 12 }, (_, i) => `user${String(i)}`);
+    const all: TestUser[] = [];
+    for (const name of names) all.push(await online(name));
+    const [first, ...others] = all as [TestUser, ...TestUser[]];
+    for (const other of others) await befriend(first, other);
+    const chat = await first.client.createGroup('Friends', names.slice(1));
+    for (const { client } of others) {
+      await eventually(async () => {
+        expect((await client.group(chat))?.status).toBe('invited');
+      });
+    }
+    await settled(...all);
+    const count = () => (db.prepare('SELECT count(*) AS n FROM seen').get() as { n: number }).n;
+    const before = count();
+    await Promise.all(others.map(({ client }) => client.joinGroup(chat)));
+    await vi.waitFor(
+      async () => {
+        for (const { client } of all) {
+          const { members = [] } = (await client.group(chat)) ?? {};
+          expect(members.filter(({ hasJoined }) => hasJoined)).toHaveLength(12);
+        }
+      },
+      { timeout: 20_000, interval: 100 },
+    );
+    // One after another they would need 121. Without the wait it was more than 1,000.
+    expect(count() - before).toBeLessThan(600);
+  }, 40_000);
 
   it('messages and reactions that overtake others wait for them', async () => {
     const [ann, ben, cat] = [await online('ann'), await online('ben'), await online('cat')];

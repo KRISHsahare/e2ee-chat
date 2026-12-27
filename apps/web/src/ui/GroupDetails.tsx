@@ -1,6 +1,7 @@
 import { type SubmitEvent, useRef, useState } from 'react';
 import type { ChatClient, VerificationState } from '../client/chat-client.ts';
 import { LIMITS } from '../client/content.ts';
+import { MAX_MEMBERS } from '../client/groups.ts';
 import type { GroupInfo, GroupMember } from '../client/key-store.ts';
 import { useAttempt } from './attempt.ts';
 import { Avatar } from './Avatar.tsx';
@@ -10,7 +11,13 @@ import { Icon } from './Icon.tsx';
 import { PickList } from './PickList.tsx';
 import { contactChoices } from './choices.ts';
 import { TimerSection } from './Timer.tsx';
-import { peerLink, useFocusIfLost, usePeople, useVerificationStates } from './hooks.ts';
+import {
+  largerGroupLink,
+  peerLink,
+  useFocusIfLost,
+  usePeople,
+  useVerificationStates,
+} from './hooks.ts';
 import { GROUPS_ELSEWHERE, countOf } from './texts.ts';
 
 interface GroupDetailsProps {
@@ -99,6 +106,12 @@ export function GroupDetails({ client, group, isShown, onDelete }: GroupDetailsP
           </>
         )}
         {isManager && <InviteForm client={client} group={group} />}
+        {isManager && client.offersLargeGroups && group.maxMembers < MAX_MEMBERS[2] && (
+          <p className="hint">
+            This group can have {group.maxMembers} members.{' '}
+            <a href={largerGroupLink(group.chat)}>Start a larger one with these people</a>
+          </p>
+        )}
         <p className="hint">
           The server is not told who is in the group. Every message is encrypted for each member
           separately, and only members’ own keys can open it.

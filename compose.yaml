@@ -12,6 +12,7 @@ services:
       MAX_DATABASE_MB: ${MAX_DATABASE_MB:-1024}
       MAX_FILES_MB: ${MAX_FILES_MB:-4096}
       OFFLINE_PAGES: ${OFFLINE_PAGES:-on}
+      LARGE_GROUPS: ${LARGE_GROUPS:-off}
       PUSH: ${PUSH:-off}
       PUSH_CONTACT: ${PUSH_CONTACT:-}
       CALLS: ${CALLS:-off}

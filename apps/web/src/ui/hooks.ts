@@ -280,7 +280,7 @@ export type Route =
   | { name: 'settings'; view: SettingsView }
   | { name: 'security'; view: SecurityView; section?: SecuritySection }
   | { name: 'contacts' }
-  | { name: 'new-group' }
+  | { name: 'new-group'; /** A group to take the name and the people from. */ from?: string }
   | {
       name: 'chat';
       /** A username, or the key of a group. */
@@ -301,6 +301,7 @@ export const SECURITY_EVENTS_LINK = '#security-events';
 export const SECURITY_REPORT_LINK = '#security-report';
 export const CONTACTS_LINK = '#contacts';
 export const NEW_GROUP_LINK = '#new-group';
+export const largerGroupLink = (chat: string) => `${NEW_GROUP_LINK}/${chat}`;
 export const HOME_LINK = '#/';
 export const peerLink = (peer: string) => `#/${peer}`;
 export const detailsLink = (peer: string) => `#/${peer}/details`;
@@ -320,6 +321,8 @@ export function parseRoute(hash: string): Route {
   if (hash === SECURITY_REPORT_LINK) return { name: 'security', view: 'report' };
   if (hash === CONTACTS_LINK) return { name: 'contacts' };
   if (hash === NEW_GROUP_LINK) return { name: 'new-group' };
+  const from = /^#new-group\/(group:[0-9a-f]{32})$/.exec(hash)?.[1];
+  if (from !== undefined) return { name: 'new-group', from };
   const [, peer, part] = CHAT_ROUTE.exec(hash) ?? [];
   if (peer === undefined) return { name: 'home' };
   const showsDetails = part === 'details';
