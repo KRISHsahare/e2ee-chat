@@ -319,6 +319,8 @@ test('a first session from sign-up to a second visit', async ({ browser }) => {
   await expect(gus.getByLabel('Choose a username')).toHaveValue('jou_gus');
   await gus.getByRole('button', { name: 'Create account' }).click();
   await expect(gus.getByRole('status')).toHaveText('Connected', { timeout: 15_000 });
+  // It opens by itself, and before that openChat would close it.
+  await expect(gus.getByLabel('Find someone by username')).toBeVisible();
 
   await befriend(flo, gus, ['jou_flo', 'jou_gus']);
   await flo.context().setOffline(true);

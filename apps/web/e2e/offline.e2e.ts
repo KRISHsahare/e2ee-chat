@@ -377,6 +377,8 @@ test('is there after the browser was closed', async ({ playwright, browser }) =>
   await noa.getByLabel('Choose a username').fill('of_noa');
   await noa.getByRole('button', { name: 'Create account' }).click();
   await online(noa);
+  // It opens by itself, and before that openChat would close it.
+  await expect(noa.getByLabel('Find someone by username')).toBeVisible();
   await openChat(noa, 'of_mia');
   await expect.poll(() => kept(noa)).toContain('/');
   mia.removeAllListeners('console');
