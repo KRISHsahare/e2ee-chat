@@ -22,6 +22,9 @@ None of them reveals the text of a message.
 | OPS-02  | A large backup can make the server refuse new messages for seconds                                                                                                                                                                                                             | Read  | Low      | P2       |
 | OPS-05  | Visitors with IPv6 may share one limit behind Docker, so one person could use up the login limit of others. It needs a Linux server to try                                                                                                                                     | Read  | Low      | P2       |
 | OPS-03  | The address of a compressed script with something after `?` is changed wrongly. The app itself never asks that way                                                                                                                                                             | Read  | Low      | P3       |
+| OPS-06  | With a full disk, `/health` still answers "ok", although nothing can be stored. Found on 27 December 2026 ([report](REAL_WORLD_VALIDATION_REPORT.md))                                                                                                                          | Tried | Low      | P2       |
+| OPS-07  | With a full disk, a message stays at "Sending" and the app says "Connected", without a reason. Nothing is lost. Found on 27 December 2026                                                                                                                                      | Tried | Low      | P2       |
+| UX-04   | After signing up, the keyboard is on no field, and "Find someone by username" is 7 presses of Tab away. Found on 27 December 2026                                                                                                                                              | Tried | Low      | P3       |
 | UX-01   | "Blocked" is shown before the server knows about it. **Closed on 25 December 2026**                                                                                                                                                                                            | Read  | Low      | P2       |
 | UX-03   | If the keyboard is on a notice when its time is over, the next key press starts at the top of the page. **Closed on 25 December 2026**                                                                                                                                         | Read  | Low      | P2       |
 
@@ -140,6 +143,8 @@ Nobody outside the project has read the protocol or the code. No part of this wo
 the documents and the code agree. **Until a review is done, no document or screen may call AEGIS secure for real use.**
 
 ### 14. Builds that can be repeated
+
+**Since 27 December 2026,** the digests, the lists and the comparison exist, and the signing is written but has not run ([process](RELEASE_PROCESS.md)). The table is the state before.
 
 | Part                             | Today                                             | Missing                                                   |
 | -------------------------------- | ------------------------------------------------- | --------------------------------------------------------- |

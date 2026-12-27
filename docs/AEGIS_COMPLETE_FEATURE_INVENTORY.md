@@ -112,12 +112,12 @@ again. The rest was checked through its tests.
 
 ## H. Group messaging
 
-| #   | Feature                                                 | State                        | Notes                                            |
-| --- | ------------------------------------------------------- | ---------------------------- | ------------------------------------------------ |
-| H1  | Groups of up to 20, each copy encrypted for one member  | Fully implemented and tested | No shared group key                              |
-| H2  | Signed changes, administrators, the same result for all | Fully implemented and tested |                                                  |
-| H3  | A removed member gets nothing more                      | Fully implemented and tested | Also not files whose upload was still running    |
-| H4  | Larger groups                                           | Blocked by a design decision | Needs sender keys or MLS from a reviewed library |
+| #   | Feature                                                 | State                               | Notes                                                                                               |
+| --- | ------------------------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------- |
+| H1  | Groups of up to 20, each copy encrypted for one member  | Fully implemented and tested        | No shared group key                                                                                 |
+| H2  | Signed changes, administrators, the same result for all | Fully implemented and tested        |                                                                                                     |
+| H3  | A removed member gets nothing more                      | Fully implemented and tested        | Also not files whose upload was still running                                                       |
+| H4  | Groups of up to 50                                      | Implemented but incompletely tested | Switched off. No new cryptography ([report](GROUP_PROTOCOL_REPORT.md)). More than 50 would need MLS |
 
 ## I. Reactions and replies
 

@@ -72,27 +72,28 @@ Set `ALLOWED_ORIGINS` to the public address, such as `https://chat.example`, and
 
 All are optional environment variables. A wrong value stops the start with a message that names it.
 
-| Name              | Default                                                   | Meaning                                                        |
-| ----------------- | --------------------------------------------------------- | -------------------------------------------------------------- |
-| `SERVER_PORT`     | `3001`                                                    |                                                                |
-| `HOST`            | `127.0.0.1`, in Docker `0.0.0.0`                          | The address it listens on                                      |
-| `ALLOWED_ORIGINS` | `http://localhost:5173`, `http://localhost:<SERVER_PORT>` | Separated by commas, all HTTP or all HTTPS                     |
-| `TRUSTED_PROXIES` | None                                                      | Addresses of your own proxies, so that limits work behind them |
-| `MESSAGE_DAYS`    | `30`                                                      | When waiting messages and files are deleted, from 1 to 30      |
-| `DATABASE_PATH`   | `apps/server/data/chat.db`, in Docker `/data/chat.db`     |                                                                |
-| `MAX_DATABASE_MB` | `1024`                                                    | Above it, new messages and accounts are refused                |
-| `FILES_PATH`      | `files`, beside the database                              | The folder for encrypted files                                 |
-| `MAX_FILES_MB`    | `4096`                                                    | Above it, uploads are refused                                  |
-| `OFFLINE_PAGES`   | `on`                                                      | `off` removes the [kept page](#removing-the-kept-page)         |
-| `PUSH`            | `off`                                                     | `on` lets users ask for [pushes](#push-notifications)          |
-| `PUSH_CONTACT`    | None                                                      | An address for the push services, `https://` or `mailto:`      |
-| `CALLS`           | `off`                                                     | `on` allows calls. Needs the next two, see [Calls](#calls)     |
-| `RELAY_URLS`      | None                                                      | Addresses of the relay, separated by commas                    |
-| `RELAY_SECRET`    | None                                                      | At least 32 characters, the same as in the relay               |
-| `METRICS_PORT`    | Off                                                       | Numbers for Prometheus                                         |
-| `METRICS_HOST`    | `127.0.0.1`                                               | The address for these numbers. Never make it public            |
+| Name              | Default                                                   | Meaning                                                                              |
+| ----------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `SERVER_PORT`     | `3001`                                                    |                                                                                      |
+| `HOST`            | `127.0.0.1`, in Docker `0.0.0.0`                          | The address it listens on                                                            |
+| `ALLOWED_ORIGINS` | `http://localhost:5173`, `http://localhost:<SERVER_PORT>` | Separated by commas, all HTTP or all HTTPS                                           |
+| `TRUSTED_PROXIES` | None                                                      | Addresses of your own proxies, so that limits work behind them                       |
+| `MESSAGE_DAYS`    | `30`                                                      | When waiting messages and files are deleted, from 1 to 30                            |
+| `DATABASE_PATH`   | `apps/server/data/chat.db`, in Docker `/data/chat.db`     |                                                                                      |
+| `MAX_DATABASE_MB` | `1024`                                                    | Above it, new messages and accounts are refused                                      |
+| `FILES_PATH`      | `files`, beside the database                              | The folder for encrypted files                                                       |
+| `MAX_FILES_MB`    | `4096`                                                    | Above it, uploads are refused                                                        |
+| `OFFLINE_PAGES`   | `on`                                                      | `off` removes the [kept page](#removing-the-kept-page)                               |
+| `LARGE_GROUPS`    | `off`                                                     | `on` lets users make groups of up to 50 people ([report](GROUP_MIGRATION_REPORT.md)) |
+| `PUSH`            | `off`                                                     | `on` lets users ask for [pushes](#push-notifications)                                |
+| `PUSH_CONTACT`    | None                                                      | An address for the push services, `https://` or `mailto:`                            |
+| `CALLS`           | `off`                                                     | `on` allows calls. Needs the next two, see [Calls](#calls)                           |
+| `RELAY_URLS`      | None                                                      | Addresses of the relay, separated by commas                                          |
+| `RELAY_SECRET`    | None                                                      | At least 32 characters, the same as in the relay                                     |
+| `METRICS_PORT`    | Off                                                       | Numbers for Prometheus                                                               |
+| `METRICS_HOST`    | `127.0.0.1`                                               | The address for these numbers. Never make it public                                  |
 
-With Docker, set `DOMAIN`, `MESSAGE_DAYS`, `MAX_DATABASE_MB`, `MAX_FILES_MB`, `OFFLINE_PAGES`, the two for pushes and the three for calls in `.env`. The compose files set the others. `RELAY_IP` is only for `compose.relay.yaml`.
+With Docker, set `DOMAIN`, `MESSAGE_DAYS`, `MAX_DATABASE_MB`, `MAX_FILES_MB`, `OFFLINE_PAGES`, `LARGE_GROUPS`, the two for pushes and the three for calls in `.env`. The compose files set the others. `RELAY_IP` is only for `compose.relay.yaml`.
 
 ### Push notifications
 
@@ -175,7 +176,7 @@ The server does not start with calls and several devices both on, because a call
 ## Database and migrations
 
 The server creates the database and brings it up to date when it starts. `PRAGMA user_version` counts the steps, and all missing ones run in one
-transaction: either all succeed, or nothing changes. A server refuses a database from a newer version, so going back to an older version needs a backup.
+transaction: either all succeed, or nothing changes. Versions after 1.0.0 refuse a database from a newer version. **1.0.0 does not check, and starts with it anyway.** So going back to an older version always needs a backup.
 
 A new step goes at the end of `MIGRATIONS` in [database.ts](../apps/server/src/database.ts). Never change an old one.
 
@@ -246,8 +247,11 @@ What users notice:
 2. `git pull`
 3. `docker compose up --build -d --wait`
 
+This builds the image on your server. Once there is a signed release, you can run its image instead: [check it](ARTIFACT_VERIFICATION.md), then start it by its digest with
+`compose.release.yaml`. Not every version can be taken back: read [going back](RELEASE_PROCESS.md#going-back) before the update.
+
 Users lose the connection for some seconds, and their apps connect again and send what waits. If the update fails, check out the version from before and go back to the
-backup.
+backup. That repairs the server only: a browser that has opened 2.0 shows an empty page with 1.0.0, until 2.0 is back.
 
 ### Asking old pages to reload
 
@@ -282,7 +286,7 @@ GitHub Actions does all but the last step. Nothing is deployed by itself, becaus
 
 ## Monitoring
 
-**Health.** `GET /health` answers `200` while the database works. Docker asks every 30 seconds, and `docker compose ps` shows the result.
+**Health.** `GET /health` answers `200` while the database can be read. It does not notice a full disk; the alert `DiskAlmostFull` does. Docker asks every 30 seconds, and `docker compose ps` shows the result.
 
 **Logs.** `docker compose logs chat` shows one JSON object per line. Docker keeps 50 MB at most. Each has the time and the kind of event, never a username, address, key,
 token or text. For an error it has the kind and the place in the code, but not the message, because that could contain data.
@@ -331,3 +335,5 @@ On 23 and 24 December 2026, on one Windows computer with Docker Desktop:
 - **Not tried:** a real domain with a certificate from Let's Encrypt (Caddy made its own for the test), a real Linux server, cron, and the scan of the image.
 
 **Status on 25 December 2026:** the scan of the image now runs in CI and passes. The other three are still open.
+
+**On 27 December 2026** the whole setup was tried again on one computer, also with the update from 1.0.0, a full disk and the way back: see the [validation report](REAL_WORLD_VALIDATION_REPORT.md). The same three are still open.

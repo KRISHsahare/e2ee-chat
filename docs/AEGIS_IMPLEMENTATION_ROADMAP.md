@@ -68,14 +68,14 @@ Effort is relative: S is one small change, M a few files, L a whole part, XL sev
 
 ### Open rows of the matrix without a task of their own
 
-| ID                      | Closed by                                                          |
-| ----------------------- | ------------------------------------------------------------------ |
-| AUTH-06                 | MDEV-03. A second device keeps the account                         |
-| BAK-02                  | SAFE-03 and SAFE-04, then REL-01                                   |
-| DEP-02                  | REL-01                                                             |
-| PER-01                  | Repeating the measurements for REL-02, and on the server of REL-01 |
-| RCT-02, VOI-01, A11Y-02 | REV-02                                                             |
-| GRP-03                  | Nothing. Groups stay at 20 people unless GATE-01 chooses a library |
+| ID                      | Closed by                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------- |
+| AUTH-06                 | MDEV-03. A second device keeps the account                                                              |
+| BAK-02                  | SAFE-03 and SAFE-04, then REL-01                                                                        |
+| DEP-02                  | REL-01                                                                                                  |
+| PER-01                  | Repeating the measurements for REL-02, and on the server of REL-01                                      |
+| RCT-02, VOI-01, A11Y-02 | REV-02                                                                                                  |
+| GRP-03                  | Built and switched off ([report](GROUP_MIGRATION_REPORT.md)). A review from outside and REV-02 close it |
 
 ## Order of the parts
 
