@@ -79,8 +79,10 @@ do not exist. After that, asking for an existing name fails as well.
 Send `{ "username", "deviceId"?, "challenge", "signature" }`, signed with the key of that device. The challenge is used up even if the signature is
 wrong.
 
-Returns `200 { "username", "sessionId", "deviceId", "signedPrekeyId", "oneTimePrekeysRemaining" }` and sets the session cookie. Every failure
+Returns `200 { "username", "sessionId", "deviceId", "signedPrekeyId", "oneTimePrekeysRemaining", "pushKey" }` and sets the session cookie. Every failure
 returns `401 login_failed`.
+
+`pushKey` is the public key that a browser needs for [pushes](#pushes), in Base64url. It is `null` if they are off.
 
 A login lasts 24 hours at most, and ends after 2 hours without a request or an open connection. Logging in again as the same user in the same
 browser ends the login before.
@@ -90,7 +92,7 @@ HTTPS.
 
 ### `POST /api/logout`
 
-Ends the session and closes its WebSocket connections. Returns `204`.
+Ends the session, closes its WebSocket connections and deletes the push address of the device. Returns `204`.
 
 ## Logins and account
 
@@ -120,7 +122,7 @@ is known to the minute.
 
 ### `DELETE /api/sessions/:id` and `DELETE /api/sessions`
 
-The first ends one login, the second all except the current one. Their WebSocket connections close at once. Returns `204`. Error:
+The first ends one login, the second all except the current one. Their WebSocket connections close at once, and the push addresses of their devices are deleted. Returns `204`. Error:
 `404 unknown_session`, also for the login of another user.
 
 ### `DELETE /api/account`
@@ -386,13 +388,13 @@ too many connections. All messages are JSON text.
 
 ### Client to server
 
-| Message                                                 | Meaning                                                                                                                                                                                                                           |
-| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `{ "type": "send", "ref", "to", "payload", "device"? }` | Queue an encrypted payload. `ref` is any 1–64 characters, returned in the reply. `device` is `{ "id", "list" }`: the device it is for, and the number of the list that you know. Without it, the message goes to the first device |
-| `{ "type": "ack", "id" }`                               | The message is safely stored, so the server can delete it                                                                                                                                                                         |
-| `{ "type": "typing", "to" }`                            | You are writing to this user. Passed on if they are connected, never stored                                                                                                                                                       |
-| `{ "type": "online", "to", "isAsking" }`                | You are online, and may ask whether they are. Passed on like `typing`                                                                                                                                                             |
-| `{ "type": "ping" }`                                    | Asks for a `pong`, to find out whether the connection still works                                                                                                                                                                 |
+| Message                                                           | Meaning                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ "type": "send", "ref", "to", "payload", "device"?, "about"? }` | Queue an encrypted payload. `ref` is any 1–64 characters, returned in the reply. `device` is `{ "id", "list" }`: the device it is for, and the number of the list that you know. Without it, the message goes to the first device. `about` is `message`, `group`, `contact` or `call`, for a push. Apps send it only if `pushKey` is not `null`. It is not stored |
+| `{ "type": "ack", "id" }`                                         | The message is safely stored, so the server can delete it                                                                                                                                                                                                                                                                                                         |
+| `{ "type": "typing", "to" }`                                      | You are writing to this user. Passed on if they are connected, never stored                                                                                                                                                                                                                                                                                       |
+| `{ "type": "online", "to", "isAsking" }`                          | You are online, and may ask whether they are. Passed on like `typing`                                                                                                                                                                                                                                                                                             |
+| `{ "type": "ping" }`                                              | Asks for a `pong`, to find out whether the connection still works                                                                                                                                                                                                                                                                                                 |
 
 There is no sender field. The server takes the sender from the session and refuses messages that try
 to name one.
@@ -465,6 +467,8 @@ stopped, and `1013` when the database was busy. After the last two, the app shou
 | Listing logins and devices, per user   | 60 per minute             |
 | WebSocket messages per user            | 600 per minute            |
 | Logins for the relay, per user         | 60 per hour               |
+| Changes of the push address, per user  | 30 per minute             |
+| Pushes to a device that stays away     | 5, one per minute         |
 | Blocking and unblocking, per user      | 60 per minute             |
 | Users that one user can block          | 1,000                     |
 
@@ -475,6 +479,18 @@ Going over a rate limit returns `429 rate_limited`. Counters are held in memory.
 
 Behind a reverse proxy, set `TRUSTED_PROXIES` to its address. Only then does the server believe the `X-Forwarded-For` header. Without it, all users
 share one address and its limits. With a wrong value, anyone can invent addresses.
+
+## Pushes
+
+Only if the operator has turned them on. The [design](PUSH_NOTIFICATION_SECURITY.md) says who learns what. These need a login, and concern the device that is logged in.
+
+### `PUT /api/push`
+
+Send `{ "endpoint", "kinds" }`. `endpoint` is the address from the browser, at most 2,048 characters, and only at the push services of Google, Mozilla, Apple or Microsoft. `kinds` is a list of `message`, `group`, `contact`, `call` and `security`. It replaces what the device had before. Send it again with each connection, or it is deleted after 30 days. Returns `204`. Errors: `400 invalid_request` and `403 push_off`.
+
+### `DELETE /api/push`
+
+Deletes the address. Returns `204`, also if there was none.
 
 ## Health
 

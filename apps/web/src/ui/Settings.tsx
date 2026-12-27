@@ -146,6 +146,13 @@ export function Settings({ client, view, onDeleteAccount }: SettingsProps) {
                 The server sees who writes to whom, when, and roughly how long each message is.
               </li>
               <li>It sees roughly how large each file is, who sent it, and who fetches it.</li>
+              {client.pushKey && (
+                <li>
+                  With what you send, this server learns whether it is a message, a group message, a
+                  contact request or a call, so that it can wake a closed app. It never learns what
+                  is in it.
+                </li>
+              )}
               <li>If you show when you are online, it can tell whose chat you have open.</li>
               <li>It can guess who is in a group, because their messages come at the same time.</li>
               <li>It knows whom you have blocked, because it refuses their messages.</li>

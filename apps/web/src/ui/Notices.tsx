@@ -48,8 +48,8 @@ export function withNotice(all: Shown[], next: Shown): Shown[] {
 }
 
 /**
- * Tells about new messages, requests and groups. There is no push service, so this only works while
- * the page is open. Screen readers hear about them from ChatScreen, so this is not announced again.
+ * Tells about new messages, requests and groups while the page is open. For a closed one, see
+ * push.ts. Screen readers hear about them from ChatScreen, so this is not announced again.
  */
 export function Notices({ client, openChat }: { client: ChatClient; openChat: string | null }) {
   const [shown, setShown] = useState<Shown[]>([]);

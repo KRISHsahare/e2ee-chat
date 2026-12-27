@@ -135,6 +135,7 @@ describe('login', () => {
       deviceId: expect.stringMatching(/^[0-9a-f]{32}$/) as string,
       signedPrekeyId: 1,
       oneTimePrekeysRemaining: 2,
+      pushKey: null,
     });
     expect(response.headers.get('set-cookie')).toMatch(/HttpOnly.*SameSite=Strict/);
 

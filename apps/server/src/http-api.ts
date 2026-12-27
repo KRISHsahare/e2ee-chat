@@ -43,6 +43,7 @@ import {
   loginSchema,
   newLinkSchema,
   prekeyUploadSchema,
+  pushSchema,
   recoverySchema,
   registrationSchema,
   sessionIdSchema,
@@ -74,11 +75,13 @@ export interface HttpApiOptions {
   metrics: Metrics;
   /** Left out if this server stores no files. */
   files: FileStore | undefined;
+  /** Null if there are no pushes. */
+  pushKey: string | null;
 }
 
 /** The HTTP API, documented in docs/API.md. */
 export function createHttpApi(options: HttpApiOptions): Express {
-  const { store, config, log, webRoot, relay, directory, metrics, files } = options;
+  const { store, config, log, webRoot, relay, directory, metrics, files, pushKey } = options;
   const app = express();
   app.disable('x-powered-by');
   // Express then takes req.ip from X-Forwarded-For, but only as far as these addresses wrote it.
@@ -95,6 +98,7 @@ export function createHttpApi(options: HttpApiOptions): Express {
     link: new RateLimiter(config.rateLimits.link),
     relay: new RateLimiter(config.rateLimits.relay),
     sessions: new RateLimiter(config.rateLimits.sessions),
+    push: new RateLimiter(config.rateLimits.push),
     block: new RateLimiter(config.rateLimits.block),
     upload: new RateLimiter(config.rateLimits.upload),
     download: new RateLimiter(config.rateLimits.download),
@@ -123,7 +127,7 @@ export function createHttpApi(options: HttpApiOptions): Express {
   };
 
   const endSession = (userId: number, session: Pick<Session, 'tokenHash'>) => {
-    store.deleteSession(session);
+    store.endSession(session);
     relay.closeSession(userId, session.tokenHash);
   };
 
@@ -193,6 +197,8 @@ export function createHttpApi(options: HttpApiOptions): Express {
     if (!isDone) {
       const last = store.deviceList(user.id);
       const isRight = last && (await isRecovery(last.body, registration, signature));
+      // Before the old devices lose everything, also their address.
+      if (isRight) relay.warn(user.id);
       if (!isRight || !store.recoverUser(user.id, registration, last, signature)) {
         log('recovery_refused');
         throw new ApiError(403, 'recovery_refused');
@@ -232,7 +238,10 @@ export function createHttpApi(options: HttpApiOptions): Express {
     const { id, token } = created;
     // The login before in the same browser is of no more use, except to someone who stole it.
     const before = readSession(req, store, config);
-    if (before?.userId === user.id) endSession(user.id, before);
+    if (before?.userId === user.id) {
+      store.deleteSession(before);
+      relay.closeSession(user.id, before.tokenHash);
+    }
     relay.reportLogin(user.id, id);
     log('login_succeeded');
     res
@@ -246,6 +255,7 @@ export function createHttpApi(options: HttpApiOptions): Express {
         deviceId: store.devicesOf(user.id).find((one) => one.id === device.id)?.publicId,
         signedPrekeyId: store.signedPrekeyId(device.id),
         oneTimePrekeysRemaining: store.countPrekeys(device.id),
+        pushKey,
       });
   });
 
@@ -332,7 +342,7 @@ export function createHttpApi(options: HttpApiOptions): Express {
 
   // Adds and removes devices. There is no other way to do either, because it needs the signature.
   app.put('/api/devices', json, async (req, res) => {
-    const { userId, username, isFirstDevice } = requireSession(req);
+    const { userId, username, deviceId, isFirstDevice } = requireSession(req);
     limit('deviceList', userId);
     if (!isFirstDevice) throw new ApiError(403, 'not_first_device');
     const { list: body, signature } = parse(deviceListSchema, req.body);
@@ -353,6 +363,7 @@ export function createHttpApi(options: HttpApiOptions): Express {
     if (saved.isNew) {
       relay.closeDevices(userId, saved.removed);
       relay.reportDevices(userId, list.number);
+      if (saved.added > 0 || saved.removed.length > 0) relay.warn(userId, deviceId);
       log('device_list_saved', { added: saved.added, removed: saved.removed.length });
     }
     res.json({ number: list.number });
@@ -399,6 +410,22 @@ export function createHttpApi(options: HttpApiOptions): Express {
 
   app.delete('/api/links/:id', limitByIp('link'), (req, res) => {
     if (links.end(parse(linkIdSchema, req.params.id))) log('link_ended');
+    res.status(204).end();
+  });
+
+  app.put('/api/push', json, (req, res) => {
+    const { userId, deviceId } = requireSession(req);
+    limit('push', userId);
+    if (pushKey === null) throw new ApiError(403, 'push_off');
+    const { endpoint, kinds } = parse(pushSchema, req.body);
+    store.savePushAddress(deviceId, endpoint, kinds);
+    res.status(204).end();
+  });
+
+  app.delete('/api/push', (req, res) => {
+    const { userId, deviceId } = requireSession(req);
+    limit('push', userId);
+    store.deletePush(deviceId);
     res.status(204).end();
   });
 

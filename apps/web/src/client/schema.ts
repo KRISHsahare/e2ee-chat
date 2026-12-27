@@ -327,6 +327,14 @@ export interface Settings {
   notifiesGroups: boolean;
   /** Also through the operating system while the page is in the background. */
   usesSystem: boolean;
+  /**
+   * Since when this browser has its address for pushes, which tell about news while the app is
+   * closed. 0 means that the user does not want them.
+   */
+  pushSince: number;
+  /** Only for pushes. The open app always tells about these. */
+  pushesCalls: boolean;
+  pushesSecurity: boolean;
   /** Show the text of messages in notifications. */
   showsText: boolean;
   /** Show in notifications who wrote. */
@@ -348,6 +356,9 @@ export const DEFAULT_SETTINGS: Settings = {
   notifiesRequests: true,
   notifiesGroups: true,
   usesSystem: false,
+  pushSince: 0,
+  pushesCalls: true,
+  pushesSecurity: true,
   showsText: false,
   showsName: true,
   showsPreviews: true,

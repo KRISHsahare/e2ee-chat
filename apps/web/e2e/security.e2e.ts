@@ -247,7 +247,8 @@ test('safety numbers can be compared by pasting them', async ({ browser }) => {
 });
 
 test('a login that is not ours is reported and can be ended', async ({ browser }) => {
-  const page = await signUp(browser, 'sec_vera');
+  // In WebKit, made-up answers do not reach a page that has the worker for offline use.
+  const page = await signUp(browser, 'sec_vera', { serviceWorkers: 'block' });
   const now = Date.now();
   const login = { createdAt: now, lastUsedAt: now, isCurrent: false, isConnected: true };
   const logins = [
@@ -285,7 +286,8 @@ test('a login that is not ours is reported and can be ended', async ({ browser }
 });
 
 test('a second security warning does not hide the first', async ({ browser }) => {
-  const page = await signUp(browser, 'sec_wanda');
+  // Without the worker, for the same reason as above.
+  const page = await signUp(browser, 'sec_wanda', { serviceWorkers: 'block' });
   // Someone logged in as this user, and replaced the keys on the server.
   const login = { id: 'a'.repeat(32), createdAt: 0, lastUsedAt: 0, isCurrent: false };
   const sessions = [{ ...login, isConnected: true }];

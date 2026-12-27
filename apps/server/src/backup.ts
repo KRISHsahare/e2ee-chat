@@ -29,7 +29,7 @@ const FILES = 'files';
  * Copies the database and the encrypted files into a new folder. The server can keep running.
  *
  * The copy is not exact, so that it is safe to go back to:
- * - It has no logins. One that has ended since would otherwise work again.
+ * - It has no logins, and nothing for pushes. What has ended since would otherwise work again.
  * - All one-time prekeys count as used, because the apps delete the private half of each after its
  *   first use. A message for a used one could never be read. Apps upload new ones by themselves.
  */
@@ -50,6 +50,7 @@ export function createBackup(from: Storage, folder: string): BackupSummary {
     const copy = new DatabaseSync(join(part, DATABASE));
     try {
       copy.exec(`PRAGMA secure_delete = ON; DELETE FROM sessions; DELETE FROM login_challenges;
+        DELETE FROM push_subscriptions; DELETE FROM push_key;
         UPDATE one_time_prekeys SET issued = 1`);
       const rows = copy.prepare('SELECT id FROM files').all() as { id: string }[];
       for (const { id } of rows) {

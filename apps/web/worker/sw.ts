@@ -1,6 +1,7 @@
 /**
- * Keeps the public files of the page, so that it opens without a server. It never sees a message,
- * a key or a login: it has no code for the database, and leaves alone what is not in these lists.
+ * Keeps the public files of the page, so that it opens without a server, and shows pushes. It never
+ * sees a message, a key or a login: it has no code for the database, leaves alone what is not in
+ * these lists, and does not read what is in a push.
  *
  * If this file has a mistake, it stays on the devices. sw-off.ts takes it back.
  * See docs/PWA_ARCHITECTURE.md.
@@ -42,6 +43,31 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(findKept(pathname).then((kept) => kept ?? fetch(request)));
   }
 });
+
+/**
+ * Always the same, because this program knows no more, and whoever sees the screen should not either.
+ * The tag puts a new one in the place of the old one. "renotify" makes that heard, for calls.
+ */
+self.addEventListener('push', (event) => {
+  const options: NotificationOptions & { renotify: boolean } = {
+    body: 'There may be something new. Open AEGIS to look.',
+    icon: '/icon-192.png',
+    tag: 'e2ee-chat:push',
+    renotify: true,
+  };
+  event.waitUntil(self.registration.showNotification('AEGIS', options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(openApp());
+});
+
+async function openApp(): Promise<void> {
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const app = windows.find(({ url }) => new URL(url).pathname === '/');
+  await (app ? app.focus() : self.clients.openWindow('/'));
+}
 
 const findKept = (path: string) => caches.match(path, { cacheName: CACHE });
 

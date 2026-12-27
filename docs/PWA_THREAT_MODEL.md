@@ -74,3 +74,7 @@ A real improvement needs somebody else who publishes what the right code is, for
 - That the worker checks the code
 - That a message is sent while AEGIS is closed
 - That the plan was reviewed by someone independent, or tried on a real phone
+
+## Addition: push notifications (27 December 2026)
+
+The worker also shows a notification when an empty push arrives, if server and user have turned that on. It does not read what a push contains, and ESLint forbids it. Its dangers are in [PUSH_NOTIFICATION_SECURITY.md](PUSH_NOTIFICATION_SECURITY.md). Removing the worker, also with `OFFLINE_PAGES=off`, ends pushes too.

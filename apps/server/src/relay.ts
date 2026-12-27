@@ -6,6 +6,7 @@ import { isBusy } from './database.ts';
 import { type Log, errorFields } from './log.ts';
 import type { Metrics } from './metrics.ts';
 import { RateLimiter } from './rate-limiter.ts';
+import type { Pushes } from './push.ts';
 import { readSession } from './session-cookie.ts';
 import type { Session, SessionSummary, Store } from './store.ts';
 import type { UserDirectory } from './user-directory.ts';
@@ -33,6 +34,7 @@ export interface RelayOptions {
   log: Log;
   directory: UserDirectory;
   metrics: Metrics;
+  pushes: Pushes;
 }
 
 /**
@@ -45,6 +47,7 @@ export class Relay {
   readonly #log: Log;
   readonly #directory: UserDirectory;
   readonly #metrics: Metrics;
+  readonly #pushes: Pushes;
   readonly #wss = new WebSocketServer({ noServer: true, maxPayload: LIMITS.frameBytes });
   readonly #connections = new Map<number, Set<Connection>>();
   readonly #connectLimiter: RateLimiter;
@@ -52,12 +55,13 @@ export class Relay {
   readonly #heartbeat: NodeJS.Timeout;
   #isStopping = false;
 
-  constructor({ store, config, log, directory, metrics }: RelayOptions) {
+  constructor({ store, config, log, directory, metrics, pushes }: RelayOptions) {
     this.#store = store;
     this.#config = config;
     this.#log = log;
     this.#directory = directory;
     this.#metrics = metrics;
+    this.#pushes = pushes;
     this.#connectLimiter = new RateLimiter(config.rateLimits.connect);
     this.#messageLimiter = new RateLimiter(config.rateLimits.socketMessage);
     this.#heartbeat = setInterval(() => {
@@ -139,6 +143,14 @@ export class Relay {
   closeDevices(userId: number, deviceIds: number[]): void {
     for (const { socket, session } of this.#connectionsOf(userId)) {
       if (deviceIds.includes(session.deviceId)) socket.close(CLOSE_SESSION_ENDED, 'Session ended');
+    }
+  }
+
+  /** For what the owner of an account has to hear, on every device except the one that did it. */
+  warn(userId: number, exceptDeviceId?: number): void {
+    for (const { id } of this.#store.devicesOf(userId)) {
+      if (id === exceptDeviceId || this.isDeviceConnected(userId, id)) continue;
+      this.#pushes.notify(id, 'security');
     }
   }
 
@@ -234,6 +246,7 @@ export class Relay {
     });
 
     this.#guard(socket, () => {
+      this.#store.resetPushes(session.deviceId);
       reply(socket, { type: 'prekeys', remaining: this.#store.countPrekeys(session.deviceId) });
       this.#deliver(connection);
     });
@@ -327,8 +340,11 @@ export class Relay {
     this.#log('message_queued', { bytes: message.payload.length });
     reply(socket, { type: 'queued', ref, ...queued });
     this.#metrics.countTime('message', start);
-    for (const connection of this.#connectionsOf(recipient.id, target.id))
-      this.#deliver(connection);
+    const connections = this.#connectionsOf(recipient.id, target.id);
+    for (const connection of connections) this.#deliver(connection);
+    // shortcut: a connection that broke without a word counts for up to a minute, so a push can be
+    // missing then. Better once messages that nobody confirmed are pushed after it ends.
+    if (connections.length === 0 && message.about) this.#pushes.notify(target.id, message.about);
   }
 
   /** For what is never stored. Says nothing if it fails, or this would tell whether the other user is online. */

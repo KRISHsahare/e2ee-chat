@@ -117,11 +117,18 @@ export default defineConfig([
     },
   },
   {
-    // Keeps public files and nothing else, so it must not reach keys, messages or the client.
+    // Keeps public files and shows empty pushes, so it must not reach keys, messages or the client.
     files: ['apps/web/worker/**/*.ts'],
     rules: {
       'no-restricted-globals': ['error', 'indexedDB', 'WebSocket', 'XMLHttpRequest', 'crypto'],
       'no-restricted-imports': ['error', { patterns: ['*'] }],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "MemberExpression[property.name='data']",
+          message: 'A push is empty. Whatever is in one does not come from this app.',
+        },
+      ],
     },
   },
   {

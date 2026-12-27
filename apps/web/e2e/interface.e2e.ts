@@ -374,7 +374,9 @@ test('phones: a tap leaves no hover colour, and no field makes the page zoom in'
 test('phones: Enter starts a new line, and an open chat shows that it is offline', async ({
   browser,
 }) => {
-  const [yara, zoe] = await Promise.all([signUp(browser, 'yara', PHONE), signUp(browser, 'zoe')]);
+  // In WebKit, made-up answers do not reach a page that has the worker for offline use.
+  const options = { ...PHONE, serviceWorkers: 'block' } as const;
+  const [yara, zoe] = await Promise.all([signUp(browser, 'yara', options), signUp(browser, 'zoe')]);
   await openChat(yara, 'zoe');
   const input = yara.getByLabel('Message to zoe');
   await input.fill('One');
@@ -415,7 +417,8 @@ test('a browser that cannot store anything gets an explanation', async ({ browse
 });
 
 test('an account that the server does not know leads to the settings', async ({ browser }) => {
-  const page = await signUp(browser, 'kira');
+  // In WebKit, made-up answers do not reach a page that has the worker for offline use.
+  const page = await signUp(browser, 'kira', { serviceWorkers: 'block' });
   page.removeAllListeners('console');
   await page.route('**/api/login/challenge', (route) =>
     route.fulfill({ status: 200, json: { challenge: btoa('x'.repeat(32)) } }),

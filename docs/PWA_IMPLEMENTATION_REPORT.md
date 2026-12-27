@@ -64,6 +64,8 @@ The server was really stopped or replaced, not only simulated. Tests without a f
 | WebKit: offline                                         | 9       | 2      | The same cause, and one sign-up that took longer than 15 seconds                                                                |
 | **Offline tests after the correction, in each browser** | **All** | 0      | 12 in Chrome, 11 in Firefox and 11 in WebKit, where a test cannot set the limit of the storage                                  |
 
+**Added the same day:** a later run of all tests in WebKit found four that this part had broken. The app was right, but the tests' made-up answers no longer reached the page. They are corrected ([more](PUSH_IMPLEMENTATION_REPORT.md)).
+
 WebKit here is Playwright's build for Windows, not Safari. The other tests did not run in WebKit and only in part in Firefox. The checks on GitHub run all of them.
 
 ## Security

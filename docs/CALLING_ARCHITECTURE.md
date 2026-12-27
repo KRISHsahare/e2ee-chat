@@ -74,7 +74,7 @@ A contact's app may be changed, so a description is untrusted input to the brows
 4. "Accept" asks for the microphone. The camera is a choice of its own: a video call can be taken without it.
 5. "Decline", and being in another call, look the same to the caller: "did not take the call".
 
-**Ringing works only while a page is open and unlocked.** There are no push messages. Otherwise the person finds "Missed call" later. A sound needs an earlier click or key press on the page ([Chrome's rule](https://developer.chrome.com/blog/autoplay)), so the dialog and the notification must be enough without it.
+**Ringing works only while a page is open and unlocked.** Since 27 December 2026 a server can allow [pushes](PUSH_NOTIFICATION_SECURITY.md), which can wake a closed AEGIS, but do not say that it is a call. Otherwise the person finds "Missed call" later. A sound needs an earlier click or key press on the page ([Chrome's rule](https://developer.chrome.com/blog/autoplay)), so the dialog and the notification must be enough without it.
 
 ## 3. Call invitation
 
@@ -243,7 +243,7 @@ From [MDN's data](https://github.com/mdn/browser-compat-data) of December 2026. 
 - **iPhone:** people report that the microphone stops when the screen locks or the page is in the background, also in apps on the home screen ([WebKit bug 226620](https://bugs.webkit.org/show_bug.cgi?id=226620)). **A call there works only while AEGIS is on the screen.** The app has to say so, keep the screen on, and show when the microphone was stopped.
 - **On the home screen,** keeping the screen on works only from iOS 18.4.
 - **Loudspeaker or earpiece** cannot be chosen by the page in Safari and Chrome.
-- **Nobody can be called while the page is closed.** Push messages would help (iOS 16.4, home screen only), but tell Apple, Google or Mozilla when someone is called. That is PUSH-01, another decision.
+- **Nobody can be called while the page is closed.** Push messages would help (iOS 16.4, home screen only), but tell Apple, Google or Mozilla when someone is called. That is PUSH-01, another decision. **Status, 27 December 2026:** built and switched off, see [PUSH_NOTIFICATION_SECURITY.md](PUSH_NOTIFICATION_SECURITY.md). Whoever opens AEGIS within 45 seconds can still answer.
 - Android in the background was not researched to the end. It has to be tried on a real phone.
 
 **So this will not replace a phone app.** It is good for a call on a computer, or on a phone with the page open.

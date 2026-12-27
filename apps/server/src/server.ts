@@ -6,6 +6,7 @@ import { FileStore } from './file-store.ts';
 import { createHttpApi } from './http-api.ts';
 import { type Log, consoleLog, errorFields } from './log.ts';
 import { Metrics } from './metrics.ts';
+import { Pushes } from './push.ts';
 import { Relay } from './relay.ts';
 import { isSecure } from './session-cookie.ts';
 import { Store } from './store.ts';
@@ -34,6 +35,8 @@ export interface ChatServerOptions {
   filesPath?: string;
   /** Folder with the built web page, if this server should host it. */
   webRoot?: string;
+  /** Contacts the push services. Tests put something else in its place. */
+  sendPush?: typeof fetch;
 }
 
 /** Connects the HTTP API and the WebSocket relay to one server. */
@@ -43,6 +46,7 @@ export function createChatServer({
   log: writeLog = consoleLog,
   filesPath,
   webRoot,
+  sendPush = fetch,
 }: ChatServerOptions): ChatServer {
   const fullConfig = { ...DEFAULT_CONFIG, ...config };
   isSecure(fullConfig); // Fails at startup instead of at the first login.
@@ -56,7 +60,8 @@ export function createChatServer({
   const store = new Store(db, fullConfig);
   const directory = new UserDirectory(store, fullConfig.rateLimits.unknownName);
   const files = filesPath === undefined ? undefined : new FileStore(filesPath, store, fullConfig);
-  const relay = new Relay({ store, config: fullConfig, log, directory, metrics });
+  const pushes = new Pushes(store, fullConfig, log, sendPush);
+  const relay = new Relay({ store, config: fullConfig, log, directory, metrics, pushes });
   const http = createServer(
     createHttpApi({
       store,
@@ -67,6 +72,7 @@ export function createChatServer({
       directory,
       metrics,
       files,
+      pushKey: pushes.publicKey,
     }),
   );
   http.on('upgrade', (request, socket, head) => {

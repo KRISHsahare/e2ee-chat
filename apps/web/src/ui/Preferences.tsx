@@ -4,6 +4,10 @@ import type { ChatClient } from '../client/chat-client.ts';
 import { LIMITS } from '../client/content.ts';
 import type { Settings } from '../client/key-store.ts';
 import { useAttempt } from './attempt.ts';
+import { canPush, turnOffPushes, turnOnPushes } from '../push.ts';
+import { APP_NAME } from './Brand.tsx';
+import { useStatus } from './hooks.ts';
+import { startsEmpty } from './install.ts';
 import { hasSystemNotices } from './Notices.tsx';
 
 type Switch = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
@@ -98,6 +102,91 @@ export function PrivacySettings(props: SectionProps) {
   );
 }
 
+const BLOCKED = 'Your browser blocks this. Allow notifications for this page in its settings.';
+
+function whyNoPushes({ pushKey }: ChatClient): string | undefined {
+  if (pushKey === undefined) return 'You can set this once you are connected.';
+  if (pushKey === null) return 'This server does not send notifications to a closed app.';
+  if (canPush()) return undefined;
+  return startsEmpty()
+    ? 'On iPhones and iPads, this only works in an app on the Home Screen.'
+    : 'This browser cannot get notifications for a closed app.';
+}
+
+/** Pushes: off until the user turns them on, because they tell a company something. */
+function PushSettings(props: SectionProps) {
+  const { client, settings } = props;
+  useStatus(client); // Whether the server has pushes is known after the login.
+  const attempt = useAttempt();
+  const [problem, setProblem] = useState<string | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
+  const isOn = settings.pushSince > 0;
+
+  const turn = async (on: boolean) => {
+    setIsBusy(true);
+    setProblem(null);
+    try {
+      if (!on) await turnOffPushes(client);
+      else if (!(await turnOnPushes(client))) setProblem(BLOCKED);
+    } catch (error) {
+      console.warn(error);
+      setProblem('That did not work. Your browser or its push service refused. Try again later.');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const title = <h4>While {APP_NAME} is closed</h4>;
+  const reason = whyNoPushes(client);
+  if (!isOn && reason) {
+    return (
+      <>
+        {title}
+        <p className="hint">{reason}</p>
+      </>
+    );
+  }
+  return (
+    <>
+      {title}
+      <label className="toggle">
+        <input
+          type="checkbox"
+          checked={isOn}
+          disabled={isBusy}
+          onChange={({ target }) => {
+            attempt(turn(target.checked));
+          }}
+        />
+        <span>
+          Also tell me when {APP_NAME} is closed
+          <span className="hint">
+            The notification always says the same: there may be something new. It never shows who
+            wrote, or what. The company behind your browser, such as Google or Apple, learns when
+            this device is told, but not why. Locking {APP_NAME} stops this until you unlock it.
+          </span>
+          {problem && <span className="error">{problem}</span>}
+        </span>
+      </label>
+      {isOn && (
+        <>
+          <p className="hint">
+            For the same things as above, and for these. Muted chats count too, because the server
+            does not know them. You get one notification, and then no more until you open {APP_NAME}
+            . Only calls and security warnings may repeat it.
+          </p>
+          <Toggle {...props} name="pushesCalls" label="Calls" />
+          <Toggle
+            {...props}
+            name="pushesSecurity"
+            label="Security warnings, such as a new device in your account"
+          />
+        </>
+      )}
+    </>
+  );
+}
+
 export function NotificationSettings(props: SectionProps) {
   const { client, settings } = props;
   const attempt = useAttempt();
@@ -112,7 +201,6 @@ export function NotificationSettings(props: SectionProps) {
   return (
     <section>
       <h3>Notifications</h3>
-      <p className="hint">Only while this page is open. There is no push service.</p>
       <h4>Tell me about</h4>
       <Toggle {...props} name="notifiesMessages" label="Direct messages" />
       <Toggle {...props} name="notifiesGroups" label="Groups and invitations" />
@@ -128,15 +216,12 @@ export function NotificationSettings(props: SectionProps) {
           />
           <span>
             Show them outside the browser too, while I use another window
-            {isRefused && (
-              <span className="error">
-                Your browser blocks this. Allow notifications for this page in its settings.
-              </span>
-            )}
+            {isRefused && <span className="error">{BLOCKED}</span>}
           </span>
         </label>
       )}
-      <h4>What a notification shows</h4>
+      <PushSettings {...props} />
+      <h4>What a notification shows while {APP_NAME} is open</h4>
       <Toggle {...props} name="showsName" label="Show who wrote">
         Without this, a notification only says that there is something new.
       </Toggle>

@@ -6,6 +6,8 @@ import { useAutoLock } from './auto-lock.ts';
 import { type Attempt, AttemptContext } from './attempt.ts';
 import { APP_NAME } from './Brand.tsx';
 import { hasNewVersion, reloadPastKept } from '../offline.ts';
+import { syncPushes } from '../push.ts';
+import { pushKindsOf } from '../client/push-kinds.ts';
 import { SendError } from '../client/errors.ts';
 import { CallView } from './Call.tsx';
 import { CallsContext, useCall, useCalls } from './calls.ts';
@@ -90,6 +92,11 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
       if (isOld) announce(NEW_VERSION);
     });
   }, [status, announce]);
+  const settings = useSettings(client);
+  const pushes = settings && JSON.stringify([settings.pushSince, ...pushKindsOf(settings)]);
+  useEffect(() => {
+    if (status === 'online' && pushes) void syncPushes(client);
+  }, [client, status, pushes]);
   /** What has worked and cannot be seen anywhere else. An object, so that the same text counts again. */
   const [result, setResult] = useState<{ text: string } | null>(null);
   useEffect(() => {

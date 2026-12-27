@@ -14,6 +14,8 @@ test('unsent text is there after a reload and after locking', async ({ browser }
   await ada.waitForTimeout(1000);
   await ada.reload();
   await expect(input).toHaveValue('Half a sentence');
+  // Firefox reports an error if a page ends a connection that is still being made.
+  await expect(ada.getByRole('status')).toHaveText('Connected', { timeout: 15_000 });
 
   await ada.getByRole('link', { name: 'Security', exact: true }).click();
   await ada.getByRole('button', { name: 'Set a passphrase' }).click();

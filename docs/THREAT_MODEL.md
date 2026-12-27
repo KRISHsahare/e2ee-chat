@@ -89,6 +89,8 @@ Private keys are stored as non-extractable keys, so a script cannot copy them. I
 them while it runs in the page, and someone who copies the browser's files may be able to recover
 them. The ratchet's root key is an exception: Web Crypto needs it as bytes, so a script could copy it.
 The message history is stored in the browser and never uploaded. **Unless a passphrase is set, it is not encrypted there.** The same is true for unsent text. Where messages disappear, unsent text stays in memory only.
+**If the operator turns on pushes, two others learn more.** The maker of the browser learns when a device is told something. The server learns whether each message is a message, a group message, a request or a call, also from people who do not use pushes. Neither learns a text ([more](PUSH_NOTIFICATION_SECURITY.md)). They are off by default.
+
 **The chats open without a connection,** so a login at the server does not protect them. A passphrase does. The browser also keeps the public files of the page, and no message, key or login is among them ([more](PWA_THREAT_MODEL.md)).
 Clearing the browser's data deletes the account and history. A backup file brings back the history, but not the account.
 

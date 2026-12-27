@@ -153,6 +153,8 @@ Sources: [MDN on installing](https://developer.mozilla.org/en-US/docs/Web/Progre
 | P9  | Full storage                    | **Say it before a file is added,** and show the use in the settings                                                | Only the error of today                                                            |
 | P10 | Push notifications              | **Not part of this.** PUSH-01 stays a separate decision, because a push service learns when someone gets a message | Together                                                                           |
 
+**Addition, 27 December 2026:** the owner asked for push notifications (P10). They are a new task for the worker, so P2 is now "only public files, and one fixed sentence for an empty push". It still has no keys, no database and no login ([design](PUSH_NOTIFICATION_SECURITY.md)).
+
 ## Order of work
 
 | Step     | What                                                                            | Size | Depends on    |

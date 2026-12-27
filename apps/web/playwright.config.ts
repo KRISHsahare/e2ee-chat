@@ -29,6 +29,15 @@ export const CALLS_ENV = {
   RELAY_SECRET: process.env['TEST_RELAY_SECRET'] ?? RELAY.secret,
 };
 
+/** A fourth server, where users can ask for pushes. Its pushes only go into a file. */
+export const PUSH_ENV = {
+  SERVER_PORT: '3104',
+  DATABASE_PATH: join(tmpdir(), 'e2ee-chat-e2e-push.db'),
+  PUSH: 'on',
+  PUSH_CONTACT: 'https://chat.example',
+  PUSHES_PATH: join(tmpdir(), 'e2ee-chat-e2e-pushes.txt'),
+};
+
 /** Runs against the built page, hosted by the real server with its real security headers. */
 export default defineConfig({
   testDir: 'e2e',
@@ -48,7 +57,7 @@ export default defineConfig({
         }),
     trace: 'retain-on-failure',
   },
-  webServer: [SERVER_ENV, LINKING_ENV, CALLS_ENV].map((env) => ({
+  webServer: [SERVER_ENV, LINKING_ENV, CALLS_ENV, PUSH_ENV].map((env) => ({
     command: 'node e2e/server.ts',
     url: `http://localhost:${env.SERVER_PORT}/health`,
     env,

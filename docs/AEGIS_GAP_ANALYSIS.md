@@ -127,6 +127,7 @@ and small controls in the Lab that only turn paler. More motion would make the a
 - **Gap:** no notice arrives while the page is closed.
 - **Privacy:** push goes through a service of the browser's maker. That service learns that a device got something, and when. The content can stay empty.
 - **Recommendation:** only after 9 and 10, off unless a person turns it on, with a plain explanation, and without any name or text.
+- **Status, 27 December 2026:** built, and off at the server and for each user ([design](PUSH_NOTIFICATION_SECURITY.md), [report](PUSH_IMPLEMENTATION_REPORT.md)). One cost is not named above: the server learns the kind of each message.
 
 ### 12. Production
 

@@ -40,6 +40,10 @@ export const LIMITS = {
   linkMessageBytes: 12 * 1024,
   /** Users who are linking a device at the same moment. */
   linksAtOnce: 500,
+  /** Address of a browser at its push service. */
+  pushAddressBytes: 2048,
+  /** Until the device is connected again. */
+  pushesPerAbsence: 5,
 } as const;
 
 const MINUTE = 60_000;
@@ -81,6 +85,12 @@ export interface Config {
    * for that has a fault, off removes it from them. See docs/DEPLOYMENT.md.
    */
   offlinePages: boolean;
+  /**
+   * Lets users ask for a push while the app is closed. "contact" is for the push services, who may
+   * have a complaint. Null turns it off, because a push service learns when somebody gets something,
+   * and this server a little more. See docs/PUSH_NOTIFICATION_SECURITY.md.
+   */
+  push: { contact: string } | null;
   /** How long a code for linking a device works. */
   linkLifetimeMs: number;
   challengeLifetimeMs: number;
@@ -108,6 +118,8 @@ export interface Config {
     relay: RateLimit;
     /** Looking at logins and own devices, and ending logins. */
     sessions: RateLimit;
+    /** Asking for pushes, and ending them. */
+    push: RateLimit;
     socketMessage: RateLimit;
     upload: RateLimit;
     /** Fetching and deleting files. */
@@ -128,6 +140,7 @@ export const DEFAULT_CONFIG: Config = {
   relayLoginMs: 6 * 60 * MINUTE,
   oldestApp: 0,
   offlinePages: true,
+  push: null,
   linkLifetimeMs: 5 * MINUTE,
   challengeLifetimeMs: MINUTE,
   sessionLifetimeMs: 24 * 60 * MINUTE,
@@ -145,6 +158,7 @@ export const DEFAULT_CONFIG: Config = {
     link: { max: 300, windowMs: MINUTE },
     relay: { max: 60, windowMs: 60 * MINUTE },
     sessions: { max: 60, windowMs: MINUTE },
+    push: { max: 30, windowMs: MINUTE },
     // A message to a group of 20 is 19 of these.
     socketMessage: { max: 600, windowMs: MINUTE },
     upload: { max: 100, windowMs: 60 * MINUTE },
