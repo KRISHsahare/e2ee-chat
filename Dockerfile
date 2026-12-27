@@ -1,7 +1,8 @@
 # Antivirus programs and company proxies may replace HTTPS certificates with their own. The secret
 # extra-ca, set in compose.yaml, lets npm and apk trust those too. It does not become part of the image.
 
-FROM node:24-alpine AS build
+# The digest names exactly one base image. A tag alone can be moved to another. Dependabot updates both.
+FROM node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/crypto/package.json packages/crypto/
@@ -12,14 +13,14 @@ RUN --mount=type=secret,id=extra-ca,target=/run/extra-ca.pem \
 COPY . .
 RUN npm run build --workspaces
 
-FROM node:24-alpine
+FROM node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 # Security updates that are newer than the base image.
 RUN --mount=type=secret,id=extra-ca,target=/run/extra-ca.pem \
   cat /etc/ssl/certs/ca-certificates.crt /run/extra-ca.pem > /etc/apk/ca.pem \
   && apk upgrade --no-cache \
   && rm /etc/apk/ca.pem
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY LICENSE package.json package-lock.json ./
 COPY packages/crypto/package.json packages/crypto/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/

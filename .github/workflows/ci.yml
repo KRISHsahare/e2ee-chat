@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call: # A release needs the same checks.
 
 permissions:
   contents: read
@@ -59,6 +60,9 @@ jobs:
           DOMAIN: chat.example
           RELAY_IP: 203.0.113.10
           RELAY_SECRET: only-for-this-check-of-the-files-0123
+      - run: docker compose -f compose.yaml -f compose.release.yaml config --quiet
+        env:
+          IMAGE_DIGEST: sha256:0000000000000000000000000000000000000000000000000000000000000000
       # The numbers have to arrive, and Prometheus has to accept the alerts.
       - run: |
           files="-f compose.yaml -f compose.monitoring.yaml"

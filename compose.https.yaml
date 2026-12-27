@@ -20,7 +20,7 @@ services:
     restart: unless-stopped
 
   proxy:
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     # It writes no access log, which would keep the addresses of all users.
     command: caddy reverse-proxy --from ${DOMAIN} --to chat:3001
     ports: ['80:80', '443:443', '443:443/udp']
