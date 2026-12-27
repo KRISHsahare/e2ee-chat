@@ -192,6 +192,11 @@ input[aria-invalid='true'] {
   font-size: var(--text-sm);
 }
 
+.search-rules {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
 .error {
   color: var(--danger);
   font-size: var(--text-sm);

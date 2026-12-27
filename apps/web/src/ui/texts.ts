@@ -1,5 +1,6 @@
 import type { LinkProblem } from '../client/linking.ts';
 import type { FileKind } from '../client/content.ts';
+import type { SearchRules } from '../client/search.ts';
 import type {
   ChatEvent,
   ConversationSummary,
@@ -8,6 +9,7 @@ import type {
   Settings,
 } from '../client/key-store.ts';
 import { APP_NAME } from './Brand.tsx';
+import { formatDates } from './format.ts';
 
 /** What happened in a chat, as a sentence. */
 export function describeEvent(event: ChatEvent, us: string): string {
@@ -367,3 +369,15 @@ export const LINK_PROBLEMS: Record<LinkProblem, string> = {
   failed:
     'Something unexpected went wrong. Look at your list of devices and remove any that you do not know. Then try again.',
 };
+
+/** How a search was understood. Usernames, because anyone can choose any other name. */
+export function describeRules({ kinds, from, since, until, words }: SearchRules, us: string) {
+  return [
+    kinds?.map((kind) => KIND_NAMES[kind]).join(' or '),
+    from && `from ${from.map((name) => (name === us ? 'you' : name)).join(' or ')}`,
+    since !== undefined && until !== undefined && formatDates(since, until),
+    words.length > 0 && `with “${words.join('” and “')}”`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}

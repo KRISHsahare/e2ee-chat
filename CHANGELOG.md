@@ -18,6 +18,7 @@ The project is now called AEGIS. The next release will be 2.0.
 - **Security center** with open warnings, a timeline and a report
 - **Security Lab:** eight attacks step by step, and an explanation of each part of the encryption
 - **Security Lab:** a simulated log of keys, with Merkle trees, proofs, two views and a witness, in ten scenarios. The chat does not have one ([more](docs/KEY_TRANSPARENCY_LAB.md))
+- **Search for people, kinds and times,** such as `photos from anna last week` or `invoice from me in march`. It shows how it understood you, still finds the plain text, and runs in your browser with fixed rules, without AI
 - **Command palette** with Ctrl K or ⌘ K for chats, pages and actions, and a column of chats that can be made narrow
 - **First steps** for new accounts, also on phones, a line above the first new message, a button back to the newest one, and arrows between pictures
 - **For operators:** HTTPS with Caddy, metrics and alerts for Prometheus, `backup-command` to create, check and restore backups, a nightly backup script, limits for storage and memory
