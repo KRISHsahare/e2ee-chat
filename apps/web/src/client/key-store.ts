@@ -52,6 +52,7 @@ import {
 import { endSessions, forgetOldKeys, missingIn, saveSession } from './lifecycle.ts';
 import {
   type Account,
+  type Draft,
   type ChatMessage,
   type Contact,
   type Conversation,
@@ -969,9 +970,26 @@ export class KeyStore {
     }
     await this.#emptyOutbox(tx, deleted);
     await tx.objectStore('conversations').delete(peer);
+    await tx.objectStore('drafts').delete(peer);
     if (group !== undefined) {
       await tx.objectStore('groups').delete(group);
       this.#views.delete(group);
+    }
+    await tx.done;
+  }
+
+  async drafts(): Promise<Draft[]> {
+    return this.#read('drafts').objectStore('drafts').getAll();
+  }
+
+  /** An empty text deletes the draft. Where messages disappear, none is written to the disk. */
+  async saveDrafts(changed: Draft[]): Promise<void> {
+    const tx = await this.#write();
+    for (const draft of changed) {
+      const timer = await tx.objectStore('timers').get(draft.chat);
+      const isKept = draft.text !== '' && (timer?.expiresIn ?? null) === null;
+      if (isKept) await tx.objectStore('drafts').put(draft);
+      else await tx.objectStore('drafts').delete(draft.chat);
     }
     await tx.done;
   }

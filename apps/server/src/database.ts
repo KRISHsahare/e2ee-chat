@@ -187,6 +187,24 @@ export const MIGRATIONS = [
     signature      BLOB    NOT NULL
   ) STRICT;
 `,
+  `
+  -- Tells the push services who sends. It has nothing to do with the encryption of messages.
+  CREATE TABLE push_key (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    private_key BLOB    NOT NULL
+  ) STRICT;
+
+  -- Where a device can be woken, if its user asked for that.
+  CREATE TABLE push_subscriptions (
+    device_id INTEGER PRIMARY KEY REFERENCES devices (id),
+    address   TEXT    NOT NULL UNIQUE,
+    kinds     TEXT    NOT NULL,
+    -- How many pushes went out since the device was connected, and when the last one did.
+    sent      INTEGER NOT NULL DEFAULT 0,
+    sent_at   INTEGER NOT NULL DEFAULT 0,
+    saved_at  INTEGER NOT NULL
+  ) STRICT;
+`,
 ];
 
 /** Everything stops while this server waits for another process, so it must not wait for long. */

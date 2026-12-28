@@ -13,7 +13,7 @@ const compress: Plugin = {
   name: 'compress',
   apply: 'build',
   writeBundle({ dir = '' }, bundle) {
-    for (const name of Object.keys(bundle).filter((file) => /\.(js|css)$/.test(file))) {
+    for (const name of Object.keys(bundle).filter((file) => /^assets\/.*\.(js|css)$/.test(file))) {
       writeFileSync(join(dir, `${name}.br`), brotliCompressSync(readFileSync(join(dir, name))));
     }
   },
@@ -25,7 +25,19 @@ export default defineConfig(({ command }) => ({
   // Browsers without module preload are not supported, and its script would need an exception.
   build: {
     modulePreload: { polyfill: false },
-    rolldownOptions: { input: ['index.html', 'lab.html'] },
+    rolldownOptions: {
+      input: {
+        index: 'index.html',
+        lab: 'lab.html',
+        sw: 'worker/sw.ts',
+        'sw-off': 'worker/sw-off.ts',
+      },
+      output: {
+        // Browsers ask for a worker by one fixed name. See worker/.
+        entryFileNames: ({ name }) =>
+          name.startsWith('sw') ? '[name].js' : 'assets/[name]-[hash].js',
+      },
+    },
   },
   server: {
     port: 5173,

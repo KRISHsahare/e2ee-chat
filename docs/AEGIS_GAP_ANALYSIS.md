@@ -120,12 +120,14 @@ and small controls in the Lab that only turn paler. More motion would make the a
 - **Security side:** the service worker decides which code runs. That can make a changed page easier to notice, but a mistake would keep an old, faulty version
   alive on every device. SAFE-02 has to come first.
 - **It is no solution for A7.** The server still delivers the first version and each update.
+- **Status, 27 December 2026:** a [design](PWA_ARCHITECTURE.md) was approved. It is built since the same day: AEGIS can be installed and opens without a connection ([report](PWA_IMPLEMENTATION_REPORT.md)). Real phones are not tried. The design disagrees with the text above in one point: a worker does **not** make a changed page easier to notice, because the same server delivers the worker.
 
 ### 11. Push notifications
 
 - **Gap:** no notice arrives while the page is closed.
 - **Privacy:** push goes through a service of the browser's maker. That service learns that a device got something, and when. The content can stay empty.
 - **Recommendation:** only after 9 and 10, off unless a person turns it on, with a plain explanation, and without any name or text.
+- **Status, 27 December 2026:** built, and off at the server and for each user ([design](PUSH_NOTIFICATION_SECURITY.md), [report](PUSH_IMPLEMENTATION_REPORT.md)). One cost is not named above: the server learns the kind of each message.
 
 ### 12. Production
 

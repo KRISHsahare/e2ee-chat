@@ -10,6 +10,9 @@ export function contentSecurityPolicy(developmentNonce?: string): string {
   const directives = [
     "default-src 'none'",
     `script-src 'self'${inline}`,
+    // The program that keeps the page. Only its fixed address passes the rule for it below.
+    "worker-src 'self'",
+    "manifest-src 'self'",
     `style-src 'self'${inline}`,
     "connect-src 'self'",
     // "blob:" is what the page itself has decrypted. No address can lead there from outside.
@@ -19,9 +22,10 @@ export function contentSecurityPolicy(developmentNonce?: string): string {
     "form-action 'none'",
     "frame-ancestors 'none'",
   ];
-  // Blocks APIs that turn text into HTML. Vite's error screen needs them in development.
+  // Blocks APIs that turn text into HTML or scripts, with one exception in apps/web/src/offline.ts.
+  // Vite's error screen needs them in development.
   if (!developmentNonce)
-    directives.push("require-trusted-types-for 'script'", "trusted-types 'none'");
+    directives.push("require-trusted-types-for 'script'", 'trusted-types aegis-worker');
   return directives.join('; ');
 }
 

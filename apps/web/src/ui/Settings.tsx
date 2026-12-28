@@ -5,8 +5,12 @@ import { Avatar } from './Avatar.tsx';
 import { CopyButton } from './CopyButton.tsx';
 import { DeleteAccount } from './DeleteAccount.tsx';
 import { Icon } from './Icon.tsx';
+import { InstallSettings } from './InstallSettings.tsx';
 import { PageHeader } from './PageHeader.tsx';
 import { NotificationSettings, PrivacySettings, ProfileSettings } from './Preferences.tsx';
+import { useStorage } from './storage.ts';
+import { describeSize } from './texts.ts';
+import { APP_NAME } from './Brand.tsx';
 import {
   PREFERENCES_LINK,
   PRIVACY_LINK,
@@ -34,6 +38,7 @@ interface SettingsProps {
 export function Settings({ client, view, onDeleteAccount }: SettingsProps) {
   const settings = useSettings(client);
   const hasPassphrase = useHasPassphrase(client);
+  const storage = useStorage();
   const [theme, setTheme] = useState(savedTheme);
   const deleteDialog = useRef<HTMLDialogElement>(null);
 
@@ -104,6 +109,7 @@ export function Settings({ client, view, onDeleteAccount }: SettingsProps) {
             </p>
           </section>
           {settings && <NotificationSettings client={client} settings={settings} />}
+          <InstallSettings hasPassphrase={hasPassphrase} />
         </>
       )}
       {view === 'privacy' && (
@@ -122,6 +128,17 @@ export function Settings({ client, view, onDeleteAccount }: SettingsProps) {
               Open security
             </a>
           </section>
+          {storage && (
+            <section>
+              <h3>Storage</h3>
+              <p>
+                {APP_NAME} uses about {describeSize(storage.usage)} in this browser.{' '}
+                {storage.isKept
+                  ? 'The browser agreed to keep it, even if space runs low.'
+                  : 'If space runs low, the browser may delete it, together with your keys.'}
+              </p>
+            </section>
+          )}
           <section>
             <h3>What the encryption does not hide</h3>
             <ul className="limits">
@@ -129,6 +146,13 @@ export function Settings({ client, view, onDeleteAccount }: SettingsProps) {
                 The server sees who writes to whom, when, and roughly how long each message is.
               </li>
               <li>It sees roughly how large each file is, who sent it, and who fetches it.</li>
+              {client.pushKey && (
+                <li>
+                  With what you send, this server learns whether it is a message, a group message, a
+                  contact request or a call, so that it can wake a closed app. It never learns what
+                  is in it.
+                </li>
+              )}
               <li>If you show when you are online, it can tell whose chat you have open.</li>
               <li>It can guess who is in a group, because their messages come at the same time.</li>
               <li>It knows whom you have blocked, because it refuses their messages.</li>

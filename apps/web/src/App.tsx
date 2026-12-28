@@ -2,17 +2,15 @@ import { useSyncExternalStore } from 'react';
 import type { ChatClient } from './client/chat-client.ts';
 import type { Session } from './session.ts';
 import { ChatScreen } from './ui/ChatScreen.tsx';
-import { forgetDrafts } from './ui/Composer.tsx';
 import { LinkingScreen } from './ui/LinkBrowser.tsx';
 import { LockScreen } from './ui/LockScreen.tsx';
-import { ErrorBoundary, Notice, ReloadNotice } from './ui/Notice.tsx';
+import { ErrorBoundary, NewerDataNotice, Notice, ReloadNotice } from './ui/Notice.tsx';
 import { RemovedDevice } from './ui/RemovedDevice.tsx';
 import { SignUpScreen } from './ui/SignUpScreen.tsx';
 
 export function App({ session }: { session: Session }) {
   const state = useSyncExternalStore(session.subscribe, session.state);
   const deleteAccount = (client: ChatClient) => () => {
-    forgetDrafts();
     // Only then, because another screen would read from the storage while it closes.
     void session.deleteLocalAccount(client).then(() => {
       location.hash = '';
@@ -28,6 +26,8 @@ export function App({ session }: { session: Session }) {
       );
     case 'failed':
       return <ReloadNotice />;
+    case 'newer-data':
+      return <NewerDataNotice />;
     case 'signed-out':
       return (
         <SignUpScreen
@@ -42,17 +42,17 @@ export function App({ session }: { session: Session }) {
       return <LinkingScreen linking={state.linking} onBack={session.leaveLinking} />;
     case 'open-elsewhere':
       return (
-        <Notice title="This chat is open in another tab">
+        <Notice title="This chat is open in another tab or window">
           <p>
-            Only one tab can use the account {state.username} at a time. If you continue here, the
-            other tab will stop.
+            Only one of them can use the account {state.username} at a time. If you continue here,
+            the other one will stop.
           </p>
           <button
             type="button"
             className="button"
             onClick={() => void session.takeOver(state.username)}
           >
-            Use this tab
+            Use it here
           </button>
         </Notice>
       );
@@ -73,7 +73,6 @@ export function App({ session }: { session: Session }) {
               client={state.client}
               onDeleteAccount={deleteAccount(state.client)}
               onLock={() => {
-                forgetDrafts();
                 void session.lock(state.client);
               }}
             />

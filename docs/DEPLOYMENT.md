@@ -83,13 +83,27 @@ All are optional environment variables. A wrong value stops the start with a mes
 | `MAX_DATABASE_MB` | `1024`                                                    | Above it, new messages and accounts are refused                |
 | `FILES_PATH`      | `files`, beside the database                              | The folder for encrypted files                                 |
 | `MAX_FILES_MB`    | `4096`                                                    | Above it, uploads are refused                                  |
+| `OFFLINE_PAGES`   | `on`                                                      | `off` removes the [kept page](#removing-the-kept-page)         |
+| `PUSH`            | `off`                                                     | `on` lets users ask for [pushes](#push-notifications)          |
+| `PUSH_CONTACT`    | None                                                      | An address for the push services, `https://` or `mailto:`      |
 | `CALLS`           | `off`                                                     | `on` allows calls. Needs the next two, see [Calls](#calls)     |
 | `RELAY_URLS`      | None                                                      | Addresses of the relay, separated by commas                    |
 | `RELAY_SECRET`    | None                                                      | At least 32 characters, the same as in the relay               |
 | `METRICS_PORT`    | Off                                                       | Numbers for Prometheus                                         |
 | `METRICS_HOST`    | `127.0.0.1`                                               | The address for these numbers. Never make it public            |
 
-With Docker, set `DOMAIN`, `MESSAGE_DAYS`, `MAX_DATABASE_MB`, `MAX_FILES_MB` and the three for calls in `.env`. The compose files set the others. `RELAY_IP` is only for `compose.relay.yaml`.
+With Docker, set `DOMAIN`, `MESSAGE_DAYS`, `MAX_DATABASE_MB`, `MAX_FILES_MB`, `OFFLINE_PAGES`, the two for pushes and the three for calls in `.env`. The compose files set the others. `RELAY_IP` is only for `compose.relay.yaml`.
+
+### Push notifications
+
+Read [what others learn](PUSH_NOTIFICATION_SECURITY.md) first. It also concerns users who never turn them on.
+
+- **Set `PUSH=on` and `PUSH_CONTACT`,** then restart. The push services of Google, Mozilla, Apple and Microsoft see the contact, so take one for the server and not a private address.
+- **The server has to reach these services** on port 443: `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `web.push.apple.com` and `*.notify.windows.com`. It contacts nothing else.
+- **There is nothing to generate.** The server makes its key at the first start, and keeps it in the database.
+- **`PUSH=off` deletes every address.** `OFFLINE_PAGES=off` does the same, because one program in the browser does both.
+- The events `push_sent`, `push_failed` and `push_expired` are in the log and the metrics, without saying whose.
+- **Make a backup before the first start of this version.** It changes the database from 7 to 8, and older servers cannot open it afterwards.
 
 ### Calls
 
@@ -243,6 +257,16 @@ version of the app" with a button. Nothing that waits is lost, on either side.
 - **`oldestApp` is 0 today,** so every page is served. Raise `APP_VERSION` when a page of the version before could not handle what others send, and `oldestApp` when such pages must no longer be served. A test fails if the server asks for a version that does not exist.
 - **Release this first and wait.** Pages from before this rule send no version and do not know the answer. If `oldestApp` is 1, they show "Offline" until someone reloads them. They lose nothing either.
 - Messages wait for 30 days. Whoever does not reload for that long loses them.
+
+### Removing the kept page
+
+Browsers with an account keep the files of the page, so that AEGIS opens without a connection. The program for that, `/sw.js`, stays on the devices, also when a later version no longer has it.
+
+- **If it has a fault, set `OFFLINE_PAGES=off` and restart the server.** Each browser then gets a small program that deletes the kept files and itself, the next time AEGIS is opened there with a connection. Accounts and chats stay.
+- Leave it off until the fault is repaired. Then set it to `on` again.
+- **Never go back to a version without this setting** while browsers still have the program. They would keep the last page, and nobody could take it back.
+- **Never send `Clear-Site-Data`** with `"storage"`. It would delete the keys and chats of everyone.
+- A proxy must not keep `/sw.js`. The server sends `no-cache` for it.
 
 ```mermaid
 flowchart LR

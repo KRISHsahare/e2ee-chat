@@ -6,17 +6,8 @@ import { VoiceRecorder } from '../media/recorder.ts';
 import { Icon } from './Icon.tsx';
 import { Recorder } from './Recorder.tsx';
 import { MAX_FILES, SendFiles } from './SendFiles.tsx';
+import { hasRoomFor } from './storage.ts';
 import { excerpt } from './texts.ts';
-
-/** Unsent text for each conversation, while the page is open. */
-const drafts = new Map<string, string>();
-
-/** For when the account is deleted, so that the next one in this tab does not see them. */
-export const forgetDrafts = () => {
-  drafts.clear();
-};
-
-export const forgetDraft = (peer: string) => drafts.delete(peer);
 
 /** On-screen keyboards have no Shift and Enter, so there Enter has to start a new line. */
 const hasKeyboard = () => matchMedia('(pointer: fine)').matches;
@@ -45,7 +36,7 @@ export function Composer({
   onCancel,
   onSent,
 }: ComposerProps) {
-  const [text, setText] = useState(editing?.text ?? drafts.get(peer) ?? '');
+  const [text, setText] = useState(editing?.text ?? client.draft(peer));
   const [error, setError] = useState<string | null>(null);
   /** With a new number each time, because the dialog before may still be leaving. */
   const [chosen, setChosen] = useState<{ number: number; files: File[] }>();
@@ -63,7 +54,7 @@ export function Composer({
   }, [hasContext]);
 
   const update = (value: string) => {
-    if (!editing) drafts.set(peer, value);
+    if (!editing) client.setDraft(peer, value);
     setText(value);
     setError(null);
   };
@@ -82,6 +73,9 @@ export function Composer({
   const sendFiles = async (ready: NewFile[], caption: string) => {
     if (caption === '' || caption === text) update('');
     try {
+      if (!(await hasRoomFor(ready.reduce((sum, { content }) => sum + content.length, 0)))) {
+        throw new SendError('There is not enough space in this browser for this');
+      }
       for (const [index, file] of ready.entries()) {
         const options = index === 0 && replyTo?.id ? { replyTo: replyTo.id } : {};
         await client.sendFile(peer, file, index === 0 ? caption : '', options);

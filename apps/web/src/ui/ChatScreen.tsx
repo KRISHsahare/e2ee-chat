@@ -5,12 +5,14 @@ import { type ConversationSummary, groupIdOf } from '../client/key-store.ts';
 import { useAutoLock } from './auto-lock.ts';
 import { type Attempt, AttemptContext } from './attempt.ts';
 import { APP_NAME } from './Brand.tsx';
+import { hasNewVersion, reloadPastKept } from '../offline.ts';
+import { syncPushes } from '../push.ts';
+import { pushKindsOf } from '../client/push-kinds.ts';
 import { SendError } from '../client/errors.ts';
 import { CallView } from './Call.tsx';
 import { CallsContext, useCall, useCalls } from './calls.ts';
 import { Chat } from './Chat.tsx';
 import { isStillMuted } from './ChatOptions.tsx';
-import { forgetDraft } from './Composer.tsx';
 import { type Command, CommandPalette, PALETTE_KEYS, isPaletteKey } from './CommandPalette.tsx';
 import { Contacts } from './Contacts.tsx';
 import { CopyButton } from './CopyButton.tsx';
@@ -49,6 +51,7 @@ import {
 
 const NARROW_KEY = 'e2ee-chat:narrow';
 const RESULT_MS = 4000;
+const NEW_VERSION = `There is a new version of ${APP_NAME}. This one still works.`;
 
 const PAGES: [name: string, hint: string, icon: IconName, link: string][] = [
   ['New group', 'Invite contacts', 'group', NEW_GROUP_LINK],
@@ -80,6 +83,20 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
 
   const [failure, setFailure] = useState<string | null>(null);
   const status = useStatus(client);
+  /** Asked with each new connection, because the server has restarted if its page is another one. */
+  const [isOldVersion, setIsOldVersion] = useState(false);
+  useEffect(() => {
+    if (status !== 'online') return;
+    void hasNewVersion().then((isOld) => {
+      setIsOldVersion(isOld);
+      if (isOld) announce(NEW_VERSION);
+    });
+  }, [status, announce]);
+  const settings = useSettings(client);
+  const pushes = settings && JSON.stringify([settings.pushSince, ...pushKindsOf(settings)]);
+  useEffect(() => {
+    if (status === 'online' && pushes) void syncPushes(client);
+  }, [client, status, pushes]);
   /** What has worked and cannot be seen anywhere else. An object, so that the same text counts again. */
   const [result, setResult] = useState<{ text: string } | null>(null);
   useEffect(() => {
@@ -178,6 +195,7 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
   useEffect(() => {
     const wake = () => {
       if (document.visibilityState === 'visible') client.wake();
+      else void client.saveDrafts(); // The page may be closing.
     };
     addEventListener('online', wake);
     document.addEventListener('visibilitychange', wake);
@@ -243,7 +261,6 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
 
   const deleteChat = async (chat: string, remove: Promise<void>) => {
     await remove;
-    forgetDraft(chat);
     deleted.current = chat;
     const current = parseRoute(location.hash);
     if (current.name === 'chat' && current.peer === chat) location.hash = HOME_LINK;
@@ -466,18 +483,43 @@ export function ChatScreen({ client, onDeleteAccount, onLock }: ChatScreenProps)
             <div className="failure" role="alert">
               <p>
                 There is a new version of the app. Reload to send and receive again. Waiting
-                messages are kept, unsent text is not.
+                messages are kept. So is unsent text, except where messages disappear.
               </p>
               <button
                 type="button"
                 className="button"
                 onClick={() => {
-                  location.reload();
+                  void client.saveDrafts().then(reloadPastKept);
                 }}
               >
                 Reload
               </button>
             </div>
+          )}
+          {isOldVersion && status === 'online' && !call && !failure && (
+            <section className="failure is-offer" aria-label="New version">
+              <p>{NEW_VERSION}</p>
+              <button
+                type="button"
+                className="button"
+                onClick={() => {
+                  void client.saveDrafts().then(() => {
+                    location.reload();
+                  });
+                }}
+              >
+                Reload
+              </button>
+              <button
+                type="button"
+                className="button is-quiet"
+                onClick={() => {
+                  setIsOldVersion(false);
+                }}
+              >
+                Later
+              </button>
+            </section>
           )}
           {/* Screen readers hear it from the paragraph above. */}
           {result && (

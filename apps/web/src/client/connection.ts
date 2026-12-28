@@ -1,6 +1,7 @@
 import { type Bytes, InvalidMessageError } from '@e2ee-chat/crypto';
 import { toBase64 } from './encoding.ts';
 import { ConnectionLostError, RefusedError } from './errors.ts';
+import type { PushLabel } from './push-kinds.ts';
 import { isUsername } from './username.ts';
 
 /**
@@ -127,6 +128,8 @@ export class Connection {
     payload: Bytes,
     /** Which device it is for, and the number of the list that names it. */
     device?: { id: string; list: number },
+    /** Tells the server what a push would be for. */
+    about?: PushLabel,
   ): Promise<number | undefined> {
     if (!this.#isOpen) throw new ConnectionLostError('Not connected');
     const ref = crypto.randomUUID();
@@ -136,7 +139,7 @@ export class Connection {
     try {
       return await new Promise((resolve, reject) => {
         this.#pending.set(ref, { resolve, reject });
-        this.#write({ type: 'send', ref, to, payload: toBase64(payload), device });
+        this.#write({ type: 'send', ref, to, payload: toBase64(payload), device, about });
       });
     } finally {
       clearTimeout(timer);

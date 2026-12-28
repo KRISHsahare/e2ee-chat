@@ -23,16 +23,23 @@ let server: ChatServer;
 let db: DatabaseSync;
 let address: string;
 let logs: string[];
+/** Where a push went. */
+let pushes: string[];
 
 const databasePath = () => join(folder, 'chat.db');
 
 async function start(config: Partial<Config> = { devicesPerUser: 3 }): Promise<void> {
   db = openDatabase(databasePath());
   logs = [];
+  pushes = [];
   server = createChatServer({
     db,
     config,
     log: (event, fields) => logs.push(JSON.stringify({ event, ...fields })),
+    sendPush: (url) => {
+      pushes.push(url as string);
+      return Promise.resolve(new Response(null, { status: 201 }));
+    },
   });
   server.http.listen(0, '127.0.0.1');
   await once(server.http, 'listening');
@@ -144,6 +151,14 @@ async function startTwo(username: string) {
   expect(await put(first, body)).toEqual([200, { number: 1 }]);
   await bringOnline(second);
   return { first, second, list: { number: 1, body } };
+}
+
+const WITH_PUSH = { devicesPerUser: 3, push: { contact: 'https://chat.example' } };
+const pushAddress = (name: string) => `https://updates.push.services.mozilla.com/${name}`;
+
+async function subscribe(device: Client, name: string, kinds = ['message', 'security']) {
+  const body = { endpoint: pushAddress(name), kinds };
+  expect((await device.request('PUT', '/api/push', body)).status).toBe(204);
 }
 
 const errorOf = async (response: Promise<Response>) => {
@@ -719,6 +734,19 @@ describe('recovery after the first device was lost', () => {
     return next.post('/api/recovery', { registration, signature, ...changes });
   }
 
+  it('warns the old devices with a last push, but not after a false proof', async () => {
+    stop();
+    await start(WITH_PUSH);
+    const { first, second, key, body, next } = await startWithKey();
+    await subscribe(first, 'first');
+    await subscribe(second, 'second');
+    expect((await recover(next, first, body)).status).toBe(403);
+    expect(pushes).toEqual([]);
+    expect((await recover(next, key, body)).status).toBe(200);
+    expect(pushes.sort()).toEqual([pushAddress('first'), pushAddress('second')]);
+    expect(count('push_subscriptions')).toBe(0);
+  });
+
   it('moves the account to new keys, and shuts out every old device', async () => {
     const { first, second, key, body, next } = await startWithKey();
     const bob = await Client.start(address, 'bob');
@@ -817,4 +845,51 @@ it('one busy device does not use up the message limit of the others', async () =
   for (let index = 0; index < 3; index += 1) await first.send('bob', payload());
   expect((await first.send('bob', payload())).error).toBe('rate_limited');
   expect((await second.send('bob', payload())).type).toBe('queued');
+});
+
+describe('pushes to several devices', () => {
+  beforeEach(async () => {
+    stop();
+    await start(WITH_PUSH);
+  });
+
+  it('reach only the device that a message is for', async () => {
+    const { first, second } = await startTwo('alice');
+    await subscribe(first, 'first');
+    await subscribe(second, 'second');
+    const bob = await Client.start(address, 'bob');
+    await bob.connect();
+    const device = { id: await idOf(second), list: 1 };
+    const message = { type: 'send', ref: '1', to: 'alice', payload: toBase64(payload()), device };
+    bob.sendRaw({ ...message, about: 'message' });
+    expect(await bob.next()).toMatchObject({ type: 'queued' });
+    expect(pushes).toEqual([pushAddress('second')]);
+  });
+
+  it('warn the others of a new device, and never a removed one', async () => {
+    const { first, second, list } = await startTwo('alice');
+    await subscribe(first, 'first');
+    await subscribe(second, 'second');
+    const third = await newDevice('alice');
+    const longer = await write(first, [second, third], list);
+    expect((await put(first, longer))[0]).toBe(200);
+    // Not the one that did it.
+    expect(pushes).toEqual([pushAddress('second')]);
+    expect((await put(first, longer))[0]).toBe(200); // The same again is no news.
+    expect(pushes).toHaveLength(1);
+
+    await bringOnline(third);
+    await subscribe(third, 'third');
+    const without = await write(first, [third], { number: 2, body: longer });
+    expect((await put(first, without))[0]).toBe(200);
+    expect(pushes).toEqual([pushAddress('second'), pushAddress('third')]);
+    expect(count('push_subscriptions')).toBe(2);
+  });
+
+  it('warn only those who want it', async () => {
+    const { first, second, list } = await startTwo('alice');
+    await subscribe(second, 'second', ['message']);
+    await put(first, await write(first, [second, await newDevice('alice')], list));
+    expect(pushes).toEqual([]);
+  });
 });

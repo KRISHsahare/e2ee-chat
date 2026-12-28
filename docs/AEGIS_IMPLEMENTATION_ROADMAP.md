@@ -57,14 +57,14 @@ Effort is relative: S is one small change, M a few files, L a whole part, XL sev
 
 ### P3: optional advanced features
 
-| ID      | Task                                                                            | Effort | Waits for                  |
-| ------- | ------------------------------------------------------------------------------- | ------ | -------------------------- |
-| PUSH-01 | Push notifications without content                                              | L      | Decision 4, PWA-02         |
-| AI-01   | One helpful task that runs on the device                                        | L      | Decision 3                 |
-| CALL-01 | Voice and video calls ([built, switched off](CALLING_IMPLEMENTATION_REPORT.md)) | XL     | Decision 6, a relay server |
-| VER-01  | Scan a safety number inside the app                                             | M      | Opening the camera         |
-| KEY-01  | Unlock with a passkey                                                           | M      |                            |
-| OPS-03  | Compressed scripts with something after `?`                                     | S      |                            |
+| ID      | Task                                                                                      | Effort | Waits for                  |
+| ------- | ----------------------------------------------------------------------------------------- | ------ | -------------------------- |
+| PUSH-01 | Push notifications without content ([built, switched off](PUSH_IMPLEMENTATION_REPORT.md)) | L      | Decision 4, PWA-02         |
+| AI-01   | One helpful task that runs on the device                                                  | L      | Decision 3                 |
+| CALL-01 | Voice and video calls ([built, switched off](CALLING_IMPLEMENTATION_REPORT.md))           | XL     | Decision 6, a relay server |
+| VER-01  | Scan a safety number inside the app                                                       | M      | Opening the camera         |
+| KEY-01  | Unlock with a passkey                                                                     | M      |                            |
+| OPS-03  | Compressed scripts with something after `?`                                               | S      |                            |
 
 ### Open rows of the matrix without a task of their own
 

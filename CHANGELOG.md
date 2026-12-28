@@ -19,6 +19,11 @@ The project is now called AEGIS. The next release will be 2.0.
 - **Security Lab:** eight attacks step by step, and an explanation of each part of the encryption
 - **Security Lab:** a simulated log of keys, with Merkle trees, proofs, two views and a witness, in ten scenarios. The chat does not have one ([more](docs/KEY_TRANSPARENCY_LAB.md))
 - **Search for people, kinds and times,** such as `photos from anna last week` or `invoice from me in march`. It shows how it understood you, still finds the plain text, and runs in your browser with fixed rules, without AI
+- **Unsent text is kept** after a reload and after locking, except in chats where messages disappear. Messages say when they wait for a connection, and the settings show how much space the app uses
+- **Install AEGIS as an app,** and open your chats without a connection. What you write there is sent when the connection is back. AEGIS says when a new version is there, and changes only when you reload. Not tried on real phones yet
+- **Notifications while AEGIS is closed, switched off:** a server can allow them with `PUSH=on`, and then each user has to turn them on. They always say the same, "There may be something new", and never a name or a text. The maker of the browser still learns when a device is told, and the server learns the kind of each message ([more](docs/PUSH_NOTIFICATION_SECURITY.md)).
+  The server's database is changed at the first start. Make a backup before, because older servers cannot open it afterwards
+- **For operators:** `OFFLINE_PAGES=off` removes the page that browsers keep, if the program for it has a fault ([more](docs/DEPLOYMENT.md#removing-the-kept-page))
 - **Command palette** with Ctrl K or ⌘ K for chats, pages and actions, and a column of chats that can be made narrow
 - **First steps** for new accounts, also on phones, a line above the first new message, a button back to the newest one, and arrows between pictures
 - **For operators:** HTTPS with Caddy, metrics and alerts for Prometheus, `backup-command` to create, check and restore backups, a nightly backup script, limits for storage and memory

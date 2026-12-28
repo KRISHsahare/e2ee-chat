@@ -72,6 +72,8 @@ test('a passphrase encrypts the chats, and the app asks for it', async ({ browse
   await expect(nora.getByRole('heading', { name: 'Locked' })).toBeVisible();
   await expect(nora.getByLabel('Passphrase')).toBeFocused();
   await expect(nora.getByText('blue pot')).toHaveCount(0);
+  expect(await nora.content()).not.toContain('An unfinished thought');
+  expect(await stored(nora)).not.toContain('An unfinished thought');
   await openChat(omar, 'sec_nora');
   await send(omar, 'Found it');
   await expect(message(omar, 'Found it')).toContainText('Sent');
@@ -82,7 +84,7 @@ test('a passphrase encrypts the chats, and the app asks for it', async ({ browse
   await nora.reload();
   await unlock(nora);
   await expect(message(nora, 'Found it')).toBeVisible();
-  await expect(nora.getByLabel('Message to sec_omar')).toHaveValue('');
+  await expect(nora.getByLabel('Message to sec_omar')).toHaveValue('An unfinished thought');
   await nora.getByRole('link', { name: 'Security 1 new' }).click();
   await expect(nora.getByText('A wrong passphrase was entered')).toBeVisible();
   await expect(nora.getByRole('link', { name: 'Security', exact: true })).toBeVisible();
@@ -120,10 +122,10 @@ test('the app locks itself, and another tab asks for the passphrase too', async 
   // The locked tab gives the account up like an open one, and gets it back.
   const other = await page.context().newPage();
   await other.goto('/');
-  await other.getByRole('button', { name: 'Use this tab' }).click();
+  await other.getByRole('button', { name: 'Use it here' }).click();
   await unlock(other);
   await expect(page.getByText('open in another tab')).toBeVisible();
-  await page.getByRole('button', { name: 'Use this tab' }).click();
+  await page.getByRole('button', { name: 'Use it here' }).click();
   await expect(page.getByLabel('Passphrase')).toBeVisible();
 
   // Without the passphrase, the account can still be deleted.
@@ -245,7 +247,8 @@ test('safety numbers can be compared by pasting them', async ({ browser }) => {
 });
 
 test('a login that is not ours is reported and can be ended', async ({ browser }) => {
-  const page = await signUp(browser, 'sec_vera');
+  // In WebKit, made-up answers do not reach a page that has the worker for offline use.
+  const page = await signUp(browser, 'sec_vera', { serviceWorkers: 'block' });
   const now = Date.now();
   const login = { createdAt: now, lastUsedAt: now, isCurrent: false, isConnected: true };
   const logins = [
@@ -283,7 +286,8 @@ test('a login that is not ours is reported and can be ended', async ({ browser }
 });
 
 test('a second security warning does not hide the first', async ({ browser }) => {
-  const page = await signUp(browser, 'sec_wanda');
+  // Without the worker, for the same reason as above.
+  const page = await signUp(browser, 'sec_wanda', { serviceWorkers: 'block' });
   // Someone logged in as this user, and replaced the keys on the server.
   const login = { id: 'a'.repeat(32), createdAt: 0, lastUsedAt: 0, isCurrent: false };
   const sessions = [{ ...login, isConnected: true }];

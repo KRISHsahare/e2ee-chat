@@ -24,6 +24,7 @@ const STATUS: Partial<Record<MessageStatus, { text: string; icon: IconName }>> =
 };
 /** The invisible copy keeps room for it, so the message does not change its width with each step. */
 const LONGEST_STEP = 'Delivered';
+const WAITING = { text: 'Waiting for a connection', icon: 'clock' } as const;
 const UNDELIVERED = { text: 'Not delivered', icon: 'alert' } as const;
 const BLOCKED = { text: 'Blocked, the keys changed', icon: 'shieldAlert' } as const;
 
@@ -32,6 +33,8 @@ interface MessageProps {
   startsGroup: boolean;
   /** Our own username. */
   us?: string;
+  /** Nothing can be sent at the moment. */
+  isOffline?: boolean;
   /** Left out while sending is blocked. */
   onSendAgain?: ((seq: number) => void) | undefined;
   /** Left out where nothing can be sent. */
@@ -53,6 +56,7 @@ export const Message = memo(
     message,
     startsGroup,
     us = '',
+    isOffline = false,
     onSendAgain,
     onReply,
     onReact,
@@ -65,7 +69,13 @@ export const Message = memo(
     const isTheirs = isIncoming(message);
     const author = isTheirs ? (from ?? peer) : 'You';
     const isBlocked = status === 'unreadable' && problem === 'identity_changed';
-    const shown = isBlocked ? BLOCKED : message.isUndelivered ? UNDELIVERED : STATUS[status];
+    const shown = isBlocked
+      ? BLOCKED
+      : message.isUndelivered
+        ? UNDELIVERED
+        : status === 'sending' && isOffline
+          ? WAITING
+          : STATUS[status];
     const isPlain = !message.isDeleted && status !== 'unreadable' && status !== 'unsupported';
     const canReply = onReply && isPlain && status !== 'failed' && message.id !== null;
     const reply = () => onReply?.(seq);
@@ -212,6 +222,7 @@ export const Message = memo(
   // Messages are loaded again after every change, as new but mostly equal objects.
   (before, after) =>
     before.startsGroup === after.startsGroup &&
+    (before.isOffline === after.isOffline || after.message.status !== 'sending') &&
     before.onSendAgain === after.onSendAgain &&
     before.onReply === after.onReply &&
     before.onReact === after.onReact &&

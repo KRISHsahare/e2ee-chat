@@ -374,7 +374,9 @@ test('phones: a tap leaves no hover colour, and no field makes the page zoom in'
 test('phones: Enter starts a new line, and an open chat shows that it is offline', async ({
   browser,
 }) => {
-  const [yara, zoe] = await Promise.all([signUp(browser, 'yara', PHONE), signUp(browser, 'zoe')]);
+  // In WebKit, made-up answers do not reach a page that has the worker for offline use.
+  const options = { ...PHONE, serviceWorkers: 'block' } as const;
+  const [yara, zoe] = await Promise.all([signUp(browser, 'yara', options), signUp(browser, 'zoe')]);
   await openChat(yara, 'zoe');
   const input = yara.getByLabel('Message to zoe');
   await input.fill('One');
@@ -394,7 +396,7 @@ test('phones: Enter starts a new line, and an open chat shows that it is offline
   await expect(yara.locator('.connection-pill p')).toBeVisible();
   await input.fill('Later');
   await yara.getByRole('button', { name: 'Send', exact: true }).tap();
-  await expect(message(yara, 'Later')).toContainText('Sending');
+  await expect(message(yara, 'Later')).toContainText('Waiting for a connection');
   await yara.unroute('**/api/**');
   await expect(message(yara, 'Later')).toContainText(ARRIVED, { timeout: 15_000 });
   await expect(yara.locator('.connection-pill p')).toHaveCount(0);
@@ -415,7 +417,8 @@ test('a browser that cannot store anything gets an explanation', async ({ browse
 });
 
 test('an account that the server does not know leads to the settings', async ({ browser }) => {
-  const page = await signUp(browser, 'kira');
+  // In WebKit, made-up answers do not reach a page that has the worker for offline use.
+  const page = await signUp(browser, 'kira', { serviceWorkers: 'block' });
   page.removeAllListeners('console');
   await page.route('**/api/login/challenge', (route) =>
     route.fulfill({ status: 200, json: { challenge: btoa('x'.repeat(32)) } }),
@@ -526,6 +529,8 @@ test('changes that cannot be stored are reported, and nothing is lost', async ({
   await expect(hugo.getByRole('link', { name: /iris/ })).toHaveCount(0);
   await expect(hugo.getByRole('navigation', { name: 'Conversations' })).toBeFocused();
 
+  // The app logs in again, and a search in that moment can still use the old login.
+  await expect(hugo.getByRole('status')).toHaveText('Connected');
   // If the browser cannot delete its part, that can be repeated, although the server is done.
   await openChat(hugo, 'iris');
   await send(hugo, 'Still here');

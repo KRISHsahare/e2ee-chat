@@ -3,6 +3,7 @@ import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { type Config, LIMITS } from './config.ts';
 import { transaction } from './database.ts';
 import { deviceIdOf, deviceListHash } from './device-list.ts';
+import type { PushKind } from './push.ts';
 import {
   CHALLENGE_BYTES,
   type DeviceList,
@@ -98,6 +99,8 @@ export class PrekeyRejectedError extends Error {
 
 /** How many rows are deleted at once. Nothing else can happen meanwhile. */
 const CLEANUP_BATCH = 500;
+/** Between two pushes to a device that was not connected since. */
+const PUSH_PAUSE_MS = 60_000;
 
 /** Every database query the server makes. */
 export class Store {
@@ -160,6 +163,10 @@ export class Store {
     this.#prepare('DELETE FROM sessions WHERE expires_at <= ? OR last_used_at <= ?').run(
       now,
       now - sessionIdleMs,
+    );
+    // Apps confirm their address whenever they connect.
+    this.#prepare('DELETE FROM push_subscriptions WHERE saved_at <= ?').run(
+      now - this.#config.messageLifetimeMs,
     );
     const { changes } = this.#prepare(
       `DELETE FROM messages WHERE seq IN (
@@ -325,6 +332,7 @@ export class Store {
       'DELETE FROM sessions WHERE device_id = ?',
       'DELETE FROM login_challenges WHERE device_id = ?',
       'DELETE FROM one_time_prekeys WHERE device_id = ?',
+      'DELETE FROM push_subscriptions WHERE device_id = ?',
     ]) {
       this.#prepare(sql).run(id);
     }
@@ -348,6 +356,8 @@ export class Store {
         `DELETE FROM login_challenges
            WHERE device_id IN (SELECT id FROM devices WHERE user_id = ?1)`,
         `DELETE FROM one_time_prekeys
+           WHERE device_id IN (SELECT id FROM devices WHERE user_id = ?1)`,
+        `DELETE FROM push_subscriptions
            WHERE device_id IN (SELECT id FROM devices WHERE user_id = ?1)`,
         'DELETE FROM device_lists WHERE user_id = ?1',
         'DELETE FROM recoveries WHERE user_id = ?1',
@@ -602,6 +612,82 @@ export class Store {
 
   deleteSession({ tokenHash }: Pick<Session, 'tokenHash'>): void {
     this.#prepare('DELETE FROM sessions WHERE token_hash = ?').run(Buffer.from(tokenHash, 'hex'));
+  }
+
+  /** For somebody who ended a login on purpose. That also ends the pushes of its device. */
+  endSession({ tokenHash }: Pick<Session, 'tokenHash'>): void {
+    this.#prepare(
+      `DELETE FROM push_subscriptions
+         WHERE device_id = (SELECT device_id FROM sessions WHERE token_hash = ?)`,
+    ).run(Buffer.from(tokenHash, 'hex'));
+    this.deleteSession({ tokenHash });
+  }
+
+  /** The key that signs pushes. Made once. */
+  pushKey(create: () => Bytes): Bytes {
+    const read = () =>
+      this.#prepare('SELECT private_key FROM push_key').get() as { private_key: Bytes } | undefined;
+    if (!read()) this.#prepare('INSERT INTO push_key VALUES (1, ?)').run(create());
+    return (read() as { private_key: Bytes }).private_key;
+  }
+
+  /** Replaces what the device had before. A browser belongs to one device only. */
+  savePushAddress(deviceId: number, address: string, kinds: readonly PushKind[]): void {
+    transaction(this.#db, () => {
+      this.#prepare('DELETE FROM push_subscriptions WHERE address = ? AND device_id <> ?').run(
+        address,
+        deviceId,
+      );
+      this.#prepare(
+        `INSERT INTO push_subscriptions (device_id, address, kinds, saved_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT (device_id) DO UPDATE
+           SET address = excluded.address, kinds = excluded.kinds, saved_at = excluded.saved_at`,
+      ).run(deviceId, address, kinds.join(' '), Date.now());
+    });
+  }
+
+  deletePush(deviceId: number): void {
+    this.#prepare('DELETE FROM push_subscriptions WHERE device_id = ?').run(deviceId);
+  }
+
+  deletePushAddress(address: string): void {
+    this.#prepare('DELETE FROM push_subscriptions WHERE address = ?').run(address);
+  }
+
+  deletePushAddresses(): void {
+    this.#prepare('DELETE FROM push_subscriptions').run();
+  }
+
+  /**
+   * Where to send a push of this kind, and counts it. Undefined if the user does not want it, or was
+   * told already. Only what cannot wait may come again before the device was connected.
+   */
+  takePush(deviceId: number, kind: PushKind): string | undefined {
+    const now = Date.now();
+    const canRepeat = kind === 'call' || kind === 'security' ? 1 : 0;
+    // No kind is a part of another one's name, so instr() is exact.
+    const row = this.#prepare(
+      `UPDATE push_subscriptions SET sent = sent + 1, sent_at = ?1
+         WHERE device_id = ?2 AND instr(kinds, ?3) > 0
+           AND (sent = 0 OR (?4 = 1 AND sent < ?5 AND sent_at <= ?6))
+         RETURNING address`,
+    ).get(now, deviceId, kind, canRepeat, LIMITS.pushesPerAbsence, now - PUSH_PAUSE_MS) as
+      { address: string } | undefined;
+    return row?.address;
+  }
+
+  /** The push did not go out, so the next one may. */
+  returnPush(address: string): void {
+    this.#prepare('UPDATE push_subscriptions SET sent = max(sent - 1, 0) WHERE address = ?').run(
+      address,
+    );
+  }
+
+  /** The user is here, so the next absence starts new. */
+  resetPushes(deviceId: number): void {
+    this.#prepare('UPDATE push_subscriptions SET sent = 0 WHERE device_id = ? AND sent > 0').run(
+      deviceId,
+    );
   }
 
   /**

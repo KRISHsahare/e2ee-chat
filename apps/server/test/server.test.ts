@@ -135,6 +135,7 @@ describe('login', () => {
       deviceId: expect.stringMatching(/^[0-9a-f]{32}$/) as string,
       signedPrekeyId: 1,
       oneTimePrekeysRemaining: 2,
+      pushKey: null,
     });
     expect(response.headers.get('set-cookie')).toMatch(/HttpOnly.*SameSite=Strict/);
 
@@ -487,7 +488,9 @@ describe('web page', () => {
     const policy = (await fetch(`http://${address}/health`)).headers.get('content-security-policy');
     expect(policy).toContain("default-src 'none'");
     expect(policy).toContain("script-src 'self';");
-    expect(policy).toContain("trusted-types 'none'");
+    // One exception, for the program that keeps the page. HTML from text stays blocked.
+    expect(policy).toMatch(/require-trusted-types-for 'script'; trusted-types aegis-worker$/);
+    expect(policy).toContain("worker-src 'self'");
     expect(policy).not.toMatch(/unsafe|nonce|\*|https?:/);
   });
 
@@ -521,8 +524,41 @@ describe('web page', () => {
       const { headers } = await fetch(url);
       expect(headers.get('cache-control')).toBe('public, max-age=0');
       expect((await fetch(`${url}/assets/..%2f..%2fchat.db`)).status).not.toBe(200);
+      // A browser that remembered it would miss the file when it is there again.
+      const missing = await fetch(`${url}/assets/gone.js`);
+      expect(missing.status).toBe(404);
+      expect(missing.headers.get('cache-control')).toBe('no-store');
     } finally {
       page.close();
+      rmSync(webRoot, { recursive: true });
+    }
+  });
+
+  it('delivers the program that keeps the page, or the one that removes it', async () => {
+    const webRoot = mkdtempSync(join(tmpdir(), 'e2ee-chat-page-'));
+    writeFileSync(join(webRoot, 'sw.js'), 'keep');
+    writeFileSync(join(webRoot, 'sw-off.js'), 'remove');
+    try {
+      for (const [offlinePages, text] of [
+        [true, 'keep'],
+        [false, 'remove'],
+      ] as const) {
+        const page = createChatServer({
+          db,
+          webRoot,
+          config: { offlinePages },
+          log: () => undefined,
+        });
+        page.http.listen(0, '127.0.0.1');
+        await once(page.http, 'listening');
+        const { port } = page.http.address() as AddressInfo;
+        const answer = await fetch(`http://127.0.0.1:${String(port)}/sw.js`);
+        page.close();
+        expect(await answer.text()).toBe(text);
+        expect(answer.headers.get('content-type')).toMatch(/^text\/javascript/);
+        expect(answer.headers.get('cache-control')).toBe('no-cache');
+      }
+    } finally {
       rmSync(webRoot, { recursive: true });
     }
   });

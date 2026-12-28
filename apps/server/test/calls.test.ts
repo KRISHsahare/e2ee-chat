@@ -119,6 +119,7 @@ describe('calls', () => {
     expect(readEnvironment({}).config.relay).toBeNull();
     expect(readEnvironment(complete).config.relay).toEqual(relay);
     // With everything else ready, it is still a decision.
+    expect(readEnvironment({ OFFLINE_PAGES: 'off' }).config.offlinePages).toBe(false);
     expect(readEnvironment({ ...complete, CALLS: undefined }).config.relay).toBeNull();
     expect(readEnvironment({ ...complete, CALLS: 'off' }).config.relay).toBeNull();
     for (const env of [

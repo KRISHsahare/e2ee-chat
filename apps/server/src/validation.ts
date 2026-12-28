@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { LIMITS } from './config.ts';
 import { LINK_PARTS } from './link-mailbox.ts';
+import { LABELS, PUSH_KINDS, isPushAddress } from './push.ts';
 
 const PUBLIC_KEY_BYTES = 65;
 const SIGNATURE_BYTES = 64;
@@ -137,6 +138,11 @@ export const accountDeletionSchema = z.strictObject({
 
 export const prekeyUploadSchema = z.strictObject({ oneTimePrekeys });
 
+export const pushSchema = z.strictObject({
+  endpoint: z.string().max(LIMITS.pushAddressBytes).refine(isPushAddress),
+  kinds: z.array(z.enum(PUSH_KINDS)).max(PUSH_KINDS.length),
+});
+
 export const socketMessageSchema = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('send'),
@@ -146,6 +152,8 @@ export const socketMessageSchema = z.discriminatedUnion('type', [
     payload: base64(1, LIMITS.payloadBytes),
     /** Which device it was encrypted for, and the number of the list that the app knows. */
     device: z.strictObject({ id: deviceId, list: listNumber }).optional(),
+    /** What a push would be for. Only sent if this server has pushes, and never stored. */
+    about: z.enum(LABELS).optional(),
   }),
   z.strictObject({ type: z.literal('ack'), id: z.uuid() }),
   /** Passed on at once if the other user is online, and never stored. */

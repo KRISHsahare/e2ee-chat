@@ -30,6 +30,8 @@ _A simulated attack in the [Security Lab](#security-lab). The pauses are shorter
 - **Missing and late messages** are pointed out to both sides
 - **Encrypted backups** of your chats, without any private key
 - **Offline delivery:** messages wait on the server, encrypted, until the other person is back
+- **Notifications while it is closed, switched off:** empty, always with the same words, and only for those who ask ([what others learn](docs/PUSH_NOTIFICATION_SECURITY.md))
+- **Works without a connection:** it can be installed, opens your chats offline, and sends what you wrote once you are back. Not tried on real phones yet
 - **Contacts:** requests to accept or decline, blocking that the server enforces, and profiles that it never sees
 - **Groups** of up to 20, encrypted for each member separately, with signed changes and no shared key
 - **Replies, reactions, editing, deleting, forwarding and pinning**

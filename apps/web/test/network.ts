@@ -42,6 +42,8 @@ export let filesPath: string;
 let server: ChatServer;
 export let serverUrl: string;
 const users: TestUser[] = [];
+/** Where the server sent a push. */
+export const pushes: string[] = [];
 
 /** The only sizes that the server may see. Written down again here, so that a test notices a change. */
 export const SIZES = [512, 1024, 2048, 4096, 8192, 16_384, 32_256];
@@ -84,7 +86,12 @@ export function startNetwork(config: Partial<Config> = {}): void {
     // The project "web with several devices" runs the same tests in message format 4.
     const devicesPerUser = Number(process.env['TEST_DEVICES'] ?? 1);
     const options = { devicesPerUser, ...config };
-    server = createChatServer({ db, config: options, filesPath, log: () => undefined });
+    pushes.length = 0;
+    const sendPush = (url: string | URL | Request) => {
+      pushes.push(url as string);
+      return Promise.resolve(new Response(null, { status: 201 }));
+    };
+    server = createChatServer({ db, config: options, filesPath, log: () => undefined, sendPush });
     server.http.listen(0, '127.0.0.1');
     await once(server.http, 'listening');
     serverUrl = `http://127.0.0.1:${String((server.http.address() as AddressInfo).port)}`;

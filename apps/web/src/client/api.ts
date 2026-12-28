@@ -10,6 +10,7 @@ import {
 import type { RelayLogin } from './call-content.ts';
 import { fromBase64, toBase64 } from './encoding.ts';
 import { ApiError } from './errors.ts';
+import type { PushKind } from './push-kinds.ts';
 import type { OneTimePrekey } from './key-store.ts';
 
 type PublicPrekey = Pick<OneTimePrekey, 'keyId' | 'publicKey'>;
@@ -36,6 +37,8 @@ export interface LoginResult {
   /** Which of our signed prekeys the server gives to others. */
   signedPrekeyId: number;
   oneTimePrekeysRemaining: number;
+  /** For browsers that want pushes. Null if the server has none, and older ones leave it out. */
+  pushKey?: string | null;
 }
 
 interface BundleResponse {
@@ -136,6 +139,15 @@ export class Api {
 
   async logOut(): Promise<void> {
     await this.#post('/api/logout');
+  }
+
+  /** Where this browser can be woken, and for what. */
+  async savePush(endpoint: string, kinds: readonly PushKind[]): Promise<void> {
+    await this.#request('PUT', '/api/push', { endpoint, kinds });
+  }
+
+  async deletePush(): Promise<void> {
+    await this.#request('DELETE', '/api/push');
   }
 
   async logins(): Promise<Login[]> {

@@ -1,7 +1,8 @@
 import { type SubmitEvent, useEffect, useId, useRef, useState } from 'react';
 import { ApiError } from '../client/errors.ts';
 import { isUsername } from '../client/username.ts';
-import { Brand } from './Brand.tsx';
+import { APP_NAME, Brand } from './Brand.tsx';
+import { startsEmpty } from './install.ts';
 import { LinkForm } from './LinkBrowser.tsx';
 import { RecoverAccount } from './RecoverAccount.tsx';
 import { USERNAME_RULE, cleanUsername } from './usernames.ts';
@@ -132,6 +133,13 @@ export function SignUpScreen({
           <p id={errorId} className="error" role="alert">
             {error}
           </p>
+
+          {startsEmpty() && (
+            <p className="warning">
+              On an iPhone or iPad, add {APP_NAME} to the Home Screen first, and create your account
+              there. An account made here does not come along.
+            </p>
+          )}
 
           <div className="only-copy">
             <h2>This browser holds your only copy</h2>

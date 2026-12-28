@@ -327,6 +327,14 @@ export interface Settings {
   notifiesGroups: boolean;
   /** Also through the operating system while the page is in the background. */
   usesSystem: boolean;
+  /**
+   * Since when this browser has its address for pushes, which tell about news while the app is
+   * closed. 0 means that the user does not want them.
+   */
+  pushSince: number;
+  /** Only for pushes. The open app always tells about these. */
+  pushesCalls: boolean;
+  pushesSecurity: boolean;
   /** Show the text of messages in notifications. */
   showsText: boolean;
   /** Show in notifications who wrote. */
@@ -348,6 +356,9 @@ export const DEFAULT_SETTINGS: Settings = {
   notifiesRequests: true,
   notifiesGroups: true,
   usesSystem: false,
+  pushSince: 0,
+  pushesCalls: true,
+  pushesSecurity: true,
   showsText: false,
   showsName: true,
   showsPreviews: true,
@@ -562,6 +573,12 @@ export interface Timer {
   by: string;
 }
 
+/** Text that was not sent yet. It never leaves this device, and is in no backup. */
+export interface Draft {
+  chat: string;
+  text: string;
+}
+
 export interface Schema extends DBSchema {
   account: { key: string; value: Account };
   oneTimePrekeys: { key: number; value: OneTimePrekey };
@@ -620,6 +637,7 @@ export interface Schema extends DBSchema {
   /** When messages have to be deleted. Only numbers, so that it can be read quickly. */
   disappearing: { key: number; value: { seq: number; at: number }; indexes: { byTime: number } };
   later: { key: number; value: LaterMessage };
+  drafts: { key: string; value: Draft };
 }
 
 export const STORES = [
@@ -648,6 +666,7 @@ export const STORES = [
   'timers',
   'disappearing',
   'later',
+  'drafts',
 ] as const;
 export type StoreName = (typeof STORES)[number];
 
@@ -674,6 +693,9 @@ export const UPGRADES: ((db: IDBPDatabase<Schema>, tx: UpgradeTransaction) => un
     db.createObjectStore('disappearing', { keyPath: 'seq' }).createIndex('byTime', 'at');
   },
   addDevices,
+  (db) => {
+    db.createObjectStore('drafts', { keyPath: 'chat' });
+  },
 ];
 
 type Methods = 'get' | 'getAll' | 'getKey' | 'getAllKeys' | 'count' | 'openKeyCursor';

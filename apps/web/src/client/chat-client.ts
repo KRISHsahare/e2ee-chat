@@ -120,6 +120,7 @@ import {
   type NewDeviceKeys,
 } from './linking.ts';
 import { KEEP_KEYS_MS, MAX_PREKEY_AGE_MS, RENEW_PREKEY_MS } from './lifecycle.ts';
+import { type PushKind, pushLabelOf } from './push-kinds.ts';
 import { RESTORED, checkIdentity, checkNotBlocked, hasKeys, newMessageId } from './records.ts';
 import type { SearchRules } from './search.ts';
 
@@ -138,6 +139,8 @@ const RETRY_DELAY_MS = 10_000;
 const OLD_PREKEY_RETRY_MS = 60 * 60_000;
 /** How often we look whether keys are old enough to be replaced or deleted. */
 const UPKEEP_INTERVAL_MS = 60 * 60_000;
+/** While someone writes, unsent text is saved this often. */
+const SAVE_DRAFTS_MS = 500;
 /** Enough for any backup that a browser could have made. */
 const MAX_BACKUP_BYTES = 256 * 1024 * 1024;
 /** How often we tell that we are writing, and how long we believe it of others. */
@@ -276,6 +279,9 @@ export class ChatClient {
   #linking: FirstDeviceLinking | undefined;
   #devicesRevision = 0;
   #connection: Connection | undefined;
+  #pushKey: string | null | undefined;
+  /** What the server was told about pushes since the login. */
+  #push: { address: string; kinds: readonly PushKind[] } | undefined;
   /** How many one-time prekeys the server has left, as far as it told us. */
   #prekeysOnServer = 0;
   #lastTask: Promise<unknown> = Promise.resolve();
@@ -298,6 +304,11 @@ export class ChatClient {
   readonly #downloads = new Map<number, Promise<Bytes>>();
   readonly #closing = new AbortController();
   #expiryTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Unsent text, by chat. */
+  readonly #drafts = new Map<string, string>();
+  readonly #unsavedDrafts = new Set<string>();
+  #draftsTimer: ReturnType<typeof setTimeout> | undefined;
+  #draftsSaved: Promise<void> = Promise.resolve();
   #revision = 0;
   readonly #revisions = new Map<string, number>();
   #status: ConnectionStatus = 'offline';
@@ -332,7 +343,9 @@ export class ChatClient {
 
   /** Opens this user's local data. It may not have an account yet. */
   static async open(options: ChatClientOptions): Promise<ChatClient> {
-    return new ChatClient(options, await KeyStore.open(options.username));
+    const client = new ChatClient(options, await KeyStore.open(options.username));
+    if (!client.isLocked) await client.#loadDrafts();
+    return client;
   }
 
   /** Whether this device already holds the user's keys. */
@@ -561,6 +574,7 @@ export class ChatClient {
     const signature = await sign(signingPrivateKey, 'loginChallenge', challenge);
     const login = await this.#api.logIn(this.username, challenge, signature, deviceId);
     this.#prekeysOnServer = login.oneTimePrekeysRemaining;
+    this.#pushKey = login.pushKey ?? null;
     this.#isLoggedIn = true;
     return login;
   }
@@ -651,6 +665,7 @@ export class ChatClient {
   async unlock(passphrase: string): Promise<void> {
     const failed = await this.#store.vault.unlock(passphrase);
     if (failed > 0) await this.#record('wrong-passphrase', { count: failed });
+    await this.#loadDrafts();
   }
 
   /** Encrypts everything stored on this device except private keys, which cannot be. */
@@ -716,14 +731,42 @@ export class ChatClient {
   async endLogin(id?: string): Promise<void> {
     if (this.isLocked) throw new LockedError('The app is locked');
     await this.#api.endLogin(id);
+    // Ending a login also ends pushes to its device. If that was this one, ours has to come back.
+    // If this fails, the next connection does it. The login has ended all the same.
+    if (this.#push) {
+      const { address, kinds } = this.#push;
+      await this.#api.savePush(address, kinds).catch((error: unknown) => {
+        this.#report(error);
+      });
+    }
     await this.#record('login-ended');
     this.#changed();
   }
 
-  /** Ends our login on the server. Without a connection it ends by itself after some time. */
+  /**
+   * What a browser needs to accept pushes from this server only. Null if it has none, and undefined
+   * before the first login.
+   */
+  get pushKey(): string | null | undefined {
+    return this.#pushKey;
+  }
+
+  /** Lets the server wake this browser while the app is closed. */
+  async savePush(address: string, kinds: readonly PushKind[]): Promise<void> {
+    await this.#api.savePush(address, kinds);
+    this.#push = { address, kinds };
+  }
+
+  async deletePush(): Promise<void> {
+    this.#push = undefined;
+    await this.#api.deletePush();
+  }
+
+  /** Ends our login on the server, and pushes. Without a connection it ends by itself after some time. */
   async logOut(): Promise<void> {
     if (!this.#isLoggedIn) return;
     this.#isLoggedIn = false;
+    this.#push = undefined;
     await this.#api.logOut();
   }
 
@@ -943,6 +986,48 @@ export class ChatClient {
     });
     const { token: _, secret: _2, hash: _3, size: _4, ...details } = found.file;
     await this.sendFile(to, { ...details, content }, text, { isForwarded: true });
+  }
+
+  async #loadDrafts(): Promise<void> {
+    try {
+      for (const { chat, text } of await this.#store.drafts()) this.#drafts.set(chat, text);
+    } catch (error) {
+      this.#report(error); // The chats matter more.
+    }
+  }
+
+  /** What was written in a chat and not sent. */
+  draft(chat: string): string {
+    return this.#drafts.get(chat) ?? '';
+  }
+
+  /** Keeps unsent text, also after a restart. An empty text is deleted at once. */
+  setDraft(chat: string, text: string): void {
+    if (text === this.draft(chat)) return;
+    this.#unsavedDrafts.add(chat);
+    if (text === '') {
+      this.#drafts.delete(chat);
+      void this.saveDrafts();
+      return;
+    }
+    this.#drafts.set(chat, text);
+    this.#draftsTimer ??= setTimeout(() => void this.saveDrafts(), SAVE_DRAFTS_MS);
+  }
+
+  /** Saves at once what was written last, for example before the page closes. Never throws. */
+  saveDrafts(): Promise<void> {
+    clearTimeout(this.#draftsTimer);
+    this.#draftsTimer = undefined;
+    const changed = Array.from(this.#unsavedDrafts, (chat) => ({ chat, text: this.draft(chat) }));
+    this.#unsavedDrafts.clear();
+    if (changed.length > 0) {
+      this.#draftsSaved = this.#draftsSaved
+        .then(() => this.#store.saveDrafts(changed))
+        .catch((error: unknown) => {
+          this.#report(error);
+        });
+    }
+    return this.#draftsSaved;
   }
 
   /** Seconds that messages in a chat stay, or null if they are not deleted. */
@@ -1231,6 +1316,7 @@ export class ChatClient {
       await this.#store.deleteConversation(username);
       await this.#store.setRelation(username, 'declined');
     });
+    this.setDraft(username, '');
     this.#changed(username);
     this.#sendOutbox(); // Our other devices have to know.
   }
@@ -1537,6 +1623,7 @@ export class ChatClient {
    */
   async deleteConversation(peer: string): Promise<void> {
     await this.#oneAtATime(() => this.#store.deleteConversation(peer));
+    this.setDraft(peer, '');
     this.#changed(peer);
     await this.#afterDelete();
   }
@@ -1631,7 +1718,7 @@ export class ChatClient {
     this.#retryNow();
     await Promise.all([this.#reconnectLoop, this.#outboxLoop, this.#filesLoop]);
     await Promise.allSettled(this.#downloads.values());
-    await Promise.all([this.#lastTask, this.#lastBlocks]);
+    await Promise.all([this.#lastTask, this.#lastBlocks, this.saveDrafts()]);
     this.#store.close();
   }
 
@@ -1830,6 +1917,8 @@ export class ChatClient {
     connection: Connection,
   ): Promise<void> {
     const { peer } = entry;
+    const hasPushes = this.#pushKey && peer !== this.username;
+    const about = hasPushes ? pushLabelOf(entry.content, peer) : undefined;
     for (let attempt = 0; attempt < LIST_CHANGES_AT_ONCE; attempt++) {
       const ready = await this.#oneAtATime(() => this.#prepare(entry));
       if (!ready) return;
@@ -1844,7 +1933,7 @@ export class ChatClient {
           }
           try {
             const target = ready.list === null ? undefined : { id: device, list: ready.list };
-            expiresAt = (await connection.send(peer, payload, target)) ?? 0;
+            expiresAt = (await connection.send(peer, payload, target, about)) ?? 0;
           } catch (error) {
             // A device that is never used must not hold up the others.
             if (ready.list === null || !isRefusal(error, 'queue_full')) throw error;
