@@ -1,5 +1,7 @@
 # AEGIS: complete feature inventory
 
+> **28 December 2026:** The state below is from 25 December. Much has been built since. The [acceptance matrix](AEGIS_ACCEPTANCE_MATRIX.md) has the state of today, and the [completion audit](AEGIS_FINAL_COMPLETION_AUDIT.md) explains it.
+
 The state on 25 December 2026, commit `9ad7023`. Every row was checked in the code, not only in the documents. The authors of
 the code wrote this, so it is **not an independent review**, and "tested" never means "proven secure".
 

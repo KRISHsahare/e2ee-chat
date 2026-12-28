@@ -94,17 +94,17 @@ All tested locally in Chrome, by a script that used only the keyboard. **No pers
 
 No code of the app was changed in this part.
 
-1. **A changed file in a backup is not noticed.** Known as SAFE-03, and seen here for real. It is mandatory for 2.0.
+1. **A changed file in a backup is not noticed.** Known as SAFE-03, and seen here for real. It is mandatory for 2.0. **Fixed on 28 December 2026.**
 2. **After going back to 1.0.0, browsers show an empty page.** The release notes warn about it, but 1.0.0 itself explains nothing. The server of 1.0.0 also **starts with a newer database without complaint**, although DEPLOYMENT.md said it would refuse. That sentence is corrected. Only versions after 1.0.0 refuse.
-3. **With a full disk, `/health` still says "ok".** Nothing can be stored, but Docker sees a healthy server. Only the alerts show it. New, related to OPS-01.
-4. **With a full disk, a message stays at "Sending" without a reason.** The app says "Connected". Nothing was lost: when there was room again, the message arrived once. The test reloaded the page if needed, so it does not prove that this happens without a reload. New.
-5. **After signing up, the focus is on the page and not on a field.** With the keyboard, "Find someone by username" is 7 presses of Tab away. New, small.
+3. **With a full disk, `/health` still says "ok".** Nothing can be stored, but Docker sees a healthy server. Only the alerts show it. New, related to OPS-01. **Fixed on 28 December 2026,** and tried on a full disk in Docker.
+4. **With a full disk, a message stays at "Sending" without a reason.** The app says "Connected". Nothing was lost: when there was room again, the message arrived once. The test reloaded the page if needed, so it does not prove that this happens without a reload. New. **Fixed on 28 December 2026:** the app says that the server cannot take it, and tries again.
+5. **After signing up, the focus is on the page and not on a field.** With the keyboard, "Find someone by username" is 7 presses of Tab away. New, small. **Fixed on 28 December 2026.**
 6. **The browser suite does not pass in WebKit on this computer.** 33 tests failed with three at a time, and 16 of them again when run alone. What was found out:
    - **It is not clearly a new fault.** 11 of the 16 also fail, at the same lines, with commit `711c88a`, which passes in WebKit on GitHub (Linux). One more fails in both. Two more fail in both now and then, but more often with the new code. The last two passed when they were repeated.
    - **WebKit is slow here.** A message is read after 2.9 to 5.6 seconds, in Chrome after 0.2 to 0.4. The tests wait 5 seconds. In this measurement every message arrived.
    - **The new code is a little slower for the first messages to a contact in WebKit:** 5.6 instead of 4.6 to 5.1 seconds, in only two runs each. In Chrome there is no difference.
    - Some of the failures are about the keyboard: this WebKit skips links when Tab is pressed.
-   - **Open:** the work of Parts 11 to 12B has not run in WebKit on GitHub, because it is not pushed. Until it has, WebKit counts as not passed. The message that was missing after 40 seconds is not explained by the 5 seconds, and could not be repeated.
+   - **Open:** the work of Parts 11 to 12B has not run in WebKit on GitHub, because it is not pushed. Until it has, WebKit counts as not passed. The message that was missing after 40 seconds is not explained by the 5 seconds, and could not be repeated. **28 December 2026: it ran there and passed, at commit `f200d82`.** So the failures here come from this computer. The one message that was missing is still not explained.
 
 ## Unresolved
 
@@ -117,7 +117,7 @@ None of these passed. Each needs something that was not available.
 | Alerts that reach a person                                                    | An Alertmanager and a mailbox  | OPS-04                                                                                                     |
 | The four alerts that never fired                                              | Nothing                        | Lower their limits for a test, as was done for the disk                                                    |
 | iPhone, Android, Mac: chat, touch, keyboard on the screen, refresh, offline   | The devices                    | Open the staging address. A phone does not accept the certificate of this rehearsal                        |
-| WebKit with the work of Parts 11 to 12B                                       | A push to GitHub               | The job for WebKit has to pass                                                                             |
+| WebKit with the work of Parts 11 to 12B. **Done on 28 December 2026: passed** | A push to GitHub               | The job for WebKit has to pass                                                                             |
 | Installing the app, allowing and blocking notifications, a real push          | The same devices               | Install from the browser menu, then switch notifications on in the settings. `PUSH` is off by default      |
 | Screen readers                                                                | A person and NVDA or VoiceOver | Sign up, make a mistake in the name, write, receive a message, compare the safety number, close the dialog |
 | Two people in a call on two networks                                          | The review of the calls first  | [CALLING_REVIEW_PACKAGE.md](CALLING_REVIEW_PACKAGE.md)                                                     |

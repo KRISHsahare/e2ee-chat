@@ -1,5 +1,7 @@
 # AEGIS: implementation roadmap
 
+> **28 December 2026:** The state below is from 25 December. Much has been built since. The [acceptance matrix](AEGIS_ACCEPTANCE_MATRIX.md) has the state of today, and the [completion audit](AEGIS_FINAL_COMPLETION_AUDIT.md) explains it.
+
 The state on 25 December 2026. **Nothing on this page has been started, and each part needs the owner's approval.** The reasons are in the
 [gap analysis](AEGIS_GAP_ANALYSIS.md), and what "done" means for each ID is in the [acceptance matrix](AEGIS_ACCEPTANCE_MATRIX.md).
 
