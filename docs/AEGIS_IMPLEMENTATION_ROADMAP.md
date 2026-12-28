@@ -1,5 +1,7 @@
 # AEGIS: implementation roadmap
 
+> **28 December 2026:** The state below is from 25 December. Much has been built since. The [acceptance matrix](AEGIS_ACCEPTANCE_MATRIX.md) has the state of today, and the [completion audit](AEGIS_FINAL_COMPLETION_AUDIT.md) explains it.
+
 The state on 25 December 2026. **Nothing on this page has been started, and each part needs the owner's approval.** The reasons are in the
 [gap analysis](AEGIS_GAP_ANALYSIS.md), and what "done" means for each ID is in the [acceptance matrix](AEGIS_ACCEPTANCE_MATRIX.md).
 
@@ -68,14 +70,14 @@ Effort is relative: S is one small change, M a few files, L a whole part, XL sev
 
 ### Open rows of the matrix without a task of their own
 
-| ID                      | Closed by                                                          |
-| ----------------------- | ------------------------------------------------------------------ |
-| AUTH-06                 | MDEV-03. A second device keeps the account                         |
-| BAK-02                  | SAFE-03 and SAFE-04, then REL-01                                   |
-| DEP-02                  | REL-01                                                             |
-| PER-01                  | Repeating the measurements for REL-02, and on the server of REL-01 |
-| RCT-02, VOI-01, A11Y-02 | REV-02                                                             |
-| GRP-03                  | Nothing. Groups stay at 20 people unless GATE-01 chooses a library |
+| ID                      | Closed by                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------- |
+| AUTH-06                 | MDEV-03. A second device keeps the account                                                              |
+| BAK-02                  | SAFE-03 and SAFE-04, then REL-01                                                                        |
+| DEP-02                  | REL-01                                                                                                  |
+| PER-01                  | Repeating the measurements for REL-02, and on the server of REL-01                                      |
+| RCT-02, VOI-01, A11Y-02 | REV-02                                                                                                  |
+| GRP-03                  | Built and switched off ([report](GROUP_MIGRATION_REPORT.md)). A review from outside and REV-02 close it |
 
 ## Order of the parts
 

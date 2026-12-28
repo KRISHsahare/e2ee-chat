@@ -73,7 +73,7 @@ to whom.
 
 **Being online** is off at first. While it is on, the server learns whose chat is open, about every 30 seconds.
 
-**Groups** are not announced to the server, but it can recognise them: one message leaves as many copies, of the same length, at the same moment.
+**Groups** are not announced to the server, but it can recognise them: one message leaves as many copies, of the same length, at the same moment. The larger the group, the easier this is to see.
 Their receipts come back in the same way. Names, members, reactions, requests and profiles are encrypted.
 
 The database holds usernames (also of deleted accounts), public keys, when each login began and was last used, blocks, the owner, size and time of each file, and the sender, recipient, time and size of
@@ -149,6 +149,8 @@ This has limits:
   only a new account ends the danger.
 - **Keys for messages that never arrived are kept**, up to 1,000 per session. A thief could use them for
   exactly those messages, for up to 30 days.
+- **Someone who steals the keys of a device can also pretend to be others to it.** With the signed prekey, they can start a conversation with that device in the name of anybody. X3DH has the same limit. It ends
+  when the keys do.
 - **The first messages are weaker without a one-time prekey.** Messages sent before the first reply can then
   be decrypted by someone who steals the recipient's keys while the signed prekey still exists. That is up to 37 days if the recipient uses the app
   regularly, and longer if they do not.
@@ -178,6 +180,7 @@ the contents of messages.
 - **It can offer a first contact any genuine prekey up to 45 days old,** or an even older one from before prekeys had dates. There is nothing to
   compare with yet.
 - **It can stop new conversations** by offering only old prekeys. The message then waits, and the app says why.
+- **It cannot bring back an old profile, an old pin or lift a block** by holding back a message and delivering it after a newer one. The app compares the times inside the messages ([fixed on 28 December 2026](OPEN_SECURITY_FINDINGS.md#closed)).
 - **It can raise a false alarm.** By sending made-up keys, it can trigger the key change warning. The user
   loses the verified mark and has to compare the number again.
 
@@ -219,6 +222,9 @@ the contents of messages.
   administrator can still add old-looking changes that do not count, but use up the space.
 - **The server can hold back a removal.** Members who have not heard of it go on writing to the removed person, until a message from someone
   who knows arrives.
+- **Large groups make each of these larger.** Up to 49 others get every message, and one stolen or dishonest device is enough to read it. Their rule for people who
+  [accept at the same moment](PROTOCOL.md#large-groups) is our own, and nobody outside has reviewed it. They are switched off by default.
+- **With large groups switched on, somebody who misuses the server can send more:** 2,000 messages a minute for each device instead of 600. What may wait for one sender stays at 5,000 messages and 20 MB ([measured](GROUP_PROTOCOL_REPORT.md#misuse)).
 
 **Files**
 
@@ -262,6 +268,11 @@ the contents of messages.
 - **The database file has the system's default permissions,** so other accounts on the same machine may
   be able to read the metadata in it.
 
+### What can be proven to others
+
+**AEGIS does not promise that you can deny having written something.** A normal message has no signature, so the recipient could have made it up. But everybody signs changes to groups, device lists and prekeys, and these signatures
+can be shown to anybody. They prove, for example, who created a group and who invited whom.
+
 ### Also out of scope
 
 - **Recipients:** a recipient can copy, screenshot or share anything they receive.
@@ -269,6 +280,21 @@ the contents of messages.
 ## Calls
 
 They are switched off and have a [threat model of their own](CALLING_THREAT_MODEL.md).
+
+## MLS metadata exposure
+
+**This is only planned** ([step 2](GROUP_MIGRATION_PLAN.md#step-2-mls)). It is written down before anybody decides. Groups with MLS would tell the server more than today's groups:
+
+| The server would see                                   | Today                            |
+| ------------------------------------------------------ | -------------------------------- |
+| The ID of each group, and its current step             | Nothing. It can guess from times |
+| Which devices belong to a group, and when that changes | The same                         |
+| How often and when somebody writes in a group          | Only to whom, not in which group |
+| The size, up to the seven steps of the padding         | The same                         |
+
+- **It could also hold back a change, or show different members different ones.** MLS alone does not notice. Members have to compare a code over another way.
+- Texts, names of groups and private keys must never reach it.
+- **AEGIS must not say that MLS hides who is in a group.**
 
 ## Rules that follow from this
 

@@ -2,9 +2,9 @@
 
 Changes that users or operators notice. Versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 2.0.0-rc.1 - not published yet
 
-The project is now called AEGIS. The next release will be 2.0.
+The project is now called AEGIS. This is the candidate for 2.0 ([what is missing](docs/V2_RELEASE_CHECKLIST.md)).
 
 ### Added
 
@@ -23,6 +23,7 @@ The project is now called AEGIS. The next release will be 2.0.
 - **Install AEGIS as an app,** and open your chats without a connection. What you write there is sent when the connection is back. AEGIS says when a new version is there, and changes only when you reload. Not tried on real phones yet
 - **Notifications while AEGIS is closed, switched off:** a server can allow them with `PUSH=on`, and then each user has to turn them on. They always say the same, "There may be something new", and never a name or a text. The maker of the browser still learns when a device is told, and the server learns the kind of each message ([more](docs/PUSH_NOTIFICATION_SECURITY.md)).
   The server's database is changed at the first start. Make a backup before, because older servers cannot open it afterwards
+- **Groups of up to 50 people, switched off:** a server can allow them with `LARGE_GROUPS=on`. Everybody in one needs this version, and the app says who does not have it. Existing groups stay as they are, with at most 20. Once this version has opened the data in a browser, older ones cannot. Nobody independent has reviewed the rules for them ([more](docs/GROUP_MIGRATION_REPORT.md))
 - **For operators:** `OFFLINE_PAGES=off` removes the page that browsers keep, if the program for it has a fault ([more](docs/DEPLOYMENT.md#removing-the-kept-page))
 - **Command palette** with Ctrl K or ⌘ K for chats, pages and actions, and a column of chats that can be made narrow
 - **First steps** for new accounts, also on phones, a line above the first new message, a button back to the newest one, and arrows between pictures
@@ -37,6 +38,8 @@ The project is now called AEGIS. The next release will be 2.0.
 - The app refuses messages above 32 KiB itself. Before, a hostile server could fill the storage of a device with them
 - **Outdated pages:** a page that was open during an update can be asked to reload. Until then it neither sends nor confirms anything, so nothing is lost
 - Messages in a format that this version does not know are kept, and read after an update
+- **For operators:** releases can have a signed image, hashes, and lists of all packages and licences ([how to check them](docs/ARTIFACT_VERIFICATION.md)). `compose.release.yaml` starts such an image by its digest. No signed release exists yet
+- The licence texts of the packages in the page, at `/licenses.md`
 - Documents: architecture, deployment, testing, contributing and the final audit
 
 ### Changed
@@ -71,6 +74,7 @@ The project is now called AEGIS. The next release will be 2.0.
 
 ### Fixed
 
+- When many people joined a group at the same moment, their apps flooded each other with messages, and with 20 people nobody saw the whole group after 90 seconds. Now it takes about 14 seconds
 - After a contact's keys changed, the result of an earlier comparison could still say that the numbers are the same and that you can accept the new keys
 - Closing the details of a chat in a narrow window showed its oldest message instead of the place where you were
 - After "Back to the chats", the keyboard started at the top of the page again. Now it continues at the link that opened the page
@@ -82,10 +86,17 @@ The project is now called AEGIS. The next release will be 2.0.
 - A restore that failed halfway left the server without its database, and the next start then deleted all uploaded files. Now everything goes back to where it was
 - A restore of a backup without files failed if the empty `files` folder was missing
 - Reading the metrics while another program had locked the database ended the server. Now the answer is 503
+- **A dishonest server could undo things** by delivering an old message after a newer one: a profile, a pinned message, and, with several browsers for one account, a block. The time inside the encrypted message counts now
+- With "Show who wrote" off, a notification of the system about changed keys still had the name of the contact
+- When the server has no room for a message, the app says so instead of only showing that it waits. It sends the message by itself later
+- After signing up, the keyboard is in "Find someone by username"
+- **For operators:** a backup has a list of hashes, and its check notices every changed byte. Older backups are still accepted. The next backup removes what an interrupted one left behind
+- **For operators:** `/health` answers 503 also while another program has locked the database, and when less than 1 MB of disk space is left
 
 ### Upgrading from 1.0.0
 
 The database and the data in the browsers are updated by themselves. Make a copy of the database before, because 1.0.0 cannot open it afterwards.
+**The data in the browsers cannot go back at all** ([more](docs/RELEASE_PROCESS.md#going-back)).
 
 ## 1.0.0 - 2026-12-23
 

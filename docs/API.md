@@ -29,10 +29,12 @@ label.
 | Account deletion        | `e2ee-chat/v1/signature/account-deletion` | `accountDeletion` |
 | Login challenge         | `e2ee-chat/v1/signature/login-challenge`  | `loginChallenge`  |
 | Group change            | `e2ee-chat/v1/signature/group-change`     | `groupChange`     |
-| Device list             | `e2ee-chat/v1/signature/device-list`      | Not yet           |
-| Device proof            | `e2ee-chat/v1/signature/device-proof`     | Not yet           |
+| Device list             | `e2ee-chat/v1/signature/device-list`      | `deviceList`      |
+| Device proof            | `e2ee-chat/v1/signature/device-proof`     | `deviceProof`     |
+| New device is ready     | `e2ee-chat/v1/signature/device-linked`    | `deviceLinked`    |
+| Recovery                | `e2ee-chat/v1/signature/recovery`         | `recovery`        |
 
-The server never sees group changes. They travel inside encrypted messages.
+The server never sees group changes, or the signature that a new device is ready. They travel inside encrypted messages.
 
 For a signed prekey, the data is its ID (4 bytes), its creation time in milliseconds (8 bytes) and its public key (65 bytes), all
 big-endian. In the old form it is the public key only, and there is no `createdAt`. For a login or an account deletion, it is the challenge.
@@ -79,10 +81,12 @@ do not exist. After that, asking for an existing name fails as well.
 Send `{ "username", "deviceId"?, "challenge", "signature" }`, signed with the key of that device. The challenge is used up even if the signature is
 wrong.
 
-Returns `200 { "username", "sessionId", "deviceId", "signedPrekeyId", "oneTimePrekeysRemaining", "pushKey" }` and sets the session cookie. Every failure
+Returns `200 { "username", "sessionId", "deviceId", "signedPrekeyId", "oneTimePrekeysRemaining", "pushKey", "largeGroups" }` and sets the session cookie. Every failure
 returns `401 login_failed`.
 
 `pushKey` is the public key that a browser needs for [pushes](#pushes), in Base64url. It is `null` if they are off.
+
+`largeGroups` says whether apps should offer new groups of up to 50 members. The server cannot enforce it, because it is not told about groups.
 
 A login lasts 24 hours at most, and ends after 2 hours without a request or an open connection. Logging in again as the same user in the same
 browser ends the login before.
@@ -414,7 +418,7 @@ to name one.
 | `{ "type": "devices", "number" }`                            | There is a new signed list of your own devices                                                |
 
 Errors: `invalid_message`, `unknown_user`, `unknown_device`, `devices_changed`, `queue_full`, `blocked`, `rate_limited`, `internal_error`. The `ref`
-is only present when a `send` message was understood. `blocked` does not say who blocked whom. A `typing` or `online` message that
+is only present when a `send` message was understood. `internal_error` with a `ref` means that the message was not stored, for example because the disk is full. The app says so and tries again. `blocked` does not say who blocked whom. A `typing` or `online` message that
 cannot be passed on gets no answer, so nobody learns from the server who is connected. `devices_changed` means that you know an old list. It has the newest number as `list`. `queue_full` stands for every limit on waiting messages.
 
 The server closes the connection with code `4002` right after it opened if the page is older than `oldestApp` in its config. It delivers and accepts nothing before. The page must then stop trying and ask for a reload.
@@ -435,42 +439,42 @@ stopped, and `1013` when the database was busy. After the last two, the app shou
 
 ## Limits
 
-| What                                   | Limit                     |
-| -------------------------------------- | ------------------------- |
-| HTTP body                              | 32 KiB                    |
-| Encrypted payload                      | 32 KiB                    |
-| WebSocket frame                        | 48 KiB                    |
-| Waiting messages, sender to one device | 500                       |
-| Waiting messages of one sender         | 5,000, and 20 MiB         |
-| One file                               | 25 MiB                    |
-| Files per user                         | 1,000, and 250 MiB        |
-| Uploads at once, per user              | 3                         |
-| Uploads per user                       | 100 per hour              |
-| Fetching and deleting files, per user  | 120 per minute            |
-| Database                               | 1 GiB (`MAX_DATABASE_MB`) |
-| All files                              | 4 GiB (`MAX_FILES_MB`)    |
-| Connections per device                 | 5                         |
-| Devices per user                       | 1 (`devicesPerUser`)      |
-| Signed device lists per user           | 20 per hour               |
-| Linking requests per IP address        | 300 per minute            |
-| One message for linking                | 12 KiB                    |
-| Links at the same time, all users      | 500                       |
-| Registrations per IP address           | 20 per hour               |
-| Login requests per IP address          | 30 per minute             |
-| WebSocket connections per user         | 30 per minute             |
-| Names that do not exist, per user      | 60 per hour               |
-| The same at the login, per IP address  | 60 per hour               |
-| User and identity lookups per user     | 60 per minute             |
-| Bundles per user                       | 30 per minute             |
-| One-time prekeys of one user, per user | 10 per hour               |
-| Prekey uploads per user                | 10 per minute             |
-| Listing logins and devices, per user   | 60 per minute             |
-| WebSocket messages per user            | 600 per minute            |
-| Logins for the relay, per user         | 60 per hour               |
-| Changes of the push address, per user  | 30 per minute             |
-| Pushes to a device that stays away     | 5, one per minute         |
-| Blocking and unblocking, per user      | 60 per minute             |
-| Users that one user can block          | 1,000                     |
+| What                                   | Limit                                     |
+| -------------------------------------- | ----------------------------------------- |
+| HTTP body                              | 32 KiB                                    |
+| Encrypted payload                      | 32 KiB                                    |
+| WebSocket frame                        | 48 KiB                                    |
+| Waiting messages, sender to one device | 500                                       |
+| Waiting messages of one sender         | 5,000, and 20 MiB                         |
+| One file                               | 25 MiB                                    |
+| Files per user                         | 1,000, and 250 MiB                        |
+| Uploads at once, per user              | 3                                         |
+| Uploads per user                       | 100 per hour                              |
+| Fetching and deleting files, per user  | 120 per minute                            |
+| Database                               | 1 GiB (`MAX_DATABASE_MB`)                 |
+| All files                              | 4 GiB (`MAX_FILES_MB`)                    |
+| Connections per device                 | 5                                         |
+| Devices per user                       | 1 (`devicesPerUser`)                      |
+| Signed device lists per user           | 20 per hour                               |
+| Linking requests per IP address        | 300 per minute                            |
+| One message for linking                | 12 KiB                                    |
+| Links at the same time, all users      | 500                                       |
+| Registrations per IP address           | 20 per hour                               |
+| Login requests per IP address          | 30 per minute                             |
+| WebSocket connections per user         | 30 per minute                             |
+| Names that do not exist, per user      | 60 per hour                               |
+| The same at the login, per IP address  | 60 per hour                               |
+| User and identity lookups per user     | 60 per minute                             |
+| Bundles per user                       | 30 per minute, 150 with `LARGE_GROUPS`    |
+| One-time prekeys of one user, per user | 10 per hour                               |
+| Prekey uploads per user                | 10 per minute                             |
+| Listing logins and devices, per user   | 60 per minute                             |
+| WebSocket messages per device          | 600 per minute, 2,000 with `LARGE_GROUPS` |
+| Logins for the relay, per user         | 60 per hour                               |
+| Changes of the push address, per user  | 30 per minute                             |
+| Pushes to a device that stays away     | 5, one per minute                         |
+| Blocking and unblocking, per user      | 60 per minute                             |
+| Users that one user can block          | 1,000                                     |
 
 Acknowledging a waiting message does not count as a WebSocket message, so a long queue can always be
 emptied.
@@ -494,7 +498,7 @@ Deletes the address. Returns `204`, also if there was none.
 
 ## Health
 
-`GET /health` returns `200 { "status": "ok" }`, or `503` if the database does not work.
+`GET /health` returns `200 { "status": "ok" }`, or `503` if the database cannot be read, for example because another program has locked it, or if less than 1 MB of disk space is left.
 
 ## Page and scripts
 

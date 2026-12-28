@@ -136,6 +136,7 @@ describe('login', () => {
       signedPrekeyId: 1,
       oneTimePrekeysRemaining: 2,
       pushKey: null,
+      largeGroups: false,
     });
     expect(response.headers.get('set-cookie')).toMatch(/HttpOnly.*SameSite=Strict/);
 
@@ -511,6 +512,7 @@ describe('web page', () => {
         ['a.js', 'gzip, br', 'br'],
         ['a.js', 'gzip', null],
         ['b.js', 'br', null],
+        ['a.js?v=1', 'br', 'br'],
       ] as const) {
         const answer = await fetch(`${url}/assets/${name}`, {
           headers: { 'Accept-Encoding': accepts },

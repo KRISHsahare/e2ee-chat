@@ -58,8 +58,35 @@ export async function openChat(page: Page, peer: string): Promise<void> {
   await expect(page.getByRole('heading', { name: peer, level: 2 })).toBeVisible();
 }
 
+/**
+ * Writes into the message box. On GitHub, WebKit once left it empty, while the page was busy with a
+ * new message. If the page got the text or lost the focus, that is a fault of the app, and the test
+ * fails. If the page never got it, the browser of the test is to blame, and it is typed again.
+ */
+export async function write(page: Page, text: string): Promise<void> {
+  const box = page.getByLabel(/^Message to/);
+  const before = await box.evaluateHandle((element) => {
+    const state = { element, wasTyped: false };
+    element.addEventListener('input', () => {
+      state.wasTyped = true;
+    });
+    return state;
+  });
+  await box.fill(text);
+  if ((await box.inputValue()) === text) return;
+  const { wasTyped, hasFocus } = await before.evaluate(({ element, wasTyped }) => ({
+    wasTyped,
+    hasFocus: document.activeElement === element,
+  }));
+  if (browserName !== 'webkit' || wasTyped || !hasFocus)
+    throw new Error(`The app lost "${text}" (${JSON.stringify({ wasTyped, hasFocus })})`);
+  console.warn(`WebKit never gave "${text}" to the page, trying again`);
+  await box.fill(text);
+  await expect(box).toHaveValue(text);
+}
+
 export async function send(page: Page, text: string): Promise<void> {
-  await page.getByLabel(/^Message to/).fill(text);
+  await write(page, text);
   await page.keyboard.press('Enter');
 }
 

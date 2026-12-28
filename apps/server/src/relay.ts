@@ -252,14 +252,15 @@ export class Relay {
     });
   }
 
-  #guard(socket: WebSocket, work: () => void): void {
+  /** With the reference, the app knows which message it has to try again. */
+  #guard(socket: WebSocket, work: () => void, ref?: string): void {
     try {
       work();
     } catch (error) {
       this.#log('message_failed', errorFields(error));
       // After connecting again, the app sends again what was not confirmed, and so does the server.
       if (isBusy(error)) socket.close(CLOSE_TRY_AGAIN, 'Busy');
-      else reply(socket, { type: 'error', error: 'internal_error' });
+      else reply(socket, { type: 'error', ref, error: 'internal_error' });
     }
   }
 
@@ -305,6 +306,16 @@ export class Relay {
       return;
     }
 
+    this.#guard(
+      socket,
+      () => {
+        this.#send(connection, message);
+      },
+      message.ref,
+    );
+  }
+
+  #send({ socket, session }: Connection, message: SendMessage): void {
     const { ref } = message;
     const start = performance.now();
     const recipient = this.#directory.find(session.userId, message.to);
@@ -405,6 +416,8 @@ export class Relay {
 function appVersion({ url = '' }: IncomingMessage): number {
   return Number(/\?app=(\d{1,6})$/.exec(url)?.[1] ?? 0);
 }
+
+type SendMessage = Extract<ReturnType<typeof parseSocketMessage>, { type: 'send' }>;
 
 function parseSocketMessage(data: RawData) {
   try {

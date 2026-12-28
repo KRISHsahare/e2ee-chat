@@ -39,6 +39,8 @@ export interface LoginResult {
   oneTimePrekeysRemaining: number;
   /** For browsers that want pushes. Null if the server has none, and older ones leave it out. */
   pushKey?: string | null;
+  /** Whether new groups may have up to 50 members. Older servers leave it out. */
+  largeGroups?: boolean;
 }
 
 interface BundleResponse {

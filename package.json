@@ -1,6 +1,6 @@
 {
   "name": "e2ee-chat",
-  "version": "1.0.0",
+  "version": "2.0.0-rc.1",
   "private": true,
   "description": "Educational end-to-end encrypted chat. Not audited.",
   "license": "MIT",
@@ -24,6 +24,7 @@
     "typecheck": "tsc && npm run typecheck --workspaces",
     "build": "npm run typecheck && npm run build --workspaces",
     "check:secrets": "node scripts/check-secrets.ts",
+    "release:prepare": "npm run build --workspaces && node scripts/release.ts prepare release",
     "demo": "npm run demo -w @e2ee-chat/crypto",
     "demo:server": "npm run demo -w @e2ee-chat/server",
     "demo:swap-keys": "npm run demo:swap-keys -w @e2ee-chat/server --"

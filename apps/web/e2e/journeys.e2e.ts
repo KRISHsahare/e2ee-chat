@@ -319,6 +319,8 @@ test('a first session from sign-up to a second visit', async ({ browser }) => {
   await expect(gus.getByLabel('Choose a username')).toHaveValue('jou_gus');
   await gus.getByRole('button', { name: 'Create account' }).click();
   await expect(gus.getByRole('status')).toHaveText('Connected', { timeout: 15_000 });
+  // It opens by itself, and before that openChat would close it.
+  await expect(gus.getByLabel('Find someone by username')).toBeVisible();
 
   await befriend(flo, gus, ['jou_flo', 'jou_gus']);
   await flo.context().setOffline(true);
@@ -364,4 +366,43 @@ test('a chat says when the server does not know about a block yet', async ({ bro
   await expect(bar).toContainText('The server learns about this as soon as you are online.');
   await jim.context().setOffline(false);
   await expect(bar).toContainText('You cannot write to each other.', { timeout: 20_000 });
+});
+
+test('after signing up, the keyboard is where the first step is', async ({ browser }) => {
+  const [zoe] = [await signUp(browser, 'jou_key'), await signUp(browser, 'jou_kim')];
+  await expect(zoe.getByLabel('Find someone by username')).toBeFocused();
+  await zoe.keyboard.type('jou_kim');
+  await zoe.keyboard.press('Enter');
+  await expect(zoe.getByRole('heading', { name: 'jou_kim' })).toBeVisible();
+
+  const phone = await signUp(browser, 'jou_kai', PHONE);
+  await expect(phone.getByLabel('Find someone by username')).toBeVisible();
+  await expect(phone.getByLabel('Find someone by username')).not.toBeFocused();
+});
+
+test('a message that the server cannot store says why it waits, and goes out later', async ({
+  browser,
+}) => {
+  const [una, uwe] = await Promise.all([signUp(browser, 'jou_una'), signUp(browser, 'jou_uwe')]);
+  await openChat(una, 'jou_uwe');
+  // Answers like a server without room, which a test cannot be for only one user.
+  let isFull = true;
+  await una.routeWebSocket(/./, (page) => {
+    const server = page.connectToServer();
+    page.onMessage((data) => {
+      const { type, ref } = JSON.parse(data as string) as { type: string; ref?: string };
+      if (type !== 'send' || !isFull) server.send(data);
+      else page.send(JSON.stringify({ type: 'error', ref, error: 'internal_error' }));
+    });
+  });
+  await una.reload();
+  await expect(una.getByLabel('Message to jou_uwe')).toBeVisible();
+  await una.getByLabel('Message to jou_uwe').fill('No room');
+  await una.keyboard.press('Enter');
+  await expect(message(una, 'No room')).toContainText('The server cannot take it now');
+  await check(una, 'a message that waits for the server');
+  isFull = false;
+  await expect(message(una, 'No room')).toContainText(/Sent|Delivered/, { timeout: 25_000 });
+  await expect(message(una, 'No room')).not.toContainText('cannot take it');
+  await expect(uwe.getByRole('link', { name: /jou_una/ })).toBeVisible();
 });

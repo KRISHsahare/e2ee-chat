@@ -256,6 +256,7 @@ export function createHttpApi(options: HttpApiOptions): Express {
         signedPrekeyId: store.signedPrekeyId(device.id),
         oneTimePrekeysRemaining: store.countPrekeys(device.id),
         pushKey,
+        largeGroups: config.largeGroups,
       });
   });
 
@@ -645,7 +646,7 @@ export function createHttpApi(options: HttpApiOptions): Express {
         res.vary('Accept-Encoding');
         if (req.acceptsEncodings('br')) {
           res.set('Content-Encoding', 'br').type(extname(file));
-          req.url += '.br';
+          req.url = req.url.replace(/\?|$/, '.br$&');
         }
       }
       next();

@@ -25,6 +25,8 @@ export default defineConfig(({ command }) => ({
   // Browsers without module preload are not supported, and its script would need an exception.
   build: {
     modulePreload: { polyfill: false },
+    // Their licences ask for this text wherever the packages go. The page has it at /licenses.md.
+    license: { fileName: 'licenses.md' },
     rolldownOptions: {
       input: {
         index: 'index.html',

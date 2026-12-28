@@ -198,6 +198,42 @@ it('refuses a damaged backup, and changes nothing then', async () => {
   expect(readdirSync(folder).sort()).toEqual(expect.not.arrayContaining(['backup.part']));
 });
 
+it.each(['files', 'chat.db'])(
+  'notices one changed byte in %s, before it replaces anything',
+  async (part) => {
+    const alice = await Client.start(address, 'alice');
+    await upload(alice, randomBytes(100));
+    createBackup(storage, backup);
+    stop();
+    const before = readFileSync(storage.databasePath);
+    const [name = ''] = readdirSync(join(backup, 'files'));
+    const path = part === 'files' ? join(backup, 'files', name) : join(backup, part);
+    const content = readFileSync(path);
+    const at = part === 'files' ? 50 : content.lastIndexOf('alice');
+    content.writeUInt8(content.readUInt8(at) ^ 1, at);
+    writeFileSync(path, content);
+    expect(() => restoreBackup(backup, storage)).toThrow('damaged or missing');
+    expect(readFileSync(storage.databasePath).equals(before)).toBe(true);
+  },
+);
+
+it('still accepts a backup from before there were checksums', async () => {
+  await upload(await Client.start(address, 'alice'), randomBytes(100));
+  createBackup(storage, backup);
+  rmSync(join(backup, 'checksums.txt'));
+  expect(checkBackup(backup)).toEqual({ users: 1, messages: 0, files: 1 });
+});
+
+it('a new one takes the place of one that was interrupted, and of nothing else', async () => {
+  await Client.start(address, 'alice');
+  mkdirSync(join(folder, 'backup.part', 'files'), { recursive: true });
+  writeFileSync(join(folder, 'backup.part', 'chat.db'), 'half');
+  mkdirSync(join(folder, 'other.part'));
+  expect(createBackup(storage, backup).users).toBe(1);
+  expect(readdirSync(folder)).not.toContain('backup.part');
+  expect(readdirSync(folder)).toContain('other.part');
+});
+
 it('has no trace of a login', async () => {
   const alice = await Client.start(address, 'alice');
   createBackup(storage, backup);

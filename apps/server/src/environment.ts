@@ -1,6 +1,6 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type Config, DEFAULT_CONFIG, LIMITS } from './config.ts';
+import { type Config, DEFAULT_CONFIG, LARGE_GROUP_RATE_LIMITS, LIMITS } from './config.ts';
 
 type Environment = Partial<Record<string, string>>;
 
@@ -29,6 +29,9 @@ export function readEnvironment(env: Environment) {
     relay: relayFrom(env, list('RELAY_URLS') ?? []),
     offlinePages: isOn(env, 'OFFLINE_PAGES', true),
     push: pushFrom(env),
+    ...(isOn(env, 'LARGE_GROUPS', false)
+      ? { largeGroups: true, rateLimits: LARGE_GROUP_RATE_LIMITS }
+      : {}),
   };
   const databasePath =
     env['DATABASE_PATH'] ?? fileURLToPath(new URL('../data/chat.db', import.meta.url));

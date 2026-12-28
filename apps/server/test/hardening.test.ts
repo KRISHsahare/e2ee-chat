@@ -1,7 +1,8 @@
 /** Limits, deleting old data, stopping, and what the operator can see. */
 import { type ChildProcess, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, statfsSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,6 +18,11 @@ import { RateLimiter } from '../src/rate-limiter.ts';
 import { type ChatServer, createChatServer } from '../src/server.ts';
 import { Store } from '../src/store.ts';
 import { Client, createPrekeys, toBase64 } from './client.ts';
+
+vi.mock('node:fs', async (load) => {
+  const real = await load<typeof import('node:fs')>();
+  return { ...real, statfsSync: vi.fn(real.statfsSync) };
+});
 
 const DAY_MS = 24 * 60 * 60_000;
 const cleanups: (() => void)[] = [];
@@ -303,6 +309,7 @@ it('another process that uses the database neither stops nor crashes the server'
   const response = await alice.request('GET', '/api/users/alice');
   expect([response.status, await response.json()]).toEqual([503, { error: 'busy' }]);
   expect(Date.now() - before).toBeLessThan(1500);
+  expect((await fetch(`http://${address}/health`)).status).toBe(503);
 
   const { socket } = alice;
   if (!socket) throw new Error('Not connected');
@@ -312,6 +319,29 @@ it('another process that uses the database neither stops nor crashes the server'
   other.exec('COMMIT');
   other.close();
   expect((await alice.request('GET', '/api/users/alice')).status).toBe(200);
+});
+
+describe('a full disk', () => {
+  it('is noticed by the health check', async () => {
+    const path = join(temporaryFolder(), 'chat.db');
+    await start({}, path);
+    const health = async () => (await fetch(`http://${address}/health`)).status;
+    expect(await health()).toBe(200);
+    vi.mocked(statfsSync).mockReturnValue(Object.assign(statfsSync('.'), { bavail: 1 }));
+    expect(await health()).toBe(503);
+    vi.mocked(statfsSync).mockReset();
+    expect(await health()).toBe(200);
+  });
+
+  it('is reported for the message that it concerns', async () => {
+    await start();
+    const [alice] = [await Client.start(address, 'alice'), await Client.start(address, 'bob')];
+    await alice.connect();
+    const { page_count: pages } = db.prepare('PRAGMA page_count').get() as { page_count: number };
+    db.exec(`PRAGMA max_page_count = ${String(pages)}`);
+    alice.sendRaw({ type: 'send', ref: 'r1', to: 'bob', payload: toBase64(randomBytes(30_000)) });
+    expect(await alice.next()).toEqual({ type: 'error', ref: 'r1', error: 'internal_error' });
+  });
 });
 
 describe('stopping', () => {

@@ -32,6 +32,7 @@ import {
   useKeptPlace,
   useMessages,
   usePinned,
+  useIsRefused,
   useStatus,
 } from './hooks.ts';
 
@@ -80,6 +81,7 @@ export function Conversation({
   const isTyping = useIsTyping(client, peer);
   const isOnline = useIsOnline(client, peer);
   const status = useStatus(client);
+  const isRefused = useIsRefused(client, peer);
   /** The messages that are answered, edited, or have their actions open. */
   const [replyTo, setReplyTo] = useState<number>();
   const [editing, setEditing] = useState<number>();
@@ -337,6 +339,7 @@ export function Conversation({
                     startsGroup={startsGroup(previous, message)}
                     us={client.username}
                     isOffline={status !== 'online'}
+                    isRefused={isRefused}
                     onSendAgain={canSend ? sendAgain : undefined}
                     onReply={canSend ? reply : undefined}
                     onReact={canSend ? react : undefined}

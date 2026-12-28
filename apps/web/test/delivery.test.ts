@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it, onTestFinished } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { createBackup, restoreBackup } from '../../server/src/backup.ts';
 import { openDatabase } from '../../server/src/database.ts';
 import { isImportant } from '../src/client/schema.ts';
@@ -120,4 +120,32 @@ it('chats go on after the server went back to a backup', async () => {
     const serious = (await client.securityEvents()).filter(isImportant);
     expect(serious, name).toEqual([]);
   }
+}, 30_000);
+
+it('a server without room is named as the reason, and the message goes out by itself later', async () => {
+  const [ann, ben] = [await online('ann'), await online('ben')];
+  await befriend(ann, ben);
+  await settled(ann, ben);
+  await ben.client.close();
+  const { n } = db.prepare('SELECT page_count AS n FROM pragma_page_count()').get() as {
+    n: number;
+  };
+  db.exec(`PRAGMA max_page_count = ${String(n)}`);
+  const texts = Array.from({ length: 12 }, (_, index) => `${String(index)} ${'x'.repeat(8000)}`);
+  for (const text of texts) await ann.client.send('ben', text);
+  await eventually(() => {
+    expect(ann.client.isRefused('ben')).toBe(true);
+  });
+  expect(ann.client.status).toBe('online');
+  db.exec('PRAGMA max_page_count = 1000000');
+  await vi.waitFor(
+    () => {
+      expect(ann.client.isRefused('ben')).toBe(false);
+    },
+    { timeout: 15_000 },
+  );
+  const again = await connect(await open('ben'));
+  await eventually(async () => {
+    expect(await textsOf(again, 'ann')).toEqual(texts);
+  });
 }, 30_000);

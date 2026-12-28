@@ -28,6 +28,7 @@ import {
   setDelivery,
   slowest,
   startTimer,
+  tellGroups,
 } from './records.ts';
 import {
   type ChatMessage,
@@ -35,6 +36,7 @@ import {
   type Notice,
   type EarlyChange,
   type HeldMessage,
+  type Person,
   type ReceivedMessage,
   type WriteTransaction,
   groupChat,
@@ -135,8 +137,15 @@ export async function applyIncoming(
       break;
     case 'profile':
       if (person.relation !== 'none') {
-        const { name, about } = content;
-        await tx.objectStore('people').put({ ...person, name, about });
+        const { name, about, groups } = content;
+        // The server could deliver an old one after a newer one. A date in the future counts as now.
+        const profileAt = Math.min(sentAt, Date.now());
+        if (profileAt < (person.profileAt ?? 0)) break;
+        const next: Person = { ...person, name, about, profileAt };
+        // Without it, they use an old app again.
+        delete next.groups;
+        if (groups !== undefined) next.groups = groups;
+        await tx.objectStore('people').put(next);
       }
       break;
     case 'group-log':
@@ -146,6 +155,7 @@ export async function applyIncoming(
       await answerSync(tx, context, message, content.group);
       break;
   }
+  if (!context.isPassed) await tellGroups(tx, context.us, peer);
   return effects;
 }
 
@@ -301,8 +311,20 @@ async function applyOwn(
       const { person } = own;
       const old = await personOf(tx, person.username);
       if (person.username === us) return;
+      const decidedAt = Math.min(message.sentAt, Date.now());
+      // Held back by the server, or crossed with a newer decision. If in doubt, a block counts.
+      if (decidedAt < (old.decidedAt ?? 0) && !person.isBlocked) return;
       const wasBlocked = old.wasBlocked || person.isBlocked;
-      await tx.objectStore('people').put({ ...old, ...person, wasBlocked });
+      // Contacts tell their name to each device, so what this one heard counts more.
+      const { name, about } = old.profileAt === undefined ? person : old;
+      await tx.objectStore('people').put({
+        ...old,
+        ...person,
+        name,
+        about,
+        wasBlocked,
+        decidedAt: Math.max(decidedAt, old.decidedAt ?? 0),
+      });
       if (person.isBlocked) await failWaiting(tx, person.username, 'blocked');
       effects.chats.add(person.username);
       break;

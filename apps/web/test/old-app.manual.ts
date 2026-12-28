@@ -17,6 +17,8 @@ import {
   messagesOf,
   online,
   open,
+  readStore,
+  sendRaw,
   serverUrl,
   settled,
   startNetwork,
@@ -86,7 +88,7 @@ async function update(user: TestUser): Promise<TestUser> {
 }
 
 describe.each([1, 3])('the old app on a new server that allows %i devices', (devicesPerUser) => {
-  startNetwork({ devicesPerUser });
+  startNetwork({ devicesPerUser, largeGroups: true });
 
   it('chats with another old app', async () => {
     const [alice, bob] = [await onlineOld('alice'), await onlineOld('bob')];
@@ -121,6 +123,46 @@ describe.each([1, 3])('the old app on a new server that allows %i devices', (dev
       (await alice.client.contact('bob'))?.safetyNumber,
     );
     expect([...alice.errors, ...bob.errors]).toEqual([]);
+  });
+
+  it('is not invited to a large group, and shows nothing of one it hears about', async () => {
+    const [alice, bob, carol] = [
+      await online('alice'),
+      await onlineOld('bob'),
+      await online('carol'),
+    ];
+    await befriend(alice, bob);
+    await befriend(alice, carol);
+    await eventually(async () => {
+      expect((await alice.client.person('carol'))?.groups).toBe(2);
+    });
+    await expect(alice.client.createGroup('Large', ['carol', 'bob'], true)).rejects.toThrow(
+      'bob needs a newer version',
+    );
+    const chat = await alice.client.createGroup('Large', ['carol'], true);
+    await expect(alice.client.invite(chat, ['bob'])).rejects.toThrow('bob needs a newer version');
+    // A changed app sends it the list anyway.
+    const [group] = (await readStore('alice', 'groups')) as {
+      id: string;
+      changes: { body: string; signature: string }[];
+    }[];
+    if (!group) throw new Error('No group');
+    const changes = group.changes.map(({ body, signature }) => ({ body, signature }));
+    await sendRaw(alice, 'bob', { type: 'group-log', group: group.id, changes });
+    await alice.client.send('bob', 'still here');
+    await messageWith(bob, 'alice', 'still here');
+    expect(await bob.client.group(chat)).toBeUndefined();
+    expect(bob.errors).toEqual([]);
+
+    // After the update it says that it understands them, and can be invited.
+    const bob2 = await update(bob);
+    await eventually(async () => {
+      expect((await alice.client.person('bob'))?.groups).toBe(2);
+    });
+    await alice.client.invite(chat, ['bob']);
+    await eventually(async () => {
+      expect((await bob2.client.group(chat))?.status).toBe('invited');
+    });
   });
 
   it('is updated with messages waiting in both directions', async () => {

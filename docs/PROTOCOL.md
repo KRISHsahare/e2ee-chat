@@ -29,6 +29,30 @@ objects. The ephemeral private key is only ever in memory. Only public keys and 
 uploaded. Keys are saved **before** they are uploaded, so the server never offers a key that the device
 has lost.
 
+### Every key and secret
+
+"In the browser" means IndexedDB. **None of the private keys there is encrypted by the passphrase.** Keys marked with * are kept in a form that scripts can use but not read (non-extractable). Some of them exist as bytes in memory for a moment: chain and message keys while they are worked out, and the data key of the vault inside the browser while a passphrase is set or changed.
+
+| Key or secret                  | Made                                      | Kept                                                              | Ends                                                              |
+| ------------------------------ | ----------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Identity and signing key *     | When signing up, or on a new device       | In the browser                                                    | **Never replaced.** Deleted with the account                      |
+| Signed prekey *                | Every 7 days                              | In the browser                                                    | 30 days after it was replaced                                     |
+| One-time prekeys *             | 50 at first, then as they are used up     | In the browser                                                    | After one use. One that was given out and not used stays          |
+| Ephemeral key *                | For each handshake                        | Memory                                                            | After the handshake                                               |
+| Root key                       | At each change of direction               | In the browser, **as bytes**                                      | At the next change                                                |
+| Ratchet key pair, chain keys * | At each change of direction, each message | In the browser                                                    | When the next one replaces it                                     |
+| Message key *                  | For each message                          | Memory, or in the browser if skipped                              | After one use, or 30 days after it was skipped                    |
+| Data key of the vault *        | With the first passphrase                 | Encrypted in the browser, and in memory while unlocked            | When the passphrase is turned off                                 |
+| Key from the passphrase *      | At each unlocking                         | Memory                                                            | After the data key is open                                        |
+| Secret and token of a file     | For each upload                           | In the message                                                    | With the message                                                  |
+| Recovery code of a backup      | For each backup                           | Only where the user writes it down                                | With the file. The app cannot take it back                        |
+| Code and keys for linking      | For each linking                          | Memory. On the new device in the browser, to go on after a reload | After 5 minutes, and 5 more after the answer                      |
+| Recovery key of the account    | When the user asks for it                 | Only in a file, encrypted with a code                             | When a newer list names another one                               |
+| Certificate of a call *        | For each call                             | Memory                                                            | With the call                                                     |
+| Login                          | At each login, 32 random bytes            | Cookie. The server has only its hash                              | After 24 hours, or 2 hours without use                            |
+| Secret shared with the relay   | By whoever runs the server                | Settings of server and relay                                      | By hand. Logins made from it last 6 hours                         |
+| Key for pushes                 | By the server                             | In the server's database                                          | Stays. It proves to push services who sends, and opens no message |
+
 ## Starting a conversation
 
 Alice wants to write to Bob, who may be offline.
@@ -381,7 +405,7 @@ A blocked user can still be in the same group. Their messages are then not shown
 
 ## Groups
 
-A group has at most 20 members. There is **no group key**. Every message is encrypted separately for each member, with the same one-to-one sessions as
+A group has at most 20 members, or 50 if it is of [kind 2](#large-groups). There is **no group key**. Every message is encrypted separately for each member, with the same one-to-one sessions as
 private messages. So nothing has to be shared, replaced or revoked when someone leaves: they are simply no longer written to. All
 properties of the ratchet hold for every copy. The price is one encrypted message for each member.
 
@@ -392,7 +416,7 @@ The server knows nothing about groups. Members agree on them with a list of sign
 
 | Field    | Meaning                                                                 |
 | -------- | ----------------------------------------------------------------------- |
-| `v`      | `1`                                                                     |
+| `v`      | `1`, or `2` in a [large group](#large-groups)                           |
 | `group`  | The ID of the group, or `null` in the first change                      |
 | `number` | `0` for the first change, then one higher each time                     |
 | `prev`   | The hash of the change before, or `null`                                |
@@ -431,6 +455,23 @@ change. Two rules soften this:
 - Whoever was removed, or left, in the branch that does not count is out anyway, if the remover had the right to do so.
 - The author of a change that did not count makes it again, automatically, if it is still allowed.
 
+### Large groups
+
+A group whose first change has `v: 2` is of kind 2. New ones are only made if the server has them [switched on](DEPLOYMENT.md). They use the same sessions, signatures, labels and hashes. **There is no new cryptography.** Two rules differ:
+
+- **50 members instead of 20.**
+- **Accepting at the same moment counts for everybody.** If a `join` is in a branch that does not count, its author is a member anyway, if all of this is true:
+  - The change follows the rules in its own branch, so the author signed it and had been invited there.
+  - The branch that counts has an invitation for the same username **with the same signing key**. Otherwise a former administrator could invite keys of their own in someone's name, and accept with them.
+  - That invitation is not newer than the place where the branches part. Whoever was removed and invited again has to accept again.
+  - No removal, or leaving, from another branch puts them out. **Being out wins over being in.**
+
+The author still makes the change again, but only after up to 2 seconds for each member, because nobody waits for it.
+
+**All changes of a group must have the same `v`.** The ID of a group comes from its first change, so nobody can turn one kind into the other. Apps from before kind 2 drop every change with `v: 2`, and show no group.
+
+**Who can be invited.** The profile message has a field `groups`, the newest kind that the app understands. Contacts tell each other once, through the encrypted chat. Whoever says nothing understands only kind 1, and is not invited to kind 2: the app says who it is, and does nothing. A profile without the field takes an earlier claim back, and so do new keys.
+
 ### Late and missing changes
 
 Every group message names the newest change its author knew.
@@ -448,13 +489,15 @@ Established protocols were compared in December 2026, before files and timers we
 
 | Option                                               | For                                                        | Against                                                                                                                   |
 | ---------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| One encrypted copy for each member (used)            | Nothing new, all properties of the ratchet, simple removal | The work grows with the group, which has at most 20 members                                                               |
+| One encrypted copy for each member (used)            | Nothing new, all properties of the ratchet, simple removal | The work grows with the group, which has at most 50 members                                                               |
 | Sender keys                                          | One encrypted copy                                         | Weaker after a theft of keys, and every removal needs new keys from everyone                                              |
 | MLS ([RFC 9420](https://rfc-editor.org/rfc/rfc9420)) | A standard, scales to large groups, also for many devices  | Needs a server that puts changes in order, and a new identity and storage design                                          |
 | - ts-mls                                             | TypeScript, MIT license                                    | Its own [README](https://cdn.jsdelivr.net/npm/ts-mls@1.6.2/README.md) warns of undiscovered weaknesses. We found no audit |
 | - OpenMLS, mls-rs                                    | Rust, established                                          | We found no official package for browsers                                                                                 |
 
-Files do not change this: they are encrypted once, and only the small message with the key is copied. MLS should be looked at again together with several devices for each user.
+Files do not change this: they are encrypted once, and only the small message with the key is copied. It was looked at again in part 11: [research](GROUP_SCALABILITY_RESEARCH.md), and the [decision](GROUP_PROTOCOL_DECISION.md) to keep this design, also for [large groups](#large-groups).
+
+**Making a lost change again** waits a random time of up to 0.2 seconds for each member. Without that, many people who join at the same moment collide again and again. With 20 people it still takes about 14 seconds until everybody sees everybody ([measured](GROUP_PROTOCOL_DECISION.md#what-was-built-for-s3)).
 
 ## Calls
 
@@ -483,6 +526,32 @@ Switched off until someone independent has reviewed them. The [architecture](CAL
   one. **What the device already has, it keeps. Nothing can take that back.**
 - **Groups** stay separate messages for each member, now one for each of the member's devices. Only the first device changes a group, because changes are signed with the account's key.
 - **Old apps** go on with message format 3 and the first device, which passes their messages on to the others.
+
+### Exact bytes
+
+`||` joins bytes, `0x00` is one zero byte, and keys are 65 bytes. Fixed examples of all of them are in [`vectors.json`](../packages/crypto/vectors.json).
+
+```text
+device ID      = SHA-256("e2ee-chat/v1/hash/device-id" || 0x00 || identity key || signing key), first 16 bytes
+hash of a list = SHA-256("e2ee-chat/v1/hash/device-list" || 0x00 || list as text)
+proof signs      account signing key || username
+
+code           = 32 random characters out of 32, 160 bits, without dashes
+mailbox ID     = HKDF-SHA-256(code, no salt, info = "e2ee-chat/v1/link/id"), 16 bytes, as hex
+key 1          = HKDF-SHA-256(code, no salt, info = "e2ee-chat/v1/key/link-from-first-device")
+key 2          = HKDF-SHA-256(code, no salt, info = "e2ee-chat/v1/key/link-from-new-device")
+message        = IV || AES-256-GCM(key, content, AAD = "e2ee-chat/v1/link-message" || 0x00 || mailbox ID || 0x00 || place)
+                 place is "offer" or "answer" with key 1, "request" or "done" with key 2
+"done" signs     hash of the list, by the new device
+number         = SHA-512("e2ee-chat/v1/link-comparison" || 0x00 || mailbox ID || account's identity key || account's signing key
+                 || device's identity key || device's signing key), first 4 groups of 5 bytes, each modulo 100,000
+
+recovery file  = as a backup, with "e2ee-chat/v1/recovery" and "e2ee-chat/v1/key/recovery"
+its content    = public key || length of the next part (1 byte) || private key as PKCS #8 || username
+recovery signs   hash of the last list || new identity key || new signing key || username
+```
+
+Each signature has a [label](API.md#signatures) of its own.
 
 ## Errors
 

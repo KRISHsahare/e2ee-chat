@@ -4,7 +4,7 @@
  * test responsive
  */
 import { type Browser, type Page, expect, test } from '@playwright/test';
-import { ARRIVED, act, befriend, message, openChat, signUp } from './helpers.ts';
+import { ARRIVED, act, befriend, message, openChat, signUp, write } from './helpers.ts';
 
 const WIDTHS = [
   [320, 640],
@@ -78,7 +78,7 @@ const open = (browser: Browser, name: string) =>
 
 /** Clicks, because Enter starts a new line on phones. */
 async function say(page: Page, text: string): Promise<void> {
-  await page.getByLabel(/^Message to/).fill(text);
+  await write(page, text);
   await page.locator('.send').click();
   await expect(message(page, text)).toBeVisible();
 }

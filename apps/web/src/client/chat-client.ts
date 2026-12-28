@@ -84,9 +84,13 @@ import {
   type Change,
   type GroupAction,
   type GroupState,
+  type GroupVersion,
+  type GroupView,
+  MAX_MEMBERS,
   type MemberKeys,
   makeChange,
   openChanges,
+  understandsGroup,
 } from './groups.ts';
 import {
   type Account,
@@ -134,7 +138,11 @@ const MAX_CONTENT_BYTES = 31_000;
  */
 const MAX_PAYLOAD_LENGTH = Math.ceil((32 * 1024) / 3) * 4;
 const MAX_RECONNECT_DELAY_MS = 30_000;
+/** So that about one member at a time makes a lost change again, also on slow connections. */
+const REPEAT_MS_PER_MEMBER = 200;
 const RETRY_DELAY_MS = 10_000;
+/** How many users the app sends to at the same time. A message to a group is one for each member. */
+const SEND_AT_ONCE = 10;
 /** Asking for a contact's prekeys uses one up, so this is not repeated often. */
 const OLD_PREKEY_RETRY_MS = 60 * 60_000;
 /** How often we look whether keys are old enough to be replaced or deleted. */
@@ -280,6 +288,7 @@ export class ChatClient {
   #devicesRevision = 0;
   #connection: Connection | undefined;
   #pushKey: string | null | undefined;
+  #offersLargeGroups = false;
   /** What the server was told about pushes since the login. */
   #push: { address: string; kinds: readonly PushKind[] } | undefined;
   /** How many one-time prekeys the server has left, as far as it told us. */
@@ -311,6 +320,8 @@ export class ChatClient {
   #draftsSaved: Promise<void> = Promise.resolve();
   #revision = 0;
   readonly #revisions = new Map<string, number>();
+  /** Chats whose last message the server could not take. It is tried again. */
+  readonly #refused = new Set<string>();
   #status: ConnectionStatus = 'offline';
   #keysOnServer: KeyState['onServer'] = null;
   #isRunning = false;
@@ -321,6 +332,8 @@ export class ChatClient {
   #outboxLoop: Promise<void> | undefined;
   #hasOutboxWork = false;
   #outboxTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Groups in which we will soon make a change again. */
+  readonly #lostTimers = new Map<string, ReturnType<typeof setTimeout>>();
   #upkeepTimer: ReturnType<typeof setInterval> | undefined;
   /** Contacts whose prekey was too old, and when to ask again. */
   readonly #waitingForPrekey = new Map<string, number>();
@@ -575,6 +588,7 @@ export class ChatClient {
     const login = await this.#api.logIn(this.username, challenge, signature, deviceId);
     this.#prekeysOnServer = login.oneTimePrekeysRemaining;
     this.#pushKey = login.pushKey ?? null;
+    this.#offersLargeGroups = login.largeGroups === true;
     this.#isLoggedIn = true;
     return login;
   }
@@ -751,6 +765,11 @@ export class ChatClient {
     return this.#pushKey;
   }
 
+  /** Whether the server has switched on new large groups. False before the first login. */
+  get offersLargeGroups(): boolean {
+    return this.#offersLargeGroups;
+  }
+
   /** Lets the server wake this browser while the app is closed. */
   async savePush(address: string, kinds: readonly PushKind[]): Promise<void> {
     await this.#api.savePush(address, kinds);
@@ -839,6 +858,11 @@ export class ChatClient {
     return this.#revisions.get(peer) ?? 0;
   }
 
+  /** Whether messages in this chat wait because of the server, and not of the connection. */
+  isRefused(chat: string): boolean {
+    return this.#refused.has(chat);
+  }
+
   get status(): ConnectionStatus {
     return this.#status;
   }
@@ -857,6 +881,12 @@ export class ChatClient {
         });
     }, UPKEEP_INTERVAL_MS);
     void this.#oneAtATime(() => this.#readLater()).catch(this.#report);
+    void this.#repeatAllLost().catch(this.#report);
+    void this.#oneAtATime(() => this.#store.tellGroupsToAll())
+      .then(() => {
+        this.#sendOutbox();
+      })
+      .catch(this.#report);
     this.#reconnectLoop = this.#stayConnected();
     this.#deleteExpired();
   }
@@ -1491,8 +1521,15 @@ export class ChatClient {
     return id === undefined ? undefined : this.#store.groupInfo(id);
   }
 
-  /** Creates a group and invites contacts. Returns the key of its chat. */
-  async createGroup(name: string, usernames: string[]): Promise<string> {
+  /**
+   * Creates a group and invites contacts. Returns the key of its chat. A large one can have up to
+   * 50 members, but all of them need an app that understands it.
+   */
+  async createGroup(name: string, usernames: string[], isLarge = false): Promise<string> {
+    if (isLarge && !this.#offersLargeGroups) {
+      throw new SendError('This server does not offer large groups');
+    }
+    const version = isLarge ? 2 : 1;
     const { keys } = await this.#author();
     const nonce = toHex(crypto.getRandomValues(new Uint8Array(16)));
     const first: GroupAction = {
@@ -1502,13 +1539,19 @@ export class ChatClient {
       keys,
       nonce,
     };
-    const invitations = await this.#invitations(usernames);
-    const id = await this.#changeGroup(null, [first, ...invitations]);
+    const invitations = await this.#invitations(usernames, version);
+    const id = await this.#changeGroup(null, [first, ...invitations], version);
     return groupChat(id);
   }
 
   async invite(chat: string, usernames: string[]): Promise<void> {
-    await this.#changeGroup(chat, await this.#invitations(usernames));
+    const id = groupIdOf(chat);
+    const stored = id === undefined ? undefined : await this.#store.group(id);
+    const { version = 1, members } = (stored && this.#store.viewOf(stored)) ?? {};
+    if ((members?.size ?? 0) + usernames.length > MAX_MEMBERS[version]) {
+      throw new SendError(`This group can have ${String(MAX_MEMBERS[version])} members`);
+    }
+    await this.#changeGroup(chat, await this.#invitations(usernames, version));
   }
 
   /** Accepts an invitation. */
@@ -1547,13 +1590,18 @@ export class ChatClient {
   }
 
   /** An invitation names the keys that we know, so that all members use the same ones. */
-  async #invitations(usernames: string[]): Promise<GroupAction[]> {
+  async #invitations(usernames: string[], version: GroupVersion): Promise<GroupAction[]> {
     await this.#author(); // Says so first if this device cannot do it.
     const actions: GroupAction[] = [];
     for (const user of usernames) {
       const person = await this.#store.person(user);
       if (person?.relation !== 'accepted' || person.isBlocked) {
         throw new SendError(`${user} is not one of your contacts`);
+      }
+      if (!understandsGroup(person, version)) {
+        throw new SendError(
+          `${user} needs a newer version of the app for a group this large. Nobody was invited`,
+        );
       }
       const contact = await this.#store.contact(user);
       checkNotBlocked(contact);
@@ -1566,7 +1614,11 @@ export class ChatClient {
   }
 
   /** Makes changes that build on each other. Either all of them count or none. */
-  async #changeGroup(chat: string | null, actions: GroupAction[]): Promise<string> {
+  async #changeGroup(
+    chat: string | null,
+    actions: GroupAction[],
+    version?: GroupVersion,
+  ): Promise<string> {
     const id = await this.#oneAtATime(async () => {
       const known = chat === null ? undefined : groupIdOf(chat);
       const stored = known === undefined ? undefined : await this.#store.group(known);
@@ -1577,7 +1629,7 @@ export class ChatClient {
       const changes: Change[] = [];
       let state: GroupState | null = view?.chain ?? null;
       for (const action of actions) {
-        const made = await makeChange(state, author, action);
+        const made = await makeChange(state, author, action, version);
         if (!made) throw new SendError('The group does not allow this');
         changes.push(made.change);
         ({ state } = made);
@@ -1591,19 +1643,55 @@ export class ChatClient {
     return id;
   }
 
-  /**
-   * Two administrators can change a group at the same moment, and then only one change counts. If
-   * that was not ours, we make ours again on top of it, as far as the rules still allow it.
-   */
-  async #repeatLostChanges(id: string): Promise<void> {
+  /** Our changes that do not count, because others changed the group at the same moment. */
+  async #lostChanges(id: string): Promise<{ lost: Change[]; view: GroupView } | undefined> {
     const stored = await this.#store.group(id);
     const view = stored && this.#store.viewOf(stored);
-    if (!view || stored.restoredFrom) return;
+    if (!view || stored.restoredFrom) return undefined;
     const done = new Set([...stored.settled, ...view.path.map(({ hash }) => hash)]);
     const lost = stored.changes
       .filter(({ hash, content }) => content.by === this.username && !done.has(hash))
       .sort((a, b) => a.content.number - b.content.number);
-    if (lost.length === 0 || (await this.isLinkedDevice())) return;
+    if (lost.length === 0 || (await this.isLinkedDevice())) return undefined;
+    return { lost, view };
+  }
+
+  /**
+   * If many changed the group at the same moment, all but one have to do it again. After a random
+   * time, or they would all collide again and flood each other.
+   */
+  async #repeatLostLater(id: string): Promise<void> {
+    const found = await this.#lostChanges(id);
+    if (!found || !this.#isRunning || this.#lostTimers.has(id)) return;
+    // In kind 2, whoever accepted is in already. It is only made again so that others can build on it.
+    const { version } = found.view;
+    const isUrgent =
+      version === 1 || found.lost.some(({ content }) => content.action.do !== 'join');
+    const timer = setTimeout(
+      () => {
+        this.#lostTimers.delete(id);
+        void this.#oneAtATime(() => this.#repeatLostChanges(id))
+          .then(() => {
+            this.#changed(groupChat(id));
+            this.#sendOutbox();
+          })
+          .catch(this.#report);
+      },
+      Math.random() * REPEAT_MS_PER_MEMBER * found.view.members.size * (isUrgent ? 1 : 10),
+    );
+    this.#lostTimers.set(id, timer);
+  }
+
+  /** The app may have been closed while a change waited to be made again. */
+  async #repeatAllLost(): Promise<void> {
+    for (const id of await this.#store.groupIds()) await this.#repeatLostLater(id);
+  }
+
+  /** Makes our lost changes again on top of the ones that count, as far as the rules allow it. */
+  async #repeatLostChanges(id: string): Promise<void> {
+    const found = await this.#lostChanges(id);
+    if (!found) return;
+    const { lost, view } = found;
     const author = await this.#author();
     const changes: Change[] = [];
     let state: GroupState = view.chain;
@@ -1707,6 +1795,7 @@ export class ChatClient {
     this.#isRunning = false;
     this.#linking?.close();
     clearTimeout(this.#outboxTimer);
+    for (const timer of this.#lostTimers.values()) clearTimeout(timer);
     clearInterval(this.#upkeepTimer);
     for (const from of this.#typing.keys()) this.#stoppedTyping(from);
     for (const from of this.#online.keys()) this.#wentOffline(from);
@@ -1870,9 +1959,10 @@ export class ChatClient {
   }
 
   /**
-   * Sends one entry at a time, waiting for each confirmation, so messages arrive in order. An
-   * entry leaves the outbox only when confirmed. If the answer is lost, the same message is sent
-   * again, and the recipient ignores the copy because it has the same ID.
+   * Sends to several users at once, but one entry at a time to each, waiting for each
+   * confirmation, so that their messages arrive in order. An entry leaves the outbox only when
+   * confirmed. If the answer is lost, the same message is sent again, and the recipient ignores the
+   * copy because it has the same ID.
    */
   async #sendOutboxOnce(): Promise<void> {
     const now = Date.now();
@@ -1881,34 +1971,61 @@ export class ChatClient {
       [...this.#waitingForPrekey].flatMap(([peer, until]) => (until > now ? [peer] : [])),
     );
     if (blocked.size > 0) this.#retryOutboxLater(OLD_PREKEY_RETRY_MS);
-    for (const entry of await this.#store.outbox()) {
-      if (blocked.has(entry.peer)) continue;
-      if (!this.#connection?.isOpen) return;
-      try {
-        await this.#sendEntry(entry, blocked, this.#connection);
-      } catch (error) {
-        const problem = permanentProblem(error);
-        if (problem) {
-          if (error instanceof IdentityChangedError) await this.#blockChanged(entry.peer, error);
-          await this.#store.markFailed(entry, problem);
-          this.#changed(entry.peer, chatOf(entry));
-          this.#report(error);
-        } else if (error instanceof ConnectionLostError) {
-          return; // Continues after reconnecting.
-        } else if (error instanceof OldPrekeyError) {
-          this.#waitingForPrekey.set(entry.peer, Date.now() + OLD_PREKEY_RETRY_MS);
-          blocked.add(entry.peer);
-          this.#retryOutboxLater(OLD_PREKEY_RETRY_MS);
-          this.#report(error);
-          await this.#record('old-prekey', { user: entry.peer });
-        } else {
-          this.#retryOutboxLater();
-          // A full queue only concerns this recipient. Anything else concerns every message.
-          if (!(error instanceof RefusedError && error.code === 'queue_full')) return;
-          blocked.add(entry.peer);
+    // Each user has a lane of their own, so what goes to one of them still arrives in order.
+    const lanes = Map.groupBy(await this.#store.outbox(), ({ peer }) => peer).values();
+    let isStopped = false;
+    const work = async () => {
+      for (const lane of lanes) {
+        for (const entry of lane) {
+          if (isStopped || blocked.has(entry.peer)) break;
+          if (!(await this.#trySending(entry, blocked))) isStopped = true;
         }
+        if (isStopped) return;
+      }
+    };
+    const workers = Array.from({ length: SEND_AT_ONCE }, () =>
+      work().catch((error: unknown) => {
+        isStopped = true;
+        this.#report(error);
+        this.#retryOutboxLater();
+      }),
+    );
+    // All of them, or the next run could send to someone while this one still does.
+    await Promise.all(workers);
+  }
+
+  /** Returns false if nothing more should be sent now, to anyone. */
+  async #trySending(entry: OutboxEntry, blocked: Set<string>): Promise<boolean> {
+    if (!this.#connection?.isOpen) return false;
+    try {
+      await this.#sendEntry(entry, blocked, this.#connection);
+    } catch (error) {
+      const problem = permanentProblem(error);
+      if (problem) {
+        if (error instanceof IdentityChangedError) await this.#blockChanged(entry.peer, error);
+        await this.#store.markFailed(entry, problem);
+        this.#changed(entry.peer, chatOf(entry));
+        this.#report(error);
+      } else if (error instanceof ConnectionLostError) {
+        return false; // Continues after reconnecting.
+      } else if (error instanceof OldPrekeyError) {
+        this.#waitingForPrekey.set(entry.peer, Date.now() + OLD_PREKEY_RETRY_MS);
+        blocked.add(entry.peer);
+        this.#retryOutboxLater(OLD_PREKEY_RETRY_MS);
+        this.#report(error);
+        await this.#record('old-prekey', { user: entry.peer });
+      } else {
+        this.#retryOutboxLater();
+        if (error instanceof RefusedError) {
+          this.#refused.add(chatOf(entry));
+          this.#notify();
+        }
+        // A full queue only concerns this recipient. Anything else concerns every message.
+        if (!(error instanceof RefusedError && error.code === 'queue_full')) return false;
+        blocked.add(entry.peer);
       }
     }
+    return true;
   }
 
   async #sendEntry(
@@ -1954,6 +2071,7 @@ export class ChatClient {
       }
       if (!isComplete) return;
       await this.#store.markSent(entry, expiresAt);
+      if (this.#refused.delete(chatOf(entry))) this.#notify();
       if (entry.messageSeq === null) return; // Receipts are not shown.
       this.#changed(chatOf(entry));
       if ('expiresIn' in entry.content) this.#deleteExpired();
@@ -2399,7 +2517,7 @@ export class ChatClient {
     }
     // Whatever goes wrong from here on, the message itself is saved. The next one tries again.
     if (source) await this.#compareList(from, decodeList(text)).catch(this.#report);
-    if (log) await this.#repeatLostChanges(log.group).catch(this.#report);
+    if (log) await this.#repeatLostLater(log.group).catch(this.#report);
     return { effects, sender };
   }
 

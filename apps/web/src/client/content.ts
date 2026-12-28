@@ -17,7 +17,8 @@ export type Content =
   | ({ type: 'timer'; expiresIn: number | null; at: number } & InGroup)
   /** "Request" asks to be a contact, "accept" agrees. Writing a message says both without words. */
   | { type: 'contact'; action: 'request' | 'accept' }
-  | { type: 'profile'; name: string; about: string }
+  /** "groups" is the newest kind of group that their app understands. Missing in old apps. */
+  | { type: 'profile'; name: string; about: string; groups?: number }
   /** Changes to a group, oldest first. */
   | { type: 'group-log'; group: string; changes: SignedChange[] }
   /** Asks for all changes to a group, because some are missing. */
@@ -295,12 +296,13 @@ function decode(value: Record<string, unknown>): Content | undefined {
       return action === 'request' || action === 'accept' ? { type, action } : undefined;
     }
     case 'profile': {
-      const { name, about } = value;
+      const { name, about, groups } = value;
       if (typeof name !== 'string' || typeof about !== 'string') return undefined;
       return {
         type,
         name: cleanLine(name, LIMITS.name),
         about: cleanLine(about, LIMITS.about),
+        ...(Number.isSafeInteger(groups) ? { groups: groups as number } : {}),
       };
     }
     case 'group-sync':

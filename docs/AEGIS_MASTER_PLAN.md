@@ -1,5 +1,7 @@
 # AEGIS master plan
 
+> **28 December 2026:** The state below is from 25 December. Much has been built since. The [acceptance matrix](AEGIS_ACCEPTANCE_MATRIX.md) has the state of today, and the [completion audit](AEGIS_FINAL_COMPLETION_AUDIT.md) explains it.
+
 Status: **phases 0, 1, 2, 3, 5 and 6 are built, and phase 4 and the groups of phase 8 for the most part.** Everything else is a proposal, and each phase needs its own
 approval. Not built: padding of messages from phase 4, phase 7 (multi-device), and the lab and release parts of phase 8. The current state is in
 [AEGIS_PROGRESS.md](AEGIS_PROGRESS.md).

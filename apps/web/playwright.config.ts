@@ -15,6 +15,7 @@ export const LINKING_ENV = {
   SERVER_PORT: '3101',
   DATABASE_PATH: join(tmpdir(), 'e2ee-chat-e2e-linking.db'),
   DEVICES_PER_USER: '3',
+  LARGE_GROUPS: 'on',
 };
 
 /** A third server, where calls are on. The relay for them runs inside calls.e2e.ts. */

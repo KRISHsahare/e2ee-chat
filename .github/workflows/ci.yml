@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call: # A release needs the same checks.
 
 permissions:
   contents: read
@@ -40,16 +41,26 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
       - run: docker compose up --build --wait
       - run: curl --fail http://localhost:3001/lab.html
       # Goes back to a backup, as described in docs/DEPLOYMENT.md.
       - run: |
           chat="docker compose run --rm --no-deps chat node apps/server/dist/backup-command.js"
+          test "$(node --conditions=development apps/server/demo/sign-up.ts localhost:3001 before)" = 201
           docker compose exec chat node apps/server/dist/backup-command.js create /data/backup
+          test "$(node --conditions=development apps/server/demo/sign-up.ts localhost:3001 after)" = 201
           docker compose stop chat
           $chat restore /data/backup
           docker compose up --wait
           curl --fail http://localhost:3001/health
+          # The one from before is there again, and the one from after the backup is not.
+          test "$(node --conditions=development apps/server/demo/sign-up.ts localhost:3001 before)" = 409
+          test "$(node --conditions=development apps/server/demo/sign-up.ts localhost:3001 after)" = 201
       # Checks that the files fit together. A real certificate needs a real domain.
       - run: docker compose -f compose.yaml -f compose.https.yaml config --quiet
         env:
@@ -59,6 +70,9 @@ jobs:
           DOMAIN: chat.example
           RELAY_IP: 203.0.113.10
           RELAY_SECRET: only-for-this-check-of-the-files-0123
+      - run: docker compose -f compose.yaml -f compose.release.yaml config --quiet
+        env:
+          IMAGE_DIGEST: sha256:0000000000000000000000000000000000000000000000000000000000000000
       # The numbers have to arrive, and Prometheus has to accept the alerts.
       - run: |
           files="-f compose.yaml -f compose.monitoring.yaml"

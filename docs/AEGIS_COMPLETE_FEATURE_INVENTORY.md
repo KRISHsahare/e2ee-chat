@@ -1,5 +1,7 @@
 # AEGIS: complete feature inventory
 
+> **28 December 2026:** The state below is from 25 December. Much has been built since. The [acceptance matrix](AEGIS_ACCEPTANCE_MATRIX.md) has the state of today, and the [completion audit](AEGIS_FINAL_COMPLETION_AUDIT.md) explains it.
+
 The state on 25 December 2026, commit `9ad7023`. Every row was checked in the code, not only in the documents. The authors of
 the code wrote this, so it is **not an independent review**, and "tested" never means "proven secure".
 
@@ -112,12 +114,12 @@ again. The rest was checked through its tests.
 
 ## H. Group messaging
 
-| #   | Feature                                                 | State                        | Notes                                            |
-| --- | ------------------------------------------------------- | ---------------------------- | ------------------------------------------------ |
-| H1  | Groups of up to 20, each copy encrypted for one member  | Fully implemented and tested | No shared group key                              |
-| H2  | Signed changes, administrators, the same result for all | Fully implemented and tested |                                                  |
-| H3  | A removed member gets nothing more                      | Fully implemented and tested | Also not files whose upload was still running    |
-| H4  | Larger groups                                           | Blocked by a design decision | Needs sender keys or MLS from a reviewed library |
+| #   | Feature                                                 | State                               | Notes                                                                                               |
+| --- | ------------------------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------- |
+| H1  | Groups of up to 20, each copy encrypted for one member  | Fully implemented and tested        | No shared group key                                                                                 |
+| H2  | Signed changes, administrators, the same result for all | Fully implemented and tested        |                                                                                                     |
+| H3  | A removed member gets nothing more                      | Fully implemented and tested        | Also not files whose upload was still running                                                       |
+| H4  | Groups of up to 50                                      | Implemented but incompletely tested | Switched off. No new cryptography ([report](GROUP_PROTOCOL_REPORT.md)). More than 50 would need MLS |
 
 ## I. Reactions and replies
 

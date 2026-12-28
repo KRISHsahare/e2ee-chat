@@ -1,0 +1,6 @@
+# Runs a published image instead of building one: docker compose -f compose.yaml -f compose.release.yaml ...
+# First check who made it, as in docs/ARTIFACT_VERIFICATION.md. The digest then names exactly that image.
+services:
+  chat:
+    image: ghcr.io/krishsahare/e2ee-chat@${IMAGE_DIGEST:?Set it to the digest that you checked, with sha256:}
+    build: !reset null

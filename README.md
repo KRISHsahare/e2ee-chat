@@ -226,6 +226,7 @@ and databases in the whole git history.
 | `npm start`                              | Starts the server, which also hosts the built page              |
 | `npm run format`                         | Formats every file with Prettier                                |
 | `npm run check:secrets`                  | Searches files and git history for secrets and databases        |
+| `npm run release:prepare`                | Builds, then writes hashes and package lists to `release/`      |
 | `npm run screenshots`                    | Builds, then takes the screenshots for this page                |
 | `npm run load-test -w @e2ee-chat/server` | Measures how many messages the server can pass on               |
 | `npm run measure -w @e2ee-chat/server`   | Measures delays, 1,000 connections, files, a restart and memory |
@@ -255,22 +256,34 @@ each message is written safely before it is confirmed. A real network will give 
 
 ## Documents
 
-| Document                                                          | About                                                      |
-| ----------------------------------------------------------------- | ---------------------------------------------------------- |
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md)                           | The parts, what each may do, and why it is built this way  |
-| [PROTOCOL.md](docs/PROTOCOL.md)                                   | Keys, handshake, ratchet, groups and files                 |
-| [MESSAGE_FORMAT.md](docs/MESSAGE_FORMAT.md)                       | Every byte of a message                                    |
-| [API.md](docs/API.md)                                             | The server's endpoints and limits                          |
-| [THREAT_MODEL.md](docs/THREAT_MODEL.md)                           | What is protected, what is not, and known weaknesses       |
-| [SECURITY.md](SECURITY.md)                                        | How to report a problem                                    |
-| [DEPLOYMENT.md](docs/DEPLOYMENT.md)                               | Running, backing up, updating and watching a server        |
-| [CALLING_REVIEW_PACKAGE.md](docs/CALLING_REVIEW_PACKAGE.md)       | For someone outside who checks the security of the calls   |
-| [TEST_SERVER_GUIDE.md](docs/TEST_SERVER_GUIDE.md)                 | A rented server for some days, to try calls on real phones |
-| [TESTING.md](docs/TESTING.md)                                     | What is tested, and how                                    |
-| [AEGIS_USER_JOURNEY_REPORT.md](docs/AEGIS_USER_JOURNEY_REPORT.md) | Twenty journeys through the app, and what each shows       |
-| [CONTRIBUTING.md](CONTRIBUTING.md)                                | How to help                                                |
-| [CHANGELOG.md](CHANGELOG.md)                                      | What changed                                               |
-| [AEGIS_FINAL_AUDIT.md](docs/AEGIS_FINAL_AUDIT.md)                 | The state of the project, with open risks                  |
+| Document                                                                        | About                                                      |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md)                                         | The parts, what each may do, and why it is built this way  |
+| [PROTOCOL.md](docs/PROTOCOL.md)                                                 | Keys, handshake, ratchet, groups and files                 |
+| [MESSAGE_FORMAT.md](docs/MESSAGE_FORMAT.md)                                     | Every byte of a message                                    |
+| [API.md](docs/API.md)                                                           | The server's endpoints and limits                          |
+| [THREAT_MODEL.md](docs/THREAT_MODEL.md)                                         | What is protected, what is not, and known weaknesses       |
+| [EXTERNAL_SECURITY_REVIEW_PACKAGE.md](docs/EXTERNAL_SECURITY_REVIEW_PACKAGE.md) | For a review from outside, which **has not happened yet**  |
+| [OPEN_SECURITY_FINDINGS.md](docs/OPEN_SECURITY_FINDINGS.md)                     | Faults and weaknesses that are known and open              |
+| [SECURITY.md](SECURITY.md)                                                      | How to report a problem                                    |
+| [DEPLOYMENT.md](docs/DEPLOYMENT.md)                                             | Running, backing up, updating and watching a server        |
+| [CALLING_REVIEW_PACKAGE.md](docs/CALLING_REVIEW_PACKAGE.md)                     | For someone outside who checks the security of the calls   |
+| [TEST_SERVER_GUIDE.md](docs/TEST_SERVER_GUIDE.md)                               | A rented server for some days, to try calls on real phones |
+| [RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md)                                   | How a release is made, signed and taken back               |
+| [ARTIFACT_VERIFICATION.md](docs/ARTIFACT_VERIFICATION.md)                       | How to check a release before you run it                   |
+| [REPRODUCIBLE_BUILDS.md](docs/REPRODUCIBLE_BUILDS.md)                           | Whether others get the same files from the code            |
+| [SBOM.md](docs/SBOM.md)                                                         | All packages and licences                                  |
+| [V2_RELEASE_CHECKLIST.md](docs/V2_RELEASE_CHECKLIST.md)                         | What is still missing for version 2.0                      |
+| [REAL_WORLD_VALIDATION_REPORT.md](docs/REAL_WORLD_VALIDATION_REPORT.md)         | What was tried on a real deployment, and what was not      |
+| [TESTING.md](docs/TESTING.md)                                                   | What is tested, and how                                    |
+| [AEGIS_USER_JOURNEY_REPORT.md](docs/AEGIS_USER_JOURNEY_REPORT.md)               | Twenty journeys through the app, and what each shows       |
+| [CONTRIBUTING.md](CONTRIBUTING.md)                                              | How to help                                                |
+| [CHANGELOG.md](CHANGELOG.md)                                                    | What changed                                               |
+| [AEGIS_FINAL_COMPLETION_AUDIT.md](docs/AEGIS_FINAL_COMPLETION_AUDIT.md)         | What is complete and what is not, by our own check         |
+| [AEGIS_FINAL_TEST_REPORT.md](docs/AEGIS_FINAL_TEST_REPORT.md)                   | Which tests ran, where, and with which result              |
+| [AEGIS_REMAINING_ISSUES.md](docs/AEGIS_REMAINING_ISSUES.md)                     | What is open, and who can close it                         |
+| [AEGIS_RELEASE_READINESS.md](docs/AEGIS_RELEASE_READINESS.md)                   | Why 2.0 cannot be published yet                            |
+| [AEGIS_FINAL_AUDIT.md](docs/AEGIS_FINAL_AUDIT.md)                               | The audit of phase 7, with speed results                   |
 
 ## Credits
 

@@ -189,6 +189,8 @@ export interface ChatMessage {
   /** The author deleted it for everyone. The text is gone. */
   isDeleted?: true;
   isPinned?: boolean;
+  /** When each user last pinned it or took it away. An older one that arrives later does not count. */
+  pinTimes?: Record<string, number>;
   /** One for each user. */
   reactions?: Record<string, { emoji: string | null; at: number }>;
   /** Our messages to a group, for each member. */
@@ -280,6 +282,14 @@ export interface Person {
   /** Chosen by them. Anyone can call themselves anything, so never show it without the username. */
   name: string;
   about: string;
+  /** When they said so. An older one that arrives later does not count. */
+  profileAt?: number;
+  /** The same for what the user decided about them, on any device. */
+  decidedAt?: number;
+  /** The newest kind of group that their app understands, as far as they told us. */
+  groups?: number;
+  /** The same about our app, as far as we told them. 0 if their keys have changed since. */
+  toldGroups?: number;
 }
 
 export interface GroupMember {
@@ -302,6 +312,7 @@ export interface GroupInfo {
   isRestored: boolean;
   /** Who invited us, or created the group. */
   invitedBy: string;
+  maxMembers: number;
   members: GroupMember[];
 }
 
@@ -696,6 +707,9 @@ export const UPGRADES: ((db: IDBPDatabase<Schema>, tx: UpgradeTransaction) => un
   (db) => {
     db.createObjectStore('drafts', { keyPath: 'chat' });
   },
+  // Nothing to change. It only keeps apps from before large groups away from this data: they would
+  // read such a group by the rules of small ones, and could go on writing to someone who was removed.
+  () => undefined,
 ];
 
 type Methods = 'get' | 'getAll' | 'getKey' | 'getAllKeys' | 'count' | 'openKeyCursor';

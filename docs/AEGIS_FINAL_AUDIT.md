@@ -1,5 +1,7 @@
 # AEGIS final audit
 
+> **28 December 2026:** This is the audit of phase 7, from 24 and 25 December. The later one is the [completion audit](AEGIS_FINAL_COMPLETION_AUDIT.md) of part 13.
+
 The state on 24 December 2026, after the owner's phase 7. The authors of the code wrote this, so it is **not an independent audit**. Nobody outside the project has reviewed the
 protocol or the code, and AEGIS should not be used for real secrets.
 

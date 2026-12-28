@@ -6,7 +6,7 @@ import { detectType, typeToShow } from '../src/media/detect.ts';
 import { toWaveform } from '../src/media/waveform.ts';
 import { Message } from '../src/ui/Message.tsx';
 import { formatDuration } from '../src/ui/format.ts';
-import { describeNotice, describeSize, describeTime } from '../src/ui/texts.ts';
+import { describeForSystem, describeNotice, describeSize, describeTime } from '../src/ui/texts.ts';
 
 const bytes = (text: string) => Uint8Array.from(text, (letter) => letter.charCodeAt(0));
 const PNG = bytes('\x89PNG\r\n\x1a\n and more');
@@ -118,4 +118,18 @@ it('says in a notification only what the user allows', () => {
   expect(show(true, false)).not.toContain('the plan');
   // Without a name, the text is not shown either.
   expect(show(false, true)).not.toMatch(/bob|the plan/);
+});
+
+it('names nobody outside the app if the user does not want it, not even about security', () => {
+  const event = { kind: 'keys-changed', user: 'bob', at: 0, seq: 1, isSeen: false } as const;
+  const notice = { kind: 'security', chat: '', from: '', text: '', event } as const;
+  const show = (showsName: boolean) =>
+    JSON.stringify(describeForSystem(notice, { showsName, showsText: true }));
+  expect(show(true)).toContain('bob');
+  expect(show(false)).not.toContain('bob');
+  expect(show(false)).toContain('security warning');
+  // Inside the app the name stays, because it is what matters.
+  expect(JSON.stringify(describeNotice(notice, { showsName: false, showsText: true }))).toContain(
+    'bob',
+  );
 });
