@@ -16,7 +16,7 @@ Only the newest version on the `main` branch is supported.
 
 The authors reviewed and attacked their own code, and wrote down what is [still open](docs/THREAT_MODEL.md#known-weaknesses). Tests check the published
 vectors of the building blocks, and a second implementation written from the documents. **Nobody independent has reviewed the protocol or the code**, so none of this is a
-certificate.
+certificate. For somebody who wants to, there is a [package](docs/EXTERNAL_SECURITY_REVIEW_PACKAGE.md), and a list of [open findings](docs/OPEN_SECURITY_FINDINGS.md).
 
 ## What counts
 

@@ -80,22 +80,23 @@ Anything but white space around the JSON makes the content invalid. It is shown 
 
 The encrypted text is JSON, in one of these forms. IDs of messages are 32 hex digits:
 
-| Type         | Other fields                                      | Meaning                                                          |
-| ------------ | ------------------------------------------------- | ---------------------------------------------------------------- |
-| `text`       | `text`, `replyTo`?, `isForwarded`?, `expiresIn`?  | A message to show, always as plain text                          |
-| `file`       | `file`, and the same as `text`                    | A file, with what the sender wrote about it. See below           |
-| `timer`      | `expiresIn` or `null`, `at`                       | How long new messages in this chat stay. The newest `at` counts  |
-| `receipt`    | `ids`                                             | The sender of this has saved these messages                      |
-| `read`       | `ids`                                             | The sender of this has seen these messages                       |
-| `edit`       | `id`, `text`, `version`                           | Replaces the text of an own message. The highest version counts  |
-| `delete`     | `id`                                              | Removes the text of an own message                               |
-| `reaction`   | `id`, `emoji`                                     | One emoji for each person and message. `null` takes it back      |
-| `pin`        | `id`, `isPinned`                                  | Pins a message for everyone in the chat                          |
-| `contact`    | `action`: `request` or `accept`                   | Asks to be a contact, or agrees                                  |
-| `profile`    | `name`, `about`                                   | What someone calls themselves. At most 48 and 160 characters     |
-| `group-log`  | `group`, `changes`: up to 100 `{body, signature}` | Signed changes to a group, see [PROTOCOL.md](PROTOCOL.md#groups) |
-| `group-sync` | `group`                                           | Asks for all changes to a group                                  |
-| `own`        | `own`, see below                                  | One device of a user tells the others. Only in version 4         |
+| Type         | Other fields                                      | Meaning                                                                                                                                           |
+| ------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `text`       | `text`, `replyTo`?, `isForwarded`?, `expiresIn`?  | A message to show, always as plain text                                                                                                           |
+| `file`       | `file`, and the same as `text`                    | A file, with what the sender wrote about it. See below                                                                                            |
+| `timer`      | `expiresIn` or `null`, `at`                       | How long new messages in this chat stay. The newest `at` counts                                                                                   |
+| `receipt`    | `ids`                                             | The sender of this has saved these messages                                                                                                       |
+| `read`       | `ids`                                             | The sender of this has seen these messages                                                                                                        |
+| `edit`       | `id`, `text`, `version`                           | Replaces the text of an own message. The highest version counts                                                                                   |
+| `delete`     | `id`                                              | Removes the text of an own message                                                                                                                |
+| `reaction`   | `id`, `emoji`                                     | One emoji for each person and message. `null` takes it back                                                                                       |
+| `pin`        | `id`, `isPinned`                                  | Pins a message for everyone in the chat                                                                                                           |
+| `contact`    | `action`: `request` or `accept`                   | Asks to be a contact, or agrees                                                                                                                   |
+| `profile`    | `name`, `about`, `groups`?                        | What someone calls themselves, at most 48 and 160 characters, and the newest [kind of group](PROTOCOL.md#large-groups) that their app understands |
+| `group-log`  | `group`, `changes`: up to 100 `{body, signature}` | Signed changes to a group, see [PROTOCOL.md](PROTOCOL.md#groups)                                                                                  |
+| `group-sync` | `group`                                           | Asks for all changes to a group                                                                                                                   |
+| `call`       | `call`, `do`, and more for each `do`              | About a [call](CALLING_ARCHITECTURE.md). `do` is `invite`, `ringing`, `answer`, `update`, `restart` or `end`                                      |
+| `own`        | `own`, see below                                  | One device of a user tells the others. Only in version 4                                                                                          |
 
 `text`, `file`, `timer`, `receipt`, `read`, `edit`, `delete`, `reaction` and `pin` can also have `in: { group, head }`. Then they belong to that group and not to the private chat. `head` is the
 hash of the newest group change that the sender knew. A `text` or `file` in a group also has an `id`, because every member gets an encrypted copy
@@ -109,6 +110,8 @@ A forwarded message says that it was forwarded, and not who wrote it.
 Anything else is saved as a message that this version of the app cannot show, together with the new ratchet state. So a
 newer app can add types without losing messages in an older one. The server cannot see the type, but it may guess it from the size
 and timing.
+
+**Order.** A server can deliver an old message after a newer one. So the app compares the time inside the encrypted message, and ignores an older `profile`, and an older `reaction` or `pin` of the same person for the same message. A time in the future counts as now. For `person`, from the user's own devices, an older statement counts only if it blocks somebody: if in doubt, a block stays.
 
 ### What devices of one user tell each other
 

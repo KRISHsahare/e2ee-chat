@@ -29,6 +29,30 @@ objects. The ephemeral private key is only ever in memory. Only public keys and 
 uploaded. Keys are saved **before** they are uploaded, so the server never offers a key that the device
 has lost.
 
+### Every key and secret
+
+"In the browser" means IndexedDB. **None of the private keys there is encrypted by the passphrase.** Keys marked with * are kept in a form that scripts can use but not read (non-extractable). Some of them exist as bytes in memory for a moment: chain and message keys while they are worked out, and the data key of the vault inside the browser while a passphrase is set or changed.
+
+| Key or secret                  | Made                                      | Kept                                                              | Ends                                                              |
+| ------------------------------ | ----------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Identity and signing key *     | When signing up, or on a new device       | In the browser                                                    | **Never replaced.** Deleted with the account                      |
+| Signed prekey *                | Every 7 days                              | In the browser                                                    | 30 days after it was replaced                                     |
+| One-time prekeys *             | 50 at first, then as they are used up     | In the browser                                                    | After one use. One that was given out and not used stays          |
+| Ephemeral key *                | For each handshake                        | Memory                                                            | After the handshake                                               |
+| Root key                       | At each change of direction               | In the browser, **as bytes**                                      | At the next change                                                |
+| Ratchet key pair, chain keys * | At each change of direction, each message | In the browser                                                    | When the next one replaces it                                     |
+| Message key *                  | For each message                          | Memory, or in the browser if skipped                              | After one use, or 30 days after it was skipped                    |
+| Data key of the vault *        | With the first passphrase                 | Encrypted in the browser, and in memory while unlocked            | When the passphrase is turned off                                 |
+| Key from the passphrase *      | At each unlocking                         | Memory                                                            | After the data key is open                                        |
+| Secret and token of a file     | For each upload                           | In the message                                                    | With the message                                                  |
+| Recovery code of a backup      | For each backup                           | Only where the user writes it down                                | With the file. The app cannot take it back                        |
+| Code and keys for linking      | For each linking                          | Memory. On the new device in the browser, to go on after a reload | After 5 minutes, and 5 more after the answer                      |
+| Recovery key of the account    | When the user asks for it                 | Only in a file, encrypted with a code                             | When a newer list names another one                               |
+| Certificate of a call *        | For each call                             | Memory                                                            | With the call                                                     |
+| Login                          | At each login, 32 random bytes            | Cookie. The server has only its hash                              | After 24 hours, or 2 hours without use                            |
+| Secret shared with the relay   | By whoever runs the server                | Settings of server and relay                                      | By hand. Logins made from it last 6 hours                         |
+| Key for pushes                 | By the server                             | In the server's database                                          | Stays. It proves to push services who sends, and opens no message |
+
 ## Starting a conversation
 
 Alice wants to write to Bob, who may be offline.
@@ -502,6 +526,32 @@ Switched off until someone independent has reviewed them. The [architecture](CAL
   one. **What the device already has, it keeps. Nothing can take that back.**
 - **Groups** stay separate messages for each member, now one for each of the member's devices. Only the first device changes a group, because changes are signed with the account's key.
 - **Old apps** go on with message format 3 and the first device, which passes their messages on to the others.
+
+### Exact bytes
+
+`||` joins bytes, `0x00` is one zero byte, and keys are 65 bytes. Fixed examples of all of them are in [`vectors.json`](../packages/crypto/vectors.json).
+
+```text
+device ID      = SHA-256("e2ee-chat/v1/hash/device-id" || 0x00 || identity key || signing key), first 16 bytes
+hash of a list = SHA-256("e2ee-chat/v1/hash/device-list" || 0x00 || list as text)
+proof signs      account signing key || username
+
+code           = 32 random characters out of 32, 160 bits, without dashes
+mailbox ID     = HKDF-SHA-256(code, no salt, info = "e2ee-chat/v1/link/id"), 16 bytes, as hex
+key 1          = HKDF-SHA-256(code, no salt, info = "e2ee-chat/v1/key/link-from-first-device")
+key 2          = HKDF-SHA-256(code, no salt, info = "e2ee-chat/v1/key/link-from-new-device")
+message        = IV || AES-256-GCM(key, content, AAD = "e2ee-chat/v1/link-message" || 0x00 || mailbox ID || 0x00 || place)
+                 place is "offer" or "answer" with key 1, "request" or "done" with key 2
+"done" signs     hash of the list, by the new device
+number         = SHA-512("e2ee-chat/v1/link-comparison" || 0x00 || mailbox ID || account's identity key || account's signing key
+                 || device's identity key || device's signing key), first 4 groups of 5 bytes, each modulo 100,000
+
+recovery file  = as a backup, with "e2ee-chat/v1/recovery" and "e2ee-chat/v1/key/recovery"
+its content    = public key || length of the next part (1 byte) || private key as PKCS #8 || username
+recovery signs   hash of the last list || new identity key || new signing key || username
+```
+
+Each signature has a [label](API.md#signatures) of its own.
 
 ## Errors
 
