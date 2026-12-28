@@ -117,6 +117,10 @@ Every screen is opened by the browser tests with real accounts, at eight widths 
 
 All jobs passed: Chrome, Firefox, WebKit, CodeQL, packages and secrets, and Docker with the scan of the image. The changes of parts 12D and 13 ran there as `c561adb`. There all jobs passed but WebKit, also Docker with the [new restore check](https://github.com/KRISHsahare/e2ee-chat/actions/runs/52251893397/job/161584869359). **The job for WebKit was stopped after 20 minutes, before any test:** the packages for it arrived too slowly. The next run, `fc4305c`, has the same code, and [all jobs passed](https://github.com/KRISHsahare/e2ee-chat/actions/runs/52254941244).
 
+**After that, one of 164 tests failed in WebKit** ([run](https://github.com/KRISHsahare/e2ee-chat/actions/runs/52264861743)), although only documents had changed. The recording shows that a text typed by the test was gone from the message box a few milliseconds later. Nothing had been sent, so no message was lost. **The cause is not proven.** About 2,400 tries in WebKit on Windows, also while the page changed all the time, did not repeat it, but GitHub uses WebKit on Linux. The tests now look at what was typed. If the page got the text and lost it, or if the box lost the focus, they fail and say so. Only if WebKit never gave the text to the page is it typed again, and the log says that.
+
+With this check, the whole suite ran again in Chrome on this computer: **199 passed and 2 failed,** both in the calls, which are switched off. One waited too long for the microphone, and the other for sound after a changed network. The first also failed again without the new check, when two tests ran at a time. Both passed one at a time. So they depend on how busy this computer is, but we did not find out more.
+
 ## Not tested
 
 - Safari, real phones, a real push, screen readers, and people
