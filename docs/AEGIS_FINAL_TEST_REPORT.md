@@ -8,19 +8,19 @@ Part 13, 28 December 2026, on a laptop with Windows 11, Node 24.22 and an Intel 
 
 They ran in a clean copy of the project, in a folder of its own.
 
-| Command                                                          | Result                                                                                                                    |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `npm ci`                                                         | Passed                                                                                                                    |
-| `npm run lint`                                                   | Passed: ESLint and the formatting                                                                                         |
-| `npm run typecheck`                                              | Passed                                                                                                                    |
-| `npm test`                                                       | **1,249 passed, 31 skipped, 0 failed**                                                                                    |
-| `npm run build`                                                  | Passed                                                                                                                    |
-| `npm run check:secrets`                                          | Passed, also for the history of Git                                                                                       |
-| `npm audit`                                                      | 0 known vulnerabilities                                                                                                   |
-| `npm run test:e2e`, Chrome                                       | **201 passed, 0 failed** in the end, 198 of them in one run. See below                                                    |
-| The same in Firefox                                              | **180 passed, 21 skipped, 0 failed.** Most of the skipped ones need the microphone, which only Chrome can pretend to have |
-| The client of 1.0.0 with the new server (not part of `npm test`) | 9 passed                                                                                                                  |
-| The same browser tests in WebKit                                 | **Not run here for the new changes.** On GitHub it passed for `f200d82`                                                   |
+| Command                                                          | Result                                                                                                                                                                    |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm ci`                                                         | Passed                                                                                                                                                                    |
+| `npm run lint`                                                   | Passed: ESLint and the formatting                                                                                                                                         |
+| `npm run typecheck`                                              | Passed                                                                                                                                                                    |
+| `npm test`                                                       | **1,249 passed, 31 skipped, 0 failed**                                                                                                                                    |
+| `npm run build`                                                  | Passed                                                                                                                                                                    |
+| `npm run check:secrets`                                          | Passed, also for the history of Git                                                                                                                                       |
+| `npm audit`                                                      | 0 known vulnerabilities                                                                                                                                                   |
+| `npm run test:e2e`, Chrome                                       | **201 passed, 0 failed** in the end, 198 of them in one run. See below                                                                                                    |
+| The same in Firefox                                              | **180 passed, 21 skipped, 0 failed.** Most of the skipped ones need the microphone, which only Chrome can pretend to have                                                 |
+| The client of 1.0.0 with the new server (not part of `npm test`) | 9 passed                                                                                                                                                                  |
+| The same browser tests in WebKit                                 | **Not run here for the new changes.** On GitHub it passed for `fc4305c`, which has all of them ([run](https://github.com/KRISHsahare/e2ee-chat/actions/runs/52254941244)) |
 
 Of the 31 skipped tests, most make no sense in the second run, where the whole client is tested again with a passphrase or with several devices. One needs a signal that Windows does not have.
 
@@ -115,11 +115,10 @@ Every screen is opened by the browser tests with real accounts, at eight widths 
 
 ## On GitHub, for commit `f200d82`
 
-All jobs passed: Chrome, Firefox, WebKit, CodeQL, packages and secrets, and Docker with the scan of the image. The changes of parts 12D and 13 ran there as `c561adb`. The others passed, also Docker with the [new restore check](https://github.com/KRISHsahare/e2ee-chat/actions/runs/52251893397/job/161584869359). **Only WebKit was still running when this was written.**
+All jobs passed: Chrome, Firefox, WebKit, CodeQL, packages and secrets, and Docker with the scan of the image. The changes of parts 12D and 13 ran there as `c561adb`. There all jobs passed but WebKit, also Docker with the [new restore check](https://github.com/KRISHsahare/e2ee-chat/actions/runs/52251893397/job/161584869359). **The job for WebKit was stopped after 20 minutes, before any test:** the packages for it arrived too slowly. The next run, `fc4305c`, has the same code, and [all jobs passed](https://github.com/KRISHsahare/e2ee-chat/actions/runs/52254941244).
 
 ## Not tested
 
 - Safari, real phones, a real push, screen readers, and people
 - A public server with a real certificate
 - Two computers in one call
-- The changes of this part in WebKit

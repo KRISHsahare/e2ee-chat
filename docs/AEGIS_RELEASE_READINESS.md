@@ -22,15 +22,15 @@
 
 ## What is not met
 
-| Condition                                        | State                                                                                                                                                 |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The work is committed and merged                 | [Pull request 13](https://github.com/KRISHsahare/e2ee-chat/pull/13) and [pull request 14](https://github.com/KRISHsahare/e2ee-chat/pull/14) are open. |
-| Every check passes on GitHub for the same commit | All jobs passed for `f200d82`. For `c561adb` all but WebKit have passed, and WebKit was still running when this was written                           |
-| SAFE-05                                          | **Owner:** `main` was not protected on 28 December 2026                                                                                               |
-| SUP-01                                           | **Owner:** decide on three update requests                                                                                                            |
-| SUP-02                                           | Needs a second computer                                                                                                                               |
-| Signatures                                       | Nothing is signed. The key does not exist before the job on GitHub runs, and no secret is stored                                                      |
-| Some days of use                                 | Not begun                                                                                                                                             |
+| Condition                                        | State                                                                                                                                                                     |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The work is committed and merged                 | [Pull request 13](https://github.com/KRISHsahare/e2ee-chat/pull/13) and [pull request 14](https://github.com/KRISHsahare/e2ee-chat/pull/14) are open.                     |
+| Every check passes on GitHub for the same commit | Yes, for `fc4305c` on 28 December 2026 ([run](https://github.com/KRISHsahare/e2ee-chat/actions/runs/52254941244)). It has to be so again for the commit that gets the tag |
+| SAFE-05                                          | **Owner:** `main` was not protected on 28 December 2026                                                                                                                   |
+| SUP-01                                           | **Owner:** decide on three update requests                                                                                                                                |
+| SUP-02                                           | Needs a second computer                                                                                                                                                   |
+| Signatures                                       | Nothing is signed. The key does not exist before the job on GitHub runs, and no secret is stored                                                                          |
+| Some days of use                                 | Not begun                                                                                                                                                                 |
 
 ## Reviews from outside that are missing
 
@@ -50,10 +50,9 @@ Only the first and the fourth can be done by one person each. **None has begun.*
 
 ## The order from here
 
-1. Look at the result of WebKit on GitHub.
-2. **Owner:** protect `main` and `v*`, and give the environment `release` a reviewer.
-3. Merge pull request 13, then 14.
-4. Make the candidate with the workflow "Release", and check its signatures on another computer. That closes SUP-02 too, if the hashes are the same.
-5. Use it for some days. Then decide on 2.0.
+1. **Owner:** protect `main` and `v*`, and give the environment `release` a reviewer.
+2. Merge pull request 13, then 14.
+3. Make the candidate with the workflow "Release", and check its signatures on another computer. That closes SUP-02 too, if the hashes are the same.
+4. Use it for some days. Then decide on 2.0.
 
 Going back is described in [DEPLOYMENT.md](DEPLOYMENT.md#going-back-to-a-backup). A browser that has opened 2.0 shows an empty page with 1.0.0.

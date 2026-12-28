@@ -2,7 +2,7 @@
 
 Part 13, 28 December 2026. Candidate `2.0.0-rc.1`, commit `f200d82` with the uncommitted work of parts 12D and 13.
 
-**Result: AEGIS is not fully complete, and 2.0 must not be published yet.** 67 of 95 requirements are complete. No fault that loses data or shows messages to others is known in the parts that are switched on. What is left needs, for the most part, a person, a device, a server or a decision that this project does not have.
+**Result: AEGIS is not fully complete, and 2.0 must not be published yet.** 65 of 95 requirements are complete. **None of them was reviewed by somebody outside, and none runs in production.** No fault that loses data or shows messages to others is known in the parts that are switched on. What is left needs, for the most part, a person, a device, a server or a decision that this project does not have.
 
 **This is our own check, with an AI. It is not an independent audit.** Nobody outside the project has reviewed AEGIS.
 
@@ -10,12 +10,12 @@ Part 13, 28 December 2026. Candidate `2.0.0-rc.1`, commit `f200d82` with the unc
 
 | Status         | Requirements |
 | -------------- | ------------ |
-| COMPLETE       | 67           |
-| PARTIAL        | 1            |
+| COMPLETE       | 65           |
+| PARTIAL        | 2            |
 | FAILED         | 1            |
 | BLOCKED        | 23           |
 | NOT STARTED    | 3            |
-| NOT APPLICABLE | 0            |
+| NOT APPLICABLE | 1            |
 | **All**        | **95**       |
 
 The [acceptance matrix](AEGIS_ACCEPTANCE_MATRIX.md) has every requirement with its code, test, document, acceptance test and one status. A script checked that each file and each test title in it exists.
@@ -140,4 +140,4 @@ How each was tested is in the [test report](AEGIS_FINAL_TEST_REPORT.md).
 
 - The authors checked their own work, with an AI that also wrote much of it. **Such a check misses what its authors never thought of.**
 - Everything ran on one laptop, with the server and all browsers on it.
-- WebKit was not repeated for the new changes. It passes on GitHub for the last pushed commit, but fails on this laptop, where it is about 13 times slower.
+- WebKit fails on this laptop, where it is about 13 times slower. For the new changes it was tried only on GitHub, where it passes.
