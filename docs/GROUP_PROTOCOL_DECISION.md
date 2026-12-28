@@ -5,6 +5,7 @@
   - **Then S1 and S2 were changed to option B, and step 1 of the [migration plan](GROUP_MIGRATION_PLAN.md) was approved.** The owner wrote that groups of up to 50 people are needed. The message left the reason open, so none is recorded here.
   - S3 and step 1 are built. **Large groups are switched off** ([protocol report](GROUP_PROTOCOL_REPORT.md), [migration report](GROUP_MIGRATION_REPORT.md)).
   - The text below is the recommendation as it was before that change.
+  - **Later that day the open points for MLS were settled:** OpenMLS is tried first, at most 250 devices, keys renewed every 30 days, no "read by all" ([decisions](GROUP_MIGRATION_PLAN.md#decided-on-27-december-2026)). MLS is approved as a design only.
 - **One rule goes beyond the plan. The owner approved it separately,** on 27 December 2026, after it was built and tested. Nobody outside has reviewed it. See [the added rule](GROUP_PROTOCOL_REPORT.md#the-added-rule).
 - Task: part 11, requirement GRP-03.
 - Decides: the owner. Reasons and measurements: [research](GROUP_SCALABILITY_RESEARCH.md). If the answer changes one day: [migration plan](GROUP_MIGRATION_PLAN.md).

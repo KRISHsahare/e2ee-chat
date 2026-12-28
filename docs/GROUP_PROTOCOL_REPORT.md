@@ -103,3 +103,21 @@ With large groups switched on, each device may send more. We measured somebody w
 - **A text by somebody who does not know yet that you joined does not reach you,** as in small groups. It happens more often when many join.
 - **The list of changes ends after 1,000.** 50 people use up at least 100 of them by joining, and up to about 150 if they do it at the same moment.
 - Screens with 50 members were not looked at on a phone.
+
+## Questions for a reviewer
+
+The rules are in the [specification](PROTOCOL.md#large-groups), and the code that decides who is a member is `viewGroup`, `mergeChanges` and `apply` in [`groups.ts`](../apps/web/src/client/groups.ts). Please answer each with "holds", "does not hold" or "could not tell", and a sentence.
+
+1. **Joining at the same moment:** can the [added rule](#the-added-rule) make somebody a member who did not agree, or with keys that are not theirs? Our first version had such a hole.
+2. **Coming back:** can a removed member or a former administrator get in again through an older branch? "Being out wins over being in" should prevent it.
+3. **One result:** do all apps reach the same list of members and administrators, in whatever order the changes arrive, and also if some arrive late or never?
+4. **A removal that the server holds back:** members who have not heard of it go on writing to the removed person. Is it enough to say so, or should the app stop or warn?
+5. **Two kinds of groups:** can somebody turn a small group into a large one, mix changes of both, or use the field `groups` in the profile to harm others?
+
+To run the attacks that we know:
+
+```sh
+npx vitest run apps/web/test/large-groups.test.ts apps/web/test/groups.test.ts
+```
+
+**What counts as a review:** somebody who did not build AEGIS looked at the code of one exact commit, wrote down what they did not look at, and answered these questions. The [form for the calls](CALLING_REVIEW_PACKAGE.md#the-findings) can be used here too. A reading of the documents alone does not count, and neither does an answer by an AI or by us. The result is published with everything that was found.
