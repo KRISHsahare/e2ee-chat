@@ -27,7 +27,7 @@ A box is checked only if it was done and seen.
 - [x] SAFE-01: a system notification about changed keys has no name if names are switched off. Fixed on 28 December 2026
 - [x] SAFE-02: outdated pages are told to reload
 - [x] SAFE-03: the check of a backup notices changed content. Fixed on 28 December 2026, with a list of hashes
-- [ ] SAFE-04: CI proves that data came back after a restore. **Built on 28 December 2026 and tried by hand. It has not run on GitHub yet**
+- [x] SAFE-04: CI proves that data came back after a restore. **Passed on GitHub on 28 December 2026** ([job](https://github.com/KRISHsahare/e2ee-chat/actions/runs/52251893397/job/161584869359))
 - [ ] SAFE-05: `main` is protected. **Owner only.** It was not on 28 December 2026
 - [ ] SUP-01: no update request older than a month. The digests are done, and three requests of Dependabot wait
 - [ ] SUP-02: two builds on two **computers** give the same page

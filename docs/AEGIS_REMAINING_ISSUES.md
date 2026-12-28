@@ -10,13 +10,12 @@ None is known.
 
 ## P1: needed for 2.0
 
-| ID      | Issue                                                                                                              | Next step                                                                                                | Who                        |
-| ------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- | -------------------------- |
-| SAFE-04 | The new restore check has not run on GitHub                                                                        | Push, and look at the job "Docker setup"                                                                 | We, when the owner says so |
-| SAFE-05 | Anybody with write access can change `main` without a test. The tags `v*` are not protected either                 | Settings on GitHub                                                                                       | **Owner**                  |
-| SUP-01  | Three requests of Dependabot wait since 23 December: Prometheus 3.17, types for Node 26, and Node 26 for the image | Take the first. Refuse the other two until the project moves from Node 24, which is supported for longer | **Owner** decides          |
-| SUP-02  | Nobody has built the page on a second computer                                                                     | [Instructions](REPRODUCIBLE_BUILDS.md)                                                                   | Anybody else               |
-| REL-02  | The candidate is not signed, not published, and nobody has used it for some days                                   | [Checklist](V2_RELEASE_CHECKLIST.md)                                                                     | **Owner**                  |
+| ID      | Issue                                                                                                              | Next step                                                                                                | Who               |
+| ------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- | ----------------- |
+| SAFE-05 | Anybody with write access can change `main` without a test. The tags `v*` are not protected either                 | Settings on GitHub                                                                                       | **Owner**         |
+| SUP-01  | Three requests of Dependabot wait since 23 December: Prometheus 3.17, types for Node 26, and Node 26 for the image | Take the first. Refuse the other two until the project moves from Node 24, which is supported for longer | **Owner** decides |
+| SUP-02  | Nobody has built the page on a second computer                                                                     | [Instructions](REPRODUCIBLE_BUILDS.md)                                                                   | Anybody else      |
+| REL-02  | The candidate is not signed, not published, and nobody has used it for some days                                   | [Checklist](V2_RELEASE_CHECKLIST.md)                                                                     | **Owner**         |
 
 ## Waiting for a review from outside
 

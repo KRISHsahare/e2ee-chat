@@ -115,7 +115,7 @@ Every screen is opened by the browser tests with real accounts, at eight widths 
 
 ## On GitHub, for commit `f200d82`
 
-All jobs passed: Chrome, Firefox, WebKit, CodeQL, packages and secrets, and Docker with the scan of the image. **The changes of parts 12D and 13 have not run there.**
+All jobs passed: Chrome, Firefox, WebKit, CodeQL, packages and secrets, and Docker with the scan of the image. The changes of parts 12D and 13 ran there as `c561adb`. The others passed, also Docker with the [new restore check](https://github.com/KRISHsahare/e2ee-chat/actions/runs/52251893397/job/161584869359). **Only WebKit was still running when this was written.**
 
 ## Not tested
 

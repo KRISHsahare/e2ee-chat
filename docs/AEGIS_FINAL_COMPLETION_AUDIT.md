@@ -2,7 +2,7 @@
 
 Part 13, 28 December 2026. Candidate `2.0.0-rc.1`, commit `f200d82` with the uncommitted work of parts 12D and 13.
 
-**Result: AEGIS is not fully complete, and 2.0 must not be published yet.** 66 of 95 requirements are complete. No fault that loses data or shows messages to others is known in the parts that are switched on. What is left needs, for the most part, a person, a device, a server or a decision that this project does not have.
+**Result: AEGIS is not fully complete, and 2.0 must not be published yet.** 67 of 95 requirements are complete. No fault that loses data or shows messages to others is known in the parts that are switched on. What is left needs, for the most part, a person, a device, a server or a decision that this project does not have.
 
 **This is our own check, with an AI. It is not an independent audit.** Nobody outside the project has reviewed AEGIS.
 
@@ -10,8 +10,8 @@ Part 13, 28 December 2026. Candidate `2.0.0-rc.1`, commit `f200d82` with the unc
 
 | Status         | Requirements |
 | -------------- | ------------ |
-| COMPLETE       | 66           |
-| PARTIAL        | 2            |
+| COMPLETE       | 67           |
+| PARTIAL        | 1            |
 | FAILED         | 1            |
 | BLOCKED        | 23           |
 | NOT STARTED    | 3            |
@@ -30,13 +30,12 @@ The [acceptance matrix](AEGIS_ACCEPTANCE_MATRIX.md) has every requirement with i
 
 The [release checklist](V2_RELEASE_CHECKLIST.md) names what 2.0 must have. These are open:
 
-| ID      | What is missing                                                   | Who can do it    |
-| ------- | ----------------------------------------------------------------- | ---------------- |
-| SAFE-04 | The better restore check has to pass on GitHub. By hand it passed | We, after a push |
-| SAFE-05 | `main` is not protected                                           | Only the owner   |
-| SUP-01  | Three update requests of Dependabot wait for a decision           | The owner        |
-| SUP-02  | A second computer has to get the same hashes                      | Anybody else     |
-| REL-02  | Signing, and some days of use                                     | The owner        |
+| ID      | What is missing                                         | Who can do it  |
+| ------- | ------------------------------------------------------- | -------------- |
+| SAFE-05 | `main` is not protected                                 | Only the owner |
+| SUP-01  | Three update requests of Dependabot wait for a decision | The owner      |
+| SUP-02  | A second computer has to get the same hashes            | Anybody else   |
+| REL-02  | Signing, and some days of use                           | The owner      |
 
 **One requirement fails:** OPS-02. A backup of 1 GB stops new messages for about 5 seconds. Nothing is lost ([measured](AEGIS_FINAL_TEST_REPORT.md#a-large-backup)). It is not mandatory for 2.0.
 
