@@ -12,6 +12,8 @@ const button = (page: Page, name: string | RegExp) => page.getByRole('button', {
 test('messages: unpin, jump to a quote, delete here, and show earlier ones', async ({
   browser,
 }) => {
+  // It sends more than a hundred messages, one after the other.
+  test.setTimeout(150_000);
   const [ann, ben] = await Promise.all([signUp(browser, 'ctl_ann'), signUp(browser, 'ctl_ben')]);
   await befriend(ann, ben, ['ctl_ann', 'ctl_ben']);
   await send(ann, 'The first line');
@@ -33,8 +35,9 @@ test('messages: unpin, jump to a quote, delete here, and show earlier ones', asy
   await expect(message(ann, 'An answer')).toHaveCount(0);
   await expect(message(ben, 'An answer')).toBeVisible();
 
-  for (let line = 0; line < 105; line += 1) await send(ann, `Line ${String(line)}`);
-  await expect(message(ann, 'Line 104')).toBeVisible();
+  for (let line = 0; line < 105; line += 1) await send(ann, `Line ${String(line)}.`);
+  // They appear when all are saved, which took 23 seconds in WebKit on Windows.
+  await expect(message(ann, 'Line 104.')).toBeVisible({ timeout: 60_000 });
   await ann.reload();
   await expect(ann.getByRole('article')).not.toHaveCount(0);
   await expect(message(ann, 'The first line')).toHaveCount(0);
@@ -113,7 +116,7 @@ test('settings: every switch is kept, and the passphrase can be changed', async 
   await page.getByLabel('New passphrase again').fill('nine loud red lamps');
   await page.locator('form').getByRole('button', { name: 'Change passphrase' }).click();
   // Firefox reports a connection that is given up while it is being made.
-  await expect(page.getByRole('status')).toHaveText('Connected', { timeout: 15_000 });
+  await expect(page.locator('.connection')).toHaveText('Connected', { timeout: 15_000 });
   await button(page, 'Lock now').click();
   await page.getByLabel('Passphrase').fill(PASSPHRASE);
   await button(page, 'Unlock').click();
