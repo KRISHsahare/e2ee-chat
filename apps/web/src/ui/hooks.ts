@@ -69,6 +69,10 @@ export function useStatus(client: ChatClient) {
   return useSyncExternalStore(client.subscribe, () => client.status);
 }
 
+export function useIsRefused(client: ChatClient, chat: string): boolean {
+  return useSyncExternalStore(client.subscribe, () => client.isRefused(chat));
+}
+
 export function useIsTyping(client: ChatClient, peer: string): boolean {
   return useSyncExternalStore(client.subscribe, () => client.isTyping(peer));
 }

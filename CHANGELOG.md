@@ -86,6 +86,12 @@ The project is now called AEGIS. This is the candidate for 2.0 ([what is missing
 - A restore that failed halfway left the server without its database, and the next start then deleted all uploaded files. Now everything goes back to where it was
 - A restore of a backup without files failed if the empty `files` folder was missing
 - Reading the metrics while another program had locked the database ended the server. Now the answer is 503
+- **A dishonest server could undo things** by delivering an old message after a newer one: a profile, a pinned message, and, with several browsers for one account, a block. The time inside the encrypted message counts now
+- With "Show who wrote" off, a notification of the system about changed keys still had the name of the contact
+- When the server has no room for a message, the app says so instead of only showing that it waits. It sends the message by itself later
+- After signing up, the keyboard is in "Find someone by username"
+- **For operators:** a backup has a list of hashes, and its check notices every changed byte. Older backups are still accepted. The next backup removes what an interrupted one left behind
+- **For operators:** `/health` answers 503 also while another program has locked the database, and when less than 1 MB of disk space is left
 
 ### Upgrading from 1.0.0
 

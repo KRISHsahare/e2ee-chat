@@ -29,10 +29,12 @@ label.
 | Account deletion        | `e2ee-chat/v1/signature/account-deletion` | `accountDeletion` |
 | Login challenge         | `e2ee-chat/v1/signature/login-challenge`  | `loginChallenge`  |
 | Group change            | `e2ee-chat/v1/signature/group-change`     | `groupChange`     |
-| Device list             | `e2ee-chat/v1/signature/device-list`      | Not yet           |
-| Device proof            | `e2ee-chat/v1/signature/device-proof`     | Not yet           |
+| Device list             | `e2ee-chat/v1/signature/device-list`      | `deviceList`      |
+| Device proof            | `e2ee-chat/v1/signature/device-proof`     | `deviceProof`     |
+| New device is ready     | `e2ee-chat/v1/signature/device-linked`    | `deviceLinked`    |
+| Recovery                | `e2ee-chat/v1/signature/recovery`         | `recovery`        |
 
-The server never sees group changes. They travel inside encrypted messages.
+The server never sees group changes, or the signature that a new device is ready. They travel inside encrypted messages.
 
 For a signed prekey, the data is its ID (4 bytes), its creation time in milliseconds (8 bytes) and its public key (65 bytes), all
 big-endian. In the old form it is the public key only, and there is no `createdAt`. For a login or an account deletion, it is the challenge.
@@ -416,7 +418,7 @@ to name one.
 | `{ "type": "devices", "number" }`                            | There is a new signed list of your own devices                                                |
 
 Errors: `invalid_message`, `unknown_user`, `unknown_device`, `devices_changed`, `queue_full`, `blocked`, `rate_limited`, `internal_error`. The `ref`
-is only present when a `send` message was understood. `blocked` does not say who blocked whom. A `typing` or `online` message that
+is only present when a `send` message was understood. `internal_error` with a `ref` means that the message was not stored, for example because the disk is full. The app says so and tries again. `blocked` does not say who blocked whom. A `typing` or `online` message that
 cannot be passed on gets no answer, so nobody learns from the server who is connected. `devices_changed` means that you know an old list. It has the newest number as `list`. `queue_full` stands for every limit on waiting messages.
 
 The server closes the connection with code `4002` right after it opened if the page is older than `oldestApp` in its config. It delivers and accepts nothing before. The page must then stop trying and ask for a reload.
@@ -496,7 +498,7 @@ Deletes the address. Returns `204`, also if there was none.
 
 ## Health
 
-`GET /health` returns `200 { "status": "ok" }`, or `503` if the database does not work.
+`GET /health` returns `200 { "status": "ok" }`, or `503` if the database cannot be read, for example because another program has locked it, or if less than 1 MB of disk space is left.
 
 ## Page and scripts
 

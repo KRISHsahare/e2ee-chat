@@ -5,7 +5,7 @@ import { APP_NAME } from './Brand.tsx';
 import { Icon } from './Icon.tsx';
 import { SECURITY_LINK, peerLink } from './hooks.ts';
 import { leaveOnRemoval, useClosingGaps } from './motion.ts';
-import { describeNotice } from './texts.ts';
+import { describeForSystem, describeNotice } from './texts.ts';
 
 const LIFETIME_MS = 8000;
 /** How soon it tries again if someone is on a notice, who must not lose it under their hands. */
@@ -71,7 +71,8 @@ export function Notices({ client, openChat }: { client: ChatClient; openChat: st
       const isSecurity = notice.kind === 'security';
       const chat = isSecurity ? SECURITY_LINK : notice.chat;
       const next = { chat, ...describeNotice(notice, settings) };
-      if (!document.hasFocus() && settings.usesSystem && showInSystem(next)) return;
+      const outside = { chat, ...describeForSystem(notice, settings) };
+      if (!document.hasFocus() && settings.usesSystem && showInSystem(outside)) return;
       const isSeen = open.current === chat && document.visibilityState === 'visible';
       if (isSeen) return;
       setShown((all) => withNotice(all, next));

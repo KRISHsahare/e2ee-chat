@@ -100,11 +100,13 @@ test('HTML in a message is shown as text, and the page blocks injected scripts',
 
 test('works with the keyboard alone', async ({ browser }) => {
   const [grace] = await Promise.all([signUp(browser, 'grace'), signUp(browser, 'heidi')]);
-  await grace.keyboard.press('Tab');
+  const find = grace.getByLabel('Find someone by username');
+  await expect(find).toBeFocused(); // The first step after signing up.
+  // The button for a new chat, the search, the width of the column, Security, and Contacts.
+  for (let step = 0; step < 6; step += 1) await grace.keyboard.press('Shift+Tab');
   await expect(grace.getByRole('button', { name: /^Go to/ })).toBeFocused();
-  // Contacts, Security, the width of the column, the search, and the button for a new chat.
   for (let step = 0; step < 6; step += 1) await grace.keyboard.press('Tab');
-  await expect(grace.getByLabel('Find someone by username')).toBeFocused();
+  await expect(find).toBeFocused();
   await grace.keyboard.type('nobody_here');
   await grace.keyboard.press('Enter');
   await expect(grace.getByRole('alert').first()).toContainText('Nobody is called nobody_here');
@@ -178,6 +180,30 @@ test('a swapped key removes the verified mark and blocks sending', async ({ brow
   await lara.getByRole('button', { name: 'Close' }).click();
   await expect(milo.getByText('keys not compared yet')).toBeVisible();
 
+  // Outside the browser, others may see the screen. The user wants no names there.
+  const outside: string[] = [];
+  await lara.exposeFunction('noteOutside', (text: string) => outside.push(text));
+  await lara.evaluate(() => {
+    const note = (window as unknown as { noteOutside: (text: string) => void }).noteOutside;
+    const Outside = function (title: string, options: NotificationOptions) {
+      note(`${title}: ${options.body ?? ''}`);
+    };
+    window.Notification = Object.assign(Outside, {
+      permission: 'granted',
+      requestPermission: () => Promise.resolve('granted'),
+    }) as unknown as typeof Notification;
+  });
+  await lara.evaluate(() => (location.hash = '#settings-preferences'));
+  await lara.getByLabel(/^Show them outside the browser too/).click();
+  await expect(lara.getByLabel(/^Show them outside the browser too/)).toBeChecked();
+  await lara.getByLabel(/^Show who wrote/).click();
+  await expect(lara.getByLabel(/^Show who wrote/)).not.toBeChecked();
+  await lara.evaluate(() => {
+    document.hasFocus = () => false;
+    location.hash = '#/milo';
+  });
+  await expect(lara.getByLabel('Message to milo')).toBeVisible();
+
   const swapKeys = fileURLToPath(new URL('../../server/demo/swap-keys.ts', import.meta.url));
   await promisify(execFile)(
     process.execPath,
@@ -194,6 +220,10 @@ test('a swapped key removes the verified mark and blocks sending', async ({ brow
   await expect(milo.getByRole('region', { name: 'Your keys' })).toContainText('Not your keys');
 
   await expect(lara.getByRole('alert')).toContainText('The keys for milo have changed');
+  await expect
+    .poll(() => outside)
+    .toContain('AEGIS: There is a security warning. Open the app to see it.');
+  expect(outside.join()).not.toContain('milo');
   await expect(lara.getByRole('button', { name: 'Verified' })).toHaveCount(0);
   await expect(lara.getByLabel('Message to milo')).toHaveCount(0);
   await expect(lara.getByText('trust me')).toHaveCount(0);

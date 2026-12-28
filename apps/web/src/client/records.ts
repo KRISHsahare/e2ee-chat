@@ -202,7 +202,7 @@ export const newMessageId = () => toHex(crypto.getRandomValues(new Uint8Array(16
 
 /** Saves what the user decided about someone, here and on the other devices. */
 export async function decideAbout(tx: WriteTransaction, us: string, person: Person): Promise<void> {
-  await tx.objectStore('people').put(person);
+  await tx.objectStore('people').put({ ...person, decidedAt: Date.now() });
   const { username, relation, isBlocked, name, about } = person;
   const synced = { username, relation, isBlocked, name, about };
   await queueOwn(tx, us, { do: 'person', person: synced });
@@ -346,6 +346,7 @@ export function changeMessage(
       delete rest.reactions;
       delete rest.replyTo;
       delete rest.isPinned;
+      delete rest.pinTimes;
       delete rest.isForwarded;
       delete rest.file;
       return rest;
@@ -358,8 +359,11 @@ export function changeMessage(
         reactions: { ...message.reactions, [by]: { emoji: change.emoji, at } },
       };
     }
-    case 'pin':
-      return { ...message, isPinned: change.isPinned };
+    case 'pin': {
+      if ((message.pinTimes?.[by] ?? 0) > at) return undefined;
+      const pinTimes = { ...message.pinTimes, [by]: at };
+      return { ...message, isPinned: change.isPinned, pinTimes };
+    }
   }
 }
 

@@ -463,6 +463,7 @@ export class KeyStore {
       // because nothing should go to new keys on its own.
       const person: Person = { ...(await personOf(tx, username)), toldGroups: 0 };
       delete person.groups;
+      delete person.profileAt; // Its clock may be another one.
       await tx.objectStore('people').put(person);
       await endSessions(tx, await tx.objectStore('sessions').index('byPeer').getAll(username));
     }

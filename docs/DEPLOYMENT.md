@@ -191,7 +191,7 @@ or encrypt it with a tool you trust before you copy it elsewhere.
 
 ### Every night
 
-[`deploy/backup.sh`](../deploy/backup.sh) writes a new folder to `backups/`, checks it, and then deletes those older than 14 days. The container runs as user 1000, so prepare the
+[`deploy/backup.sh`](../deploy/backup.sh) writes a new folder to `backups/`, checks it, and then deletes those older than 14 days, and what an interrupted backup has left after a day. The container runs as user 1000, so prepare the
 folder once:
 
 ```sh
@@ -225,7 +225,7 @@ docker compose run --rm --no-deps -v "$PWD/backups:/backup" chat \
 docker compose up -d --wait
 ```
 
-The command checks the backup first. It keeps the current data beside the new, with `.before-restore-<time>` in the name. Delete that when all is well, because it takes
+The command checks the backup first, also against the list of SHA-256 hashes in `checksums.txt`. `sha256sum -c checksums.txt` does the same without AEGIS. Backups made before there was such a list are still accepted, but a changed byte in them is not noticed. The list finds damage, not an attacker, who could write a new one. It keeps the current data beside the new, with `.before-restore-<time>` in the name. Delete that when all is well, because it takes
 space and holds metadata.
 
 It copies everything before it moves anything, so there must be free space for a second copy of all data. If it says `Nothing was changed`, the old data is still in place, and
@@ -286,7 +286,7 @@ GitHub Actions does all but the last step. Nothing is deployed by itself, becaus
 
 ## Monitoring
 
-**Health.** `GET /health` answers `200` while the database can be read. It does not notice a full disk; the alert `DiskAlmostFull` does. Docker asks every 30 seconds, and `docker compose ps` shows the result.
+**Health.** `GET /health` answers `200` while the database can be read and at least 1 MB of disk space is left. The alert `DiskAlmostFull` comes much earlier. Docker asks every 30 seconds, and `docker compose ps` shows the result.
 
 **Logs.** `docker compose logs chat` shows one JSON object per line. Docker keeps 50 MB at most. Each has the time and the kind of event, never a username, address, key,
 token or text. For an error it has the kind and the place in the code, but not the message, because that could contain data.

@@ -320,6 +320,8 @@ export class ChatClient {
   #draftsSaved: Promise<void> = Promise.resolve();
   #revision = 0;
   readonly #revisions = new Map<string, number>();
+  /** Chats whose last message the server could not take. It is tried again. */
+  readonly #refused = new Set<string>();
   #status: ConnectionStatus = 'offline';
   #keysOnServer: KeyState['onServer'] = null;
   #isRunning = false;
@@ -854,6 +856,11 @@ export class ChatClient {
   /** Goes up with every change to the messages or keys of one user. */
   revisionOf(peer: string): number {
     return this.#revisions.get(peer) ?? 0;
+  }
+
+  /** Whether messages in this chat wait because of the server, and not of the connection. */
+  isRefused(chat: string): boolean {
+    return this.#refused.has(chat);
   }
 
   get status(): ConnectionStatus {
@@ -2009,6 +2016,10 @@ export class ChatClient {
         await this.#record('old-prekey', { user: entry.peer });
       } else {
         this.#retryOutboxLater();
+        if (error instanceof RefusedError) {
+          this.#refused.add(chatOf(entry));
+          this.#notify();
+        }
         // A full queue only concerns this recipient. Anything else concerns every message.
         if (!(error instanceof RefusedError && error.code === 'queue_full')) return false;
         blocked.add(entry.peer);
@@ -2060,6 +2071,7 @@ export class ChatClient {
       }
       if (!isComplete) return;
       await this.#store.markSent(entry, expiresAt);
+      if (this.#refused.delete(chatOf(entry))) this.#notify();
       if (entry.messageSeq === null) return; // Receipts are not shown.
       this.#changed(chatOf(entry));
       if ('expiresIn' in entry.content) this.#deleteExpired();

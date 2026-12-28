@@ -1,5 +1,4 @@
 import { createServer, type Server } from 'node:http';
-import { statfsSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { type Config, DEFAULT_CONFIG } from './config.ts';
 import { FileStore } from './file-store.ts';
@@ -9,7 +8,7 @@ import { Metrics } from './metrics.ts';
 import { Pushes } from './push.ts';
 import { Relay } from './relay.ts';
 import { isSecure } from './session-cookie.ts';
-import { Store } from './store.ts';
+import { freeBytes, Store } from './store.ts';
 import { UserDirectory } from './user-directory.ts';
 
 const CLEANUP_INTERVAL_MS = 60 * 60_000;
@@ -126,10 +125,4 @@ export function createChatServer({
     },
     close,
   };
-}
-
-/** What programs without special rights can still write to the disk that has this folder. */
-function freeBytes(folder: string): number {
-  const { bavail, bsize } = statfsSync(folder);
-  return bavail * bsize;
 }

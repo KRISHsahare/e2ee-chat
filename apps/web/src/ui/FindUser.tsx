@@ -1,8 +1,8 @@
-import { type SubmitEvent, useId, useState } from 'react';
+import { type SubmitEvent, useEffect, useId, useRef, useState } from 'react';
 import type { ChatClient } from '../client/chat-client.ts';
 import { ApiError } from '../client/errors.ts';
 import { isUsername } from '../client/username.ts';
-import { peerLink } from './hooks.ts';
+import { isFocusLost, peerLink } from './hooks.ts';
 import { USERNAME_RULE, cleanUsername } from './usernames.ts';
 
 export function FindUser({
@@ -19,6 +19,11 @@ export function FindUser({
   const [message, setMessage] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const messageId = useId();
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // Right after signing up, the keyboard is nowhere. On a phone, its keys would cover the page.
+    if (isFocusLost() && matchMedia('(pointer: fine)').matches) field.current?.focus();
+  }, []);
 
   const search = async (event: SubmitEvent) => {
     event.preventDefault();
@@ -57,6 +62,7 @@ export function FindUser({
       <label htmlFor="find-user">Find someone by username</label>
       <div className="find-user-row">
         <input
+          ref={field}
           id="find-user"
           autoFocus={hasFocus}
           type="search"

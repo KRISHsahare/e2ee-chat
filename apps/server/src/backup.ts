@@ -1,11 +1,17 @@
+import { createHash } from 'node:crypto';
 import {
+  closeSync,
   copyFileSync,
   existsSync,
   mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
   readdirSync,
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -24,6 +30,8 @@ export interface BackupSummary {
 
 const DATABASE = 'chat.db';
 const FILES = 'files';
+/** One line for each file, in the form that the program sha256sum reads. */
+const CHECKSUMS = 'checksums.txt';
 
 /**
  * Copies the database and the encrypted files into a new folder. The server can keep running.
@@ -38,6 +46,7 @@ export function createBackup(from: Storage, folder: string): BackupSummary {
   if (!existsSync(from.databasePath)) throw new Error(`There is no ${from.databasePath}`);
   // Under another name until it is complete, so that half a backup is never taken for a whole one.
   const part = `${folder}.part`;
+  rmSync(part, { recursive: true, force: true }); // From one that was interrupted.
   mkdirSync(join(part, FILES), { recursive: true, mode: 0o700 });
   try {
     const source = new DatabaseSync(from.databasePath, { timeout: 5000 });
@@ -62,6 +71,9 @@ export function createBackup(from: Storage, folder: string): BackupSummary {
     } finally {
       copy.close();
     }
+    const names = [DATABASE, ...readdirSync(join(part, FILES)).map((id) => `${FILES}/${id}`)];
+    const lines = names.map((name) => `${hashOf(join(part, name))}  ${name}\n`);
+    writeFileSync(join(part, CHECKSUMS), lines.join(''));
     const summary = checkBackup(part);
     renameSync(part, folder);
     return summary;
@@ -75,6 +87,17 @@ export function createBackup(from: Storage, folder: string): BackupSummary {
 export function checkBackup(folder: string): BackupSummary {
   const path = join(folder, DATABASE);
   if (!existsSync(path)) throw new Error(`${folder} is not a backup`);
+  // Backups from before there were checksums have none.
+  const hashes = existsSync(join(folder, CHECKSUMS))
+    ? new Map(
+        readFileSync(join(folder, CHECKSUMS), 'utf8')
+          .split('\n')
+          .map((line) => [line.slice(66), line.slice(0, 64)]),
+      )
+    : undefined;
+  const hasChanged = (name: string) =>
+    hashes !== undefined && hashes.get(name) !== hashOf(join(folder, name));
+  if (hasChanged(DATABASE)) throw new Error('The database in the backup is damaged or missing');
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     requireVersion(db);
@@ -86,7 +109,8 @@ export function checkBackup(folder: string): BackupSummary {
     if (result !== 'ok') throw new Error('The database in the backup is damaged');
     const files = db.prepare('SELECT id, size FROM files').all() as { id: string; size: number }[];
     for (const { id, size } of files) {
-      if (statSync(join(folder, FILES, id), { throwIfNoEntry: false })?.size !== size) {
+      const found = statSync(join(folder, FILES, id), { throwIfNoEntry: false });
+      if (found?.size !== size || hasChanged(`${FILES}/${id}`)) {
         throw new Error('A file in the backup is damaged or missing');
       }
     }
@@ -146,6 +170,19 @@ export function restoreBackup(folder: string, to: Storage, now = new Date()): Ba
     rmSync(parts.database, { force: true });
     throw new Error(`Nothing was changed. ${reason}`, { cause: error });
   }
+}
+
+/** In parts, because a database can be larger than the memory. */
+function hashOf(path: string): string {
+  const hash = createHash('sha256');
+  const part = Buffer.alloc(1024 * 1024);
+  const file = openSync(path, 'r');
+  try {
+    for (let length; (length = readSync(file, part)) > 0;) hash.update(part.subarray(0, length));
+  } finally {
+    closeSync(file);
+  }
+  return hash.digest('hex');
 }
 
 function requireVersion(db: DatabaseSync): void {

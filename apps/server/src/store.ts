@@ -1,4 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { statfsSync } from 'node:fs';
+import { dirname } from 'node:path';
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { type Config, LIMITS } from './config.ts';
 import { transaction } from './database.ts';
@@ -101,6 +103,14 @@ export class PrekeyRejectedError extends Error {
 const CLEANUP_BATCH = 500;
 /** Between two pushes to a device that was not connected since. */
 const PUSH_PAUSE_MS = 60_000;
+/** Below this, not even a few messages with their journal fit. */
+const MIN_FREE_BYTES = 1024 * 1024;
+
+/** What programs without special rights can still write to the disk that has this folder. */
+export function freeBytes(folder: string): number {
+  const { bavail, bsize } = statfsSync(folder);
+  return bavail * bsize;
+}
 
 /** Every database query the server makes. */
 export class Store {
@@ -175,8 +185,11 @@ export class Store {
     return { messages: Number(changes), hasMore: changes === CLEANUP_BATCH };
   }
 
+  /** Throws if nothing can be read or stored. */
   checkHealth(): void {
-    this.#prepare('SELECT 1').get();
+    this.#prepare('SELECT 1 FROM users LIMIT 1').get(); // Reads a table, so a lock is noticed.
+    const path = this.#db.location();
+    if (path !== null && freeBytes(dirname(path)) < MIN_FREE_BYTES) throw new Error('Disk full');
   }
 
   /** Saves a new user. Returns false if the username is taken. */

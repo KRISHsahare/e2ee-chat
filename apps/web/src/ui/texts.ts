@@ -100,7 +100,7 @@ export function describeNotice(
   { showsText, showsName }: Pick<Settings, 'showsText' | 'showsName'>,
 ) {
   const { kind, from, groupName, event } = notice;
-  // About security the name is what matters, and it only appears inside the app.
+  // About security the name is what matters. Outside the app, describeForSystem leaves it out.
   if (!showsName && kind !== 'security') return { title: APP_NAME, text: 'Something new' };
   const text = excerpt(notice);
   const title = groupName ?? from;
@@ -120,6 +120,15 @@ export function describeNotice(
       return event ? describeSecurityEvent(event) : { title: 'Security', text };
   }
 }
+
+/** The same outside the app, where others may see it and the system may keep it. */
+export const describeForSystem = (
+  notice: Notice,
+  settings: Pick<Settings, 'showsText' | 'showsName'>,
+) =>
+  notice.kind === 'security' && !settings.showsName
+    ? { title: APP_NAME, text: 'There is a security warning. Open the app to see it.' }
+    : describeNotice(notice, settings);
 
 /** What happened, what it can mean, and what to do about it. */
 export function describeSecurityEvent({ kind, user = '', count = 1 }: SecurityEvent): {

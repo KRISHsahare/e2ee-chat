@@ -189,6 +189,8 @@ export interface ChatMessage {
   /** The author deleted it for everyone. The text is gone. */
   isDeleted?: true;
   isPinned?: boolean;
+  /** When each user last pinned it or took it away. An older one that arrives later does not count. */
+  pinTimes?: Record<string, number>;
   /** One for each user. */
   reactions?: Record<string, { emoji: string | null; at: number }>;
   /** Our messages to a group, for each member. */
@@ -280,6 +282,10 @@ export interface Person {
   /** Chosen by them. Anyone can call themselves anything, so never show it without the username. */
   name: string;
   about: string;
+  /** When they said so. An older one that arrives later does not count. */
+  profileAt?: number;
+  /** The same for what the user decided about them, on any device. */
+  decidedAt?: number;
   /** The newest kind of group that their app understands, as far as they told us. */
   groups?: number;
   /** The same about our app, as far as we told them. 0 if their keys have changed since. */
