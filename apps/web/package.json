@@ -10,6 +10,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p worker",
     "build": "vite build",
+    "build:lab": "vite build --mode lab",
     "test:e2e": "playwright test",
     "measure-padding": "node --conditions=development dev/measure-padding.ts"
   },
