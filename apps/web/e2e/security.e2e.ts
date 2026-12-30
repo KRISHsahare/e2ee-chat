@@ -431,6 +431,8 @@ test('no button on the security page moves because something happened', async ({
     );
   const events = page.getByRole('region', { name: 'What happened' });
   await expect(events).toBeVisible();
+  // Before that it says "Checking", which is shorter.
+  await expect(page.getByRole('button', { name: 'Check again' })).toBeVisible();
   const before = await places();
   const count = await events.getByRole('listitem').count();
   await openChat(dora, 'sec_cleo');
