@@ -44,7 +44,12 @@ async function start() {
             browser. These are simulations, not reports of real attacks.
           </p>
           <p>
-            <a href="/">Open AEGIS</a>
+            {/* Online there is only the lab. See vite.config.ts. */}
+            {import.meta.env.MODE === 'lab' ? (
+              <a href="https://github.com/KRISHsahare/e2ee-chat">AEGIS on GitHub</a>
+            ) : (
+              <a href="/">Open AEGIS</a>
+            )}
           </p>
         </header>
         <LabPages>

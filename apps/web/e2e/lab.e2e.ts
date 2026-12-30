@@ -626,9 +626,10 @@ for (const [tab, count] of [
     await expect(links).toHaveCount(count);
     const names = await links.evaluateAll((all) => all.map((one) => one.getAttribute('href')));
     for (const hash of names) {
-      // A page of its own, so nothing is left from the one before.
-      await page.goto('about:blank');
+      // Loaded again, so nothing is left from the one before. Not by way of about:blank: after that,
+      // WebKit starts each load twice, and on GitHub the second start sometimes never came.
       await page.goto(`/lab.html${hash ?? ''}`);
+      await page.reload();
       // Counting does not wait, and the steps are only there after the simulation has run.
       await expect(stepButtons(page).first()).toBeVisible({ timeout: 15_000 });
       const total = await stepButtons(page).count();

@@ -9,6 +9,8 @@
 > Signal's published specifications in part, but it is not the Signal protocol. If you need secure messaging,
 > use an established, reviewed app such as Signal.
 
+**[Try the Security Lab in your browser](https://krishsahare.github.io/e2ee-chat/)**, with no install and no account.
+
 ![A simulated attack in five steps: the server swaps the keys and reads a message, until Alice and Bob compare their safety numbers](docs/images/security-lab.gif)
 
 _A simulated attack in the [Security Lab](#security-lab). The pauses are shorter than in the app._
@@ -49,7 +51,7 @@ messages, but not the account.**
 
 ## Security Lab
 
-Attack the encryption yourself at `/lab.html`. The page uses the project's real crypto code with two sample
+Attack the encryption yourself [in your browser](https://krishsahare.github.io/e2ee-chat/), or at `/lab.html` of your own server. The page uses the project's real crypto code with two sample
 users, and touches no accounts or conversations.
 
 ![A simulated server reads a message by swapping keys, and the two safety numbers differ](docs/images/security-lab.png)

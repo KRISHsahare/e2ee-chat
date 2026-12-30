@@ -92,10 +92,11 @@ How to set it up is in [DEPLOYMENT.md](DEPLOYMENT.md). It was [never run on a pu
 
 ### Making and delivering it
 
-| No.    | We assume                                                                                              | If it is wrong                                |
-| ------ | ------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
-| **S1** | The packages in the lock file, Node.js, Alpine and GitHub Actions are honest                           | Harmful code gets into the page or the server |
-| **S2** | The owner's GitHub account is safe. `main` is not protected yet ([finding](OPEN_SECURITY_FINDINGS.md)) | Whoever has it can change the source          |
+| No.    | We assume                                                                                                                                                                                                                    | If it is wrong                                                                                                                                        |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **S1** | The packages in the lock file, Node.js, Alpine and GitHub Actions are honest                                                                                                                                                 | Harmful code gets into the page or the server                                                                                                         |
+| **S2** | The owner's GitHub account is safe. `main` is not protected yet ([finding](OPEN_SECURITY_FINDINGS.md))                                                                                                                       | Whoever has it can change the source                                                                                                                  |
+| **S3** | Once [the Lab online](ARCHITECTURE.md#the-web-app) is published: GitHub delivers it unchanged. It sees the address of each visitor. The policy is in the page, but `frame-ancestors` and our other headers are missing there | A false Lab could ask visitors for anything. Another site could show the real one inside its own page, but the Lab has no accounts and stores nothing |
 
 ## What we do not assume
 

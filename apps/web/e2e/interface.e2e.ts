@@ -247,6 +247,8 @@ test('wide screens: the details slide in, but not with the keyboard', async ({ b
   await expect(details).toBeVisible();
   expect(await next(), 'in place of the chat').toEqual([]);
   await page.getByRole('link', { name: 'Close details' }).click();
+  // The same link opens and closes them, so this has to be done first.
+  await expect(details).toBeHidden();
   await page.setViewportSize({ width: 1440, height: 700 });
   await link.press('Enter');
   await expect(details).toBeVisible();

@@ -71,7 +71,7 @@ The server is one process and keeps connections and rate limits in memory.
   say (`own` in [MESSAGE_FORMAT.md](MESSAGE_FORMAT.md#what-devices-of-one-user-tell-each-other)). In the browser's database, sessions are stored by user, device and ID.
 - `key-store.ts` is the only part that uses IndexedDB. Private keys are stored as non-extractable `CryptoKey` objects.
 - Only one tab uses an account. Others offer to take over.
-- The Security Lab is a page of its own, `lab.html`.
+- The Security Lab is a page of its own, `lab.html`. `npm run build:lab -w @e2ee-chat/web` builds it alone into `dist/lab`, for [GitHub Pages](https://krishsahare.github.io/e2ee-chat/), with the security policy inside the page. `pages.yml` publishes it after CI has passed on `main`. That is not a job in `ci.yml`, because the release calls that file, and must not get the right to publish pages.
 
 ## Decisions
 

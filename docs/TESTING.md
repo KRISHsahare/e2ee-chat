@@ -54,7 +54,7 @@ of a Unix signal is skipped on Windows.
 
 ### The simulations of the Lab
 
-`apps/web/test/simulations.test.ts` checks how each one ends, and `apps/web/e2e/lab.e2e.ts` runs each one to its last step, and beside a real account. See the [completion report](SECURITY_LAB_COMPLETION_REPORT.md#tests).
+`apps/web/test/simulations.test.ts` checks how each one ends, and `apps/web/e2e/lab.e2e.ts` runs each one to its last step, and beside a real account. `lab-online.e2e.ts` builds the Lab for GitHub Pages and opens it as that host does. See the [completion report](SECURITY_LAB_COMPLETION_REPORT.md#tests).
 
 ### Key log in the Lab
 

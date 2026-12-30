@@ -367,7 +367,7 @@ describe('stopping', () => {
     const child: ChildProcess = spawn(process.execPath, [entry.pathname], {
       env: {
         ...process.env,
-        SERVER_PORT: '39127',
+        SERVER_PORT: '29127',
         DATABASE_PATH: join(temporaryFolder(), 'chat.db'),
       },
     });
@@ -379,17 +379,18 @@ describe('stopping', () => {
 });
 
 it('a locked database gives no metrics, but does not end the server', async () => {
+  // Below 32768, because Linux gives higher ports to any program. A taken one ends this server.
   const path = join(temporaryFolder(), 'chat.db');
   const child: ChildProcess = spawn(
     process.execPath,
     [fileURLToPath(new URL('../src/index.ts', import.meta.url))],
-    { env: { ...process.env, SERVER_PORT: '39128', METRICS_PORT: '39129', DATABASE_PATH: path } },
+    { env: { ...process.env, SERVER_PORT: '29128', METRICS_PORT: '29129', DATABASE_PATH: path } },
   );
   if (!child.stdout) throw new Error('No output');
   await once(child.stdout, 'data');
   const lock = new DatabaseSync(path);
   try {
-    const status = async () => (await fetch('http://127.0.0.1:39129/metrics')).status;
+    const status = async () => (await fetch('http://127.0.0.1:29129/metrics')).status;
     lock.exec('BEGIN EXCLUSIVE');
     expect(await status()).toBe(503);
     lock.exec('ROLLBACK');
